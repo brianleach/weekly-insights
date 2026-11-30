@@ -90,3 +90,29 @@ func TestCmdExtractRejectsBadEnd(t *testing.T) {
 		t.Fatalf("a rejected --end still wrote %v", m)
 	}
 }
+
+func TestCmdExtractReportsWindowError(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("TMPDIR", t.TempDir())
+
+	// A root whose name holds an unterminated character class: the flags resolve,
+	// but selecting the window cannot form a lookup pattern from this path.
+	root := filepath.Join(home, "usage[-data")
+	if err := os.MkdirAll(filepath.Join(root, "session-meta"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := captureStdout(t, func() error {
+		return cmdExtract([]string{"--root", root, "--days", "7", "--end", "2026-01-10", "--dry-run"})
+	})
+	if err == nil {
+		t.Fatalf("want an error selecting the window, got nil with output %q", out)
+	}
+	if strings.Contains(out, "to extract") {
+		t.Errorf("a failed window still planned work: %q", out)
+	}
+	if m, _ := filepath.Glob(filepath.Join(home, "usage[[]-data", "weekly-facets", "*")); len(m) != 0 {
+		t.Fatalf("a failed window still wrote %v", m)
+	}
+}
