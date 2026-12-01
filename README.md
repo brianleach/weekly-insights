@@ -322,12 +322,17 @@ from the newest proposals file unless `--proposals FILE` names one, and an unkno
 is an error that lists the valid ones. `--claude-dir DIR` picks the config directory
 as `coach` does. Nothing is ever applied automatically.
 
-With `--write`, only the IDs named are applied, and only to `CLAUDE.md` in that
-directory: each change is added under one heading, `## From weekly-insights coach`,
-preceded by a comment such as `<!-- weekly-insights:<id> 2026-11-30 -->`. Your
-existing text is never edited or reordered. The file is created (0600) if it is
-missing, and an ID already there is a no-op. Allow-list proposals for
-`settings.json` are not applied yet and are refused.
+With `--write`, only the IDs named are applied, and only to two files in that
+directory:
+
+- `CLAUDE.md`: each change is added under one heading, `## From weekly-insights
+  coach`, preceded by a comment such as `<!-- weekly-insights:<id> 2026-11-30 -->`.
+  Your existing text is never edited or reordered. The file is created (0600) if it
+  is missing, and an ID already there is a no-op.
+- `settings.json`: the rule is added to `permissions.allow`, creating `permissions`
+  and `allow` if needed. Key order, unknown keys and indentation are kept, a rule
+  already listed is not added twice, and a file that is not valid JSON is refused
+  and left untouched.
 
 A target that is a symlink pointing outside the config directory is refused. Before
 each write the current file is copied to
@@ -356,7 +361,7 @@ user typed, verbatim.
 | `~/.claude/usage-data/facets/` | Claude Code | cached judgments; harvested back, never overwritten |
 | `~/.claude.json` | Claude Code | account file, copied into the stage |
 | `~/.claude/CLAUDE.md` | you; written only by `coach apply --write` | your global instructions; read by `progress` and **sent to the model**, and read locally by `coach` |
-| `~/.claude/settings.json` | you | read by `coach` for `permissions.allow`; never written |
+| `~/.claude/settings.json` | you; written only by `coach apply --write` | read by `coach` for `permissions.allow` |
 | `~/.claude/usage-data/weekly-facets/` | this tool | canonical-vocabulary facets |
 | `~/.claude/usage-data/weekly/` | this tool | snapshots |
 | `~/claude-weekly-insights/` | this tool | weekly reports, the `progress` memo, `week` bundles and `coach/` proposals |
