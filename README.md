@@ -148,8 +148,10 @@ weekly-insights week --days 7 --progress # and the progress memo
 `week` runs every step in order: the insights report, `extract` (with its bounds:
 `--limit`, `--all`, `--concurrency`, `--timeout`, `--budget`), `validate --fix` on
 the weekly facets, `aggregate` (snapshot saved, failures included), the weekly page
-against the previous snapshot, the trend page, the `failures` summary, and the
-`coach` proposals as `coach.html` (see below). It writes
+against the previous snapshot, the trend page, the `failures` summary, the
+`coach` proposals, and `coach check`, whose verdicts head `coach.html` above the new
+proposals (see below). The trend page marks each applied fix at its week, labelled
+with the proposal title, on the chart of the metric it targets. It writes
 them into one directory, `<out>/week-<days>d-<end>/` (`--out` defaults to
 `~/claude-weekly-insights`, where the insights report itself also lands), with an
 `index.html` linking each file and showing each step's status, and a `bundle.json`
@@ -347,6 +349,42 @@ created it) only while the file still has the recorded hash. If you edited it si
 revert refuses and prints your edits, so nothing of yours is lost; it then appends a
 `reverted` line to `applied.jsonl`.
 
+#### Did it stick?
+
+```
+weekly-insights coach check
+weekly-insights coach check --json --claude-dir /path/to/claude-config
+```
+
+`coach check` judges every applied fix that was not reverted against the snapshots
+saved after it, using the same measurement the rule that proposed it used: R1 the
+sessions repeating the correction, R2 the rate, R3 and R5 the signature count, R4 the
+classifier-denied count for that command (an applied allow rule should drive it to
+zero). It compares the baseline recorded at apply time with the latest complete
+window, one that started after the fix was applied, and prints one verdict per fix:
+
+| Outcome | Meaning |
+|---|---|
+| `stuck` | still in the file, and the metric improved beyond the noise floor |
+| `holding` | still in the file, and the metric moved within the noise floor |
+| `regressed` | still in the file, and the metric got worse beyond the noise floor |
+| `removed` | the managed comment or its block is gone from `CLAUDE.md`, or the allow entry from `settings.json` |
+| `not_yet` | no complete window since it was applied |
+| `unmeasurable` | the facet source changed between the compared windows, or one has fewer than 10 substantive sessions; the reason is printed |
+
+The noise floor (`NoiseEvents` and `NoiseFraction` in `internal/coach/check.go`): a
+change of 2 events or fewer, or of less than 25 percent of the baseline, is noise,
+because a shift of one or two events is not a trend. For R2 the rate shift is counted
+in events at the latest window's session count.
+
+Each run appends one dated line per fix to
+`~/claude-weekly-insights/coach/checks.jsonl` (0600) and never rewrites earlier
+lines, so the history of verdicts is kept. `coach check` only reads the Claude config
+directory and never reapplies or reverts anything. The next `coach` run reads the
+latest verdicts: a stuck fix is not proposed again, and a regressed or removed fix
+that a rule still proposes comes back with status `reapply_suggested` and the verdict
+as its evidence.
+
 Snapshots record per-session rates (so a busy week is not penalised), the three
 friction types that generic extractors miss (`unverified_claim`,
 `unwanted_autonomous_action`, `ignored_stated_preference`), and every correction the
@@ -365,7 +403,7 @@ user typed, verbatim.
 | `~/.claude/usage-data/weekly-facets/` | this tool | canonical-vocabulary facets |
 | `~/.claude/usage-data/weekly/` | this tool | snapshots |
 | `~/claude-weekly-insights/` | this tool | weekly reports, the `progress` memo, `week` bundles and `coach/` proposals |
-| `~/claude-weekly-insights/coach/` | this tool | proposals, `backups/` and the `applied.jsonl` record of every apply and revert |
+| `~/claude-weekly-insights/coach/` | this tool | proposals, `backups/`, the `applied.jsonl` record of every apply and revert, and the `checks.jsonl` verdict history |
 
 Sensitive outputs are written with restrictive permissions: staged transcripts,
 prepared transcripts, reports, snapshots and the progress memo are files of mode

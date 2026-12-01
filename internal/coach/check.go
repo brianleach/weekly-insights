@@ -1,0 +1,363 @@
+package coach
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/brianleach/weekly-insights/internal/failures"
+	"github.com/brianleach/weekly-insights/internal/snapshot"
+)
+
+// Outcomes of a did-it-stick check.
+const (
+	OutcomeStuck        = "stuck"
+	OutcomeHolding      = "holding"
+	OutcomeNotYet       = "not_yet"
+	OutcomeRegressed    = "regressed"
+	OutcomeRemoved      = "removed"
+	OutcomeUnmeasurable = "unmeasurable"
+)
+
+// StatusReapplySuggested marks a proposal whose earlier fix regressed or was
+// removed; its Verdict says which.
+const StatusReapplySuggested = "reapply_suggested"
+
+// Noise floor: a change of NoiseEvents events or fewer, or of less than
+// NoiseFraction of the baseline, is noise, not a trend.
+const (
+	NoiseEvents   = 2
+	NoiseFraction = 0.25
+)
+
+// Files is the current content of the two files apply writes.
+type Files struct {
+	ClaudeMD string
+	Allow    []string
+}
+
+// Verdict is one applied fix judged against the windows after it.
+type Verdict struct {
+	CheckedAt time.Time   `json:"checked_at"`
+	ID        string      `json:"id"`
+	Rule      string      `json:"rule"`
+	Title     string      `json:"title,omitempty"`
+	AppliedAt time.Time   `json:"applied_at"`
+	Weeks     int         `json:"weeks_observed"`
+	Present   bool        `json:"present"`
+	Before    *WeekCount  `json:"before,omitempty"`
+	After     []WeekCount `json:"after,omitempty"`
+	Outcome   string      `json:"outcome"`
+	Reason    string      `json:"reason"`
+}
+
+// Active is the latest applied record of every ID not reverted since, in
+// first-applied order.
+func Active(recs []Record) []Record {
+	last := map[string]Record{}
+	var order []string
+	for _, r := range recs {
+		if _, ok := last[r.ID]; !ok {
+			order = append(order, r.ID)
+		}
+		last[r.ID] = r
+	}
+	var out []Record
+	for _, id := range order {
+		if r := last[id]; r.Action == ActionApplied && r.AppliedAt != nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// Check judges one applied record. snaps may hold every snapshot; the
+// baseline is the one at rec.Label and the compared windows are those of the
+// same length that start at or after applied_at. fails returns a compared
+// window's failures and is called only by R3, R4 and R5. Check never reads
+// a file itself.
+func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) []failures.Failure, files Files) Verdict {
+	v := Verdict{ID: rec.ID, Rule: rec.Rule, Title: rec.Title, AppliedAt: *rec.AppliedAt}
+	days := rec.Days
+	if days == 0 {
+		days = 7
+	}
+	var base *snapshot.Snapshot
+	var after []snapshot.Snapshot
+	for i, s := range snaps {
+		if s.Window.Days != days {
+			continue
+		}
+		if s.Window.Label == rec.Label {
+			base = &snaps[i]
+		}
+		if st, ok := windowStart(s); ok && !st.Before(v.AppliedAt) {
+			after = append(after, s)
+		}
+	}
+	v.Weeks = len(after)
+	if rec.Baseline != nil && len(rec.Baseline.Weeks) > 0 {
+		b := rec.Baseline.Weeks[len(rec.Baseline.Weeks)-1]
+		v.Before = &b
+	}
+	var reason string
+	v.Present, reason = stillPresent(rec, files)
+	if !v.Present {
+		v.Outcome, v.Reason = OutcomeRemoved, reason
+		return v
+	}
+	for _, s := range after {
+		wc, err := metric(rec, s, fails)
+		if err != nil {
+			v.Outcome, v.Reason = OutcomeUnmeasurable, err.Error()
+			return v
+		}
+		v.After = append(v.After, wc)
+	}
+	if len(after) == 0 {
+		v.Outcome = OutcomeNotYet
+		v.Reason = fmt.Sprintf("no complete %dd window since it was applied", days)
+		return v
+	}
+	latest := after[len(after)-1]
+	switch {
+	case v.Before == nil:
+		v.Outcome, v.Reason = OutcomeUnmeasurable, "the record has no baseline"
+	case base == nil:
+		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("baseline snapshot %s (%dd) not found", rec.Label, days)
+	case sources(*base) != sources(latest):
+		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("facet source changed between %s (%s) and %s (%s)",
+			base.Window.Label, sources(*base), latest.Window.Label, sources(latest))
+	default:
+		for _, s := range []snapshot.Snapshot{*base, latest} {
+			if s.Sessions.Substantive < MinRateSessions {
+				v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("window %s has %d substantive sessions, fewer than %d",
+					s.Window.Label, s.Sessions.Substantive, MinRateSessions)
+				return v
+			}
+		}
+		v.Outcome, v.Reason = judge(rec.Rule, *v.Before, v.After[len(v.After)-1])
+	}
+	return v
+}
+
+// judge compares the baseline with the latest window. Lower is better for
+// every rule. R2 compares rates and counts the shift in events at the latest
+// window's session count.
+func judge(rule string, before, after WeekCount) (string, string) {
+	b, a, events := float64(before.Count), float64(after.Count), float64(after.Count-before.Count)
+	unit := ""
+	if rule == RuleFriction {
+		b, a, unit = before.Rate, after.Rate, "/session"
+		events = (after.Rate - before.Rate) * float64(after.Count)
+	}
+	d := a - b
+	desc := fmt.Sprintf("%s%s to %s%s", num(b), unit, num(a), unit)
+	if math.Abs(events) <= NoiseEvents || math.Abs(d) < NoiseFraction*b {
+		return OutcomeHolding, desc + ", within the noise floor"
+	}
+	if d < 0 {
+		return OutcomeStuck, desc
+	}
+	return OutcomeRegressed, desc
+}
+
+func num(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
+
+// metric is the rule's own measurement over one window.
+func metric(rec Record, s snapshot.Snapshot, fails func(snapshot.Snapshot) []failures.Failure) (WeekCount, error) {
+	wc := WeekCount{Window: s.Window.Label}
+	count := func(match func(failures.Failure) bool) {
+		if fails == nil {
+			return
+		}
+		for _, f := range fails(s) {
+			if match(f) {
+				wc.Count++
+			}
+		}
+	}
+	switch rec.Rule {
+	case RuleCorrection:
+		q, err := strconv.Unquote(strings.TrimSpace(afterSep(rec.Change, ": ")))
+		if err != nil || fold(q) == "" {
+			return wc, errors.New("the change names no correction quote")
+		}
+		key, prefix := fold(q), len([]rune(q)) >= maxQuoteRunes
+		seen := map[string]bool{}
+		for _, c := range s.UserCorrections {
+			f := fold(c.Quote)
+			if f == key || (prefix && strings.HasPrefix(f, key)) {
+				seen[c.Session] = true
+			}
+		}
+		wc.Count = len(seen)
+	case RuleFriction:
+		for _, fr := range frictionRates {
+			if fold(fr.change) == fold(rec.Change) {
+				wc.Count, wc.Rate = s.Sessions.Substantive, s.Rates[fr.key]
+				return wc, nil
+			}
+		}
+		return wc, errors.New("the change matches no watched friction rate")
+	case RuleHarness, RuleShell:
+		fixes := harnessFixes
+		class, field := failures.ClassHarnessRule, func(f failures.Failure) string { return f.Detail }
+		if rec.Rule == RuleShell {
+			fixes, class, field = shellFixes, failures.ClassShellError, func(f failures.Failure) string { return f.ShellSignature }
+		}
+		key := ""
+		for k, fix := range fixes {
+			if fold(fix.change) == fold(rec.Change) {
+				key = k
+			}
+		}
+		if key == "" {
+			return wc, errors.New("the change matches no known signature")
+		}
+		count(func(f failures.Failure) bool { return f.Class == class && field(f) == key })
+	case RuleDenied:
+		key := deniedKey(rec.Change)
+		if key == "" {
+			return wc, errors.New("the change names no command")
+		}
+		count(func(f failures.Failure) bool {
+			return f.Class == failures.ClassClassifierDenied && f.Tool == "Bash" && commandKey(f.Command) == key
+		})
+	default:
+		return wc, fmt.Errorf("unknown rule %q", rec.Rule)
+	}
+	return wc, nil
+}
+
+// deniedKey is the command an R4 change names: inside Bash(...:*) for an
+// allow rule, else between the first backticks.
+func deniedKey(change string) string {
+	if k, ok := allowKey(change); ok {
+		return k
+	}
+	parts := strings.SplitN(change, "`", 3)
+	if len(parts) < 3 {
+		return ""
+	}
+	return parts[1]
+}
+
+func allowKey(change string) (string, bool) {
+	k, ok := strings.CutPrefix(change, "Bash(")
+	if !ok || !strings.HasSuffix(k, ":*)") {
+		return "", false
+	}
+	return strings.TrimSuffix(k, ":*)"), true
+}
+
+func afterSep(s, sep string) string {
+	if i := strings.Index(s, sep); i >= 0 {
+		return s[i+len(sep):]
+	}
+	return ""
+}
+
+// stillPresent says whether the applied change is still in place, and why not.
+func stillPresent(rec Record, files Files) (bool, string) {
+	if filepath.Base(rec.Target) == "settings.json" {
+		for _, a := range files.Allow {
+			if strings.TrimSpace(a) == rec.Change {
+				return true, ""
+			}
+		}
+		return false, "permissions.allow no longer lists " + rec.Change
+	}
+	marker := strings.Contains(files.ClaudeMD, "<!-- weekly-insights:"+rec.ID+" ")
+	f := fold(rec.Change)
+	block := f != "" && strings.Contains(fold(files.ClaudeMD), f)
+	switch {
+	case !marker && !block:
+		return false, "CLAUDE.md no longer has its comment or its block"
+	case !marker:
+		return false, "CLAUDE.md no longer has its managed comment"
+	case !block:
+		return false, "CLAUDE.md keeps the comment but its block is gone"
+	}
+	return true, ""
+}
+
+// windowStart is the snapshot's start time, falling back to the label date
+// minus the window length for snapshots without one.
+func windowStart(s snapshot.Snapshot) (time.Time, bool) {
+	if t, err := time.Parse(time.RFC3339, s.Window.Start); err == nil {
+		return t, true
+	}
+	t, err := time.Parse("2006-01-02", s.Window.Label)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t.AddDate(0, 0, -s.Window.Days), true
+}
+
+// AppendChecks appends one line per verdict to <reportsDir>/coach/checks.jsonl.
+// Earlier lines are never rewritten, so the verdict history is kept.
+func AppendChecks(reportsDir string, vs []Verdict) error {
+	for _, v := range vs {
+		if err := appendJSONL(reportsDir, "checks.jsonl", v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// LatestVerdicts reads checks.jsonl and returns the newest verdict per ID. A
+// missing file is no verdicts.
+func LatestVerdicts(reportsDir string) (map[string]Verdict, error) {
+	out := map[string]Verdict{}
+	f, err := os.Open(filepath.Join(reportsDir, "coach", "checks.jsonl"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	for sc.Scan() {
+		if strings.TrimSpace(sc.Text()) == "" {
+			continue
+		}
+		var v Verdict
+		if err := json.Unmarshal(sc.Bytes(), &v); err != nil {
+			return nil, fmt.Errorf("reading checks.jsonl: %w", err)
+		}
+		out[v.ID] = v
+	}
+	return out, sc.Err()
+}
+
+// TrendMetric is the trend chart a fix targets: the rate R2 watches, the
+// friction rate for R1, the self-inflicted share for R3 and R5, and failures
+// per session for R4.
+func TrendMetric(rec Record) string {
+	switch rec.Rule {
+	case RuleCorrection:
+		return snapshot.RateFrictionPerSession
+	case RuleFriction:
+		for _, fr := range frictionRates {
+			if fold(fr.change) == fold(rec.Change) {
+				return fr.key
+			}
+		}
+	case RuleHarness, RuleShell:
+		return "self_inflicted_pct"
+	case RuleDenied:
+		return "failures_per_session"
+	}
+	return ""
+}
