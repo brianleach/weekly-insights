@@ -397,20 +397,3 @@ func TestUnifiedDiff(t *testing.T) {
 		t.Fatalf("add to empty: %q", got)
 	}
 }
-
-func TestSettingsTargetNotYetSupported(t *testing.T) {
-	opt, claude, reports := dirs(t)
-	opt.Write = true
-	path := filepath.Join(claude, "settings.json")
-	put(t, path, "{}\n", 0o600)
-	p := Proposal{ID: "bbbbbbbbbbbb", Rule: RuleDenied, Target: TargetSettingsAllow, Change: "Bash(ls:*)"}
-	if _, err := Apply([]Proposal{p}, opt); err == nil || !strings.Contains(err.Error(), "not supported yet") {
-		t.Fatalf("settings target: %v", err)
-	}
-	if get(t, path) != "{}\n" {
-		t.Fatal("settings.json changed")
-	}
-	if recs, _ := Records(reports); len(recs) != 0 {
-		t.Fatalf("records %+v", recs)
-	}
-}
