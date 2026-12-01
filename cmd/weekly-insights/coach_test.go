@@ -181,3 +181,42 @@ func TestCmdCoachJSONAndConfigDirEnv(t *testing.T) {
 		t.Errorf("resolveClaudeDir default = %q", got)
 	}
 }
+
+// TestCmdCoachReturnsCoachRunError makes CLAUDE.md a directory so reading it
+// fails with something other than "not exist", and asserts cmdCoach reports
+// that error instead of carrying on and writing proposals.
+func TestCmdCoachReturnsCoachRunError(t *testing.T) {
+	home, args := coachFixture(t)
+	alt := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(alt, "CLAUDE.md"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err := cmdCoach(append(args, "--claude-dir", alt))
+	if err == nil {
+		t.Fatal("expected an error reading CLAUDE.md")
+	}
+	if !strings.Contains(err.Error(), filepath.Join(alt, "CLAUDE.md")) {
+		t.Errorf("error = %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(home, "claude-weekly-insights")); statErr == nil {
+		t.Errorf("wrote proposals despite the read error")
+	}
+}
+
+// TestCmdCoachReturnsWriteProposalsError blocks the reports directory with a
+// regular file, so creating <home>/claude-weekly-insights/coach fails.
+func TestCmdCoachReturnsWriteProposalsError(t *testing.T) {
+	home, args := coachFixture(t)
+	if err := os.WriteFile(filepath.Join(home, "claude-weekly-insights"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := captureStdout(t, func() error {
+		return cmdCoach(append(args, "--claude-dir", filepath.Join(home, ".claude")))
+	})
+	if err == nil {
+		t.Fatalf("expected an error creating the coach directory, printed:\n%s", out)
+	}
+	if !strings.Contains(err.Error(), filepath.Join(home, "claude-weekly-insights", "coach")) {
+		t.Errorf("error = %v", err)
+	}
+}
