@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,8 +34,10 @@ type Options struct {
 	// ReportsDir is the tool's reports directory; backups and applied.jsonl
 	// go under its coach/ directory.
 	ReportsDir string
-	// Label is the snapshot label the proposals came from, for the record.
+	// Label and Days are the snapshot window the proposals came from, for
+	// the record.
 	Label string
+	Days  int
 	// Write applies the change. Without it nothing is written anywhere.
 	Write bool
 	// Now is the clock; zero means time.Now.
@@ -70,6 +73,10 @@ type Record struct {
 	AppliedAt  *time.Time `json:"applied_at,omitempty"`
 	RevertedAt *time.Time `json:"reverted_at,omitempty"`
 	Label      string     `json:"label,omitempty"`
+	Days       int        `json:"days,omitempty"`
+	// Title and Change are the proposal's, so a later check can measure it.
+	Title  string `json:"title,omitempty"`
+	Change string `json:"change,omitempty"`
 	// Baseline is the proposal's evidence numbers when it was applied, so a
 	// later run can compare against them. Quotes and session IDs are left out.
 	Baseline *Evidence `json:"baseline,omitempty"`
@@ -138,6 +145,17 @@ func LabelOf(path string) string {
 		return ""
 	}
 	return label
+}
+
+// DaysOf is the window length in a proposals file name, or 0.
+func DaysOf(path string) int {
+	rest, _ := strings.CutPrefix(filepath.Base(path), "proposals-")
+	d, _, ok := strings.Cut(rest, "d-")
+	if !ok {
+		return 0
+	}
+	n, _ := strconv.Atoi(d)
+	return n
 }
 
 // Select returns the proposals with the given IDs, in the order named. An
@@ -243,7 +261,7 @@ func applyOne(p Proposal, opt Options, now time.Time) (Outcome, error) {
 	base.Quotes, base.SessionIDs = nil, nil
 	return o, appendRecord(opt.ReportsDir, Record{
 		Action: ActionApplied, ID: p.ID, Rule: p.Rule, Target: path, AppliedAt: &now,
-		Label: opt.Label, Baseline: &base, Backup: o.Backup, AppliedCopy: copyPath, SHA256: o.SHA256,
+		Label: opt.Label, Days: opt.Days, Title: p.Title, Change: p.Change, Baseline: &base, Backup: o.Backup, AppliedCopy: copyPath, SHA256: o.SHA256,
 	})
 }
 
@@ -300,7 +318,7 @@ func Revert(id string, opt Options) (Outcome, error) {
 	now := opt.now()
 	return o, appendRecord(opt.ReportsDir, Record{
 		Action: ActionReverted, ID: id, Rule: last.Rule, Target: last.Target, RevertedAt: &now,
-		Label: last.Label, Backup: last.Backup, SHA256: o.SHA256,
+		Label: last.Label, Days: last.Days, Backup: last.Backup, SHA256: o.SHA256,
 	})
 }
 
@@ -334,15 +352,20 @@ func Records(reportsDir string) ([]Record, error) {
 }
 
 func appendRecord(reportsDir string, r Record) error {
+	return appendJSONL(reportsDir, "applied.jsonl", r)
+}
+
+// appendJSONL appends v as one line to <reportsDir>/coach/<name>, owner-only.
+func appendJSONL(reportsDir, name string, v any) error {
 	dir := filepath.Join(reportsDir, "coach")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	path := filepath.Join(dir, "applied.jsonl")
+	path := filepath.Join(dir, name)
 	if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
 		return fmt.Errorf("refusing to append to %s: it is a symlink", path)
 	}
-	b, err := json.Marshal(r)
+	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}

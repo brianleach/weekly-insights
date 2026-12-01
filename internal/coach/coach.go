@@ -73,6 +73,9 @@ type Proposal struct {
 	Score    int      `json:"score"`
 	Risk     string   `json:"risk"`
 	Status   string   `json:"status"`
+	// Verdict is the latest check of this fix when it regressed or was
+	// removed, the evidence for StatusReapplySuggested.
+	Verdict *Verdict `json:"verdict,omitempty"`
 }
 
 // Evidence is what a proposal rests on.
@@ -105,6 +108,10 @@ type Input struct {
 	Failures []failures.Failure
 	ClaudeMD string
 	Allow    []string
+	// Verdicts is the latest did-it-stick verdict per proposal ID. A stuck
+	// fix is not proposed again; a regressed or removed one is marked
+	// StatusReapplySuggested.
+	Verdicts map[string]Verdict
 }
 
 // Result is the ranked proposals plus the reasons any rule stood down.
@@ -132,15 +139,25 @@ func Propose(in Input) Result {
 		allow[strings.TrimSpace(a)] = true
 	}
 	claudeMD := fold(in.ClaudeMD)
-	for i := range res.Proposals {
-		p := &res.Proposals[i]
+	kept := res.Proposals[:0]
+	for _, p := range res.Proposals {
 		p.ID = proposalID(p.Rule, p.Target, p.Change)
 		p.Score = p.Evidence.Count * weights[p.Rule]
 		p.Status = StatusNew
-		if present(p, claudeMD, allow) {
+		if present(&p, claudeMD, allow) {
 			p.Status = StatusAlreadyPresent
 		}
+		if v, ok := in.Verdicts[p.ID]; ok {
+			switch v.Outcome {
+			case OutcomeStuck:
+				continue
+			case OutcomeRegressed, OutcomeRemoved:
+				p.Status, p.Verdict = StatusReapplySuggested, &v
+			}
+		}
+		kept = append(kept, p)
 	}
+	res.Proposals = kept
 	rank(res.Proposals)
 	return res
 }
@@ -166,13 +183,13 @@ func present(p *Proposal, claudeMD string, allow map[string]bool) bool {
 	return f != "" && strings.Contains(claudeMD, f)
 }
 
-// rank orders new before already present, then by score, then by ID, so the
+// rank orders new and reapply suggested before already present, then by score, then by ID, so the
 // order is total and deterministic.
 func rank(ps []Proposal) {
 	sort.Slice(ps, func(i, j int) bool {
 		a, b := ps[i], ps[j]
-		if (a.Status == StatusNew) != (b.Status == StatusNew) {
-			return a.Status == StatusNew
+		if (a.Status == StatusAlreadyPresent) != (b.Status == StatusAlreadyPresent) {
+			return b.Status == StatusAlreadyPresent
 		}
 		if a.Score != b.Score {
 			return a.Score > b.Score

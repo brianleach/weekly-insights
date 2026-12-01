@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/brianleach/weekly-insights/internal/auth"
 	"github.com/brianleach/weekly-insights/internal/coach"
@@ -156,6 +157,7 @@ func cmdWeek(args []string) error {
 		step("trend", "", nil, "skipped: aggregate failed")
 		step("failures", "", nil, "skipped: aggregate failed")
 		step("coach", "", nil, "skipped: aggregate failed")
+		step("coach-check", "", nil, "skipped: aggregate failed")
 	} else {
 		sum := failures.Summarize(fails, snap.Sessions.Substantive)
 		reason := fmt.Sprintf("snapshot %s saved, %d sessions", snap.Window.Label, snap.Sessions.Substantive)
@@ -166,7 +168,7 @@ func cmdWeek(args []string) error {
 		snaps, err := snapshot.List(p)
 		if err == nil {
 			files["weekly.html"] = []byte(report.WeeklyHTML(snap, previousSnapshot(snaps, snap)))
-			files["trend.html"] = []byte(report.TrendHTML(snaps))
+			files["trend.html"] = []byte(report.TrendHTMLWith(snaps, appliedNotes(*outDir, snaps)))
 			step("weekly", "weekly.html", nil, "this week against the previous snapshot")
 			step("trend", "trend.html", nil, fmt.Sprintf("%d snapshots", len(snaps)))
 		} else {
@@ -180,9 +182,13 @@ func cmdWeek(args []string) error {
 		res, err := weekCoach(p, o, &snap, fails, *outDir, home, m.Window.End)
 		if err == nil {
 			name = "coach.html"
-			files[name] = []byte(coach.HTML(res, fmt.Sprintf("Coach %s .. %s (%dd)", m.Window.Start, m.Window.End, o.Days)))
 		}
 		step("coach", name, err, fmt.Sprintf("%d proposals", len(res.Proposals)))
+		vs, cerr := runCoachCheck(p, o.Config, *outDir, resolveClaudeDir("", home), time.Now().UTC())
+		step("coach-check", "", cerr, fmt.Sprintf("%d applied fixes checked", len(vs)))
+		if err == nil {
+			files[name] = []byte(coach.HTMLWith(res, vs, fmt.Sprintf("Coach %s .. %s (%dd)", m.Window.Start, m.Window.End, o.Days)))
+		}
 	}
 
 	if !*withProgress {
@@ -269,12 +275,46 @@ func weekCoach(p store.Paths, o window.Options, snap *snapshot.Snapshot, fails [
 	if err != nil {
 		return coach.Result{}, err
 	}
-	res, err := coachRun(p, o, r, fails, snap, resolveClaudeDir("", home))
+	res, err := coachRun(p, o, r, fails, snap, resolveClaudeDir("", home), outDir)
 	if err != nil {
 		return res, err
 	}
 	_, err = writeProposals(outDir, o.Days, end, res)
 	return res, err
+}
+
+// appliedNotes is one trend annotation per applied fix not reverted, at the
+// first week ending on or after the day it was applied, on the chart of the
+// metric it targets and labelled with its title.
+func appliedNotes(reports string, snaps []snapshot.Snapshot) []report.Annotation {
+	recs, err := coach.Records(reports)
+	if err != nil {
+		return nil
+	}
+	active := coach.Active(recs)
+	fillChanges(reports, active)
+	var out []report.Annotation
+	for _, rec := range active {
+		days, day := rec.Days, rec.AppliedAt.Format("2006-01-02")
+		if days == 0 {
+			days = window.DefaultDays
+		}
+		metric := coach.TrendMetric(rec)
+		if metric == "" {
+			continue
+		}
+		label := rec.Title
+		if label == "" {
+			label = rec.ID
+		}
+		for _, s := range snaps {
+			if s.Window.Days == days && s.Window.Label >= day {
+				out = append(out, report.Annotation{Week: s.Window.Label, Label: "applied: " + label, Metric: metric})
+				break
+			}
+		}
+	}
+	return out
 }
 
 // previousSnapshot is the newest snapshot of the same window length before

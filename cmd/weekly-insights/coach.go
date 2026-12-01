@@ -25,6 +25,9 @@ func cmdCoach(args []string) error {
 	if len(args) > 0 && (args[0] == "apply" || args[0] == "revert") {
 		return cmdCoachApply(os.Stdout, args[0], args[1:])
 	}
+	if len(args) > 0 && args[0] == "check" {
+		return cmdCoachCheck(os.Stdout, args[1:])
+	}
 	fs := flag.NewFlagSet("coach", flag.ExitOnError)
 	var cf commonFlags
 	cf.bind(fs)
@@ -46,7 +49,7 @@ func cmdCoach(args []string) error {
 		return err
 	}
 	fails := failures.Collect(p, r.Substantive)
-	res, err := coachRun(p, o, r, fails, nil, resolveClaudeDir(*claudeDir, home))
+	res, err := coachRun(p, o, r, fails, nil, resolveClaudeDir(*claudeDir, home), filepath.Join(home, "claude-weekly-insights"))
 	if err != nil {
 		return err
 	}
@@ -113,7 +116,7 @@ func cmdCoachApply(w io.Writer, verb string, args []string) error {
 		if err != nil {
 			return err
 		}
-		opt.Label = coach.LabelOf(path)
+		opt.Label, opt.Days = coach.LabelOf(path), coach.DaysOf(path)
 		out, err = coach.Apply(ps, opt)
 		printOutcomes(w, out, *write, err)
 		return err
@@ -157,7 +160,7 @@ func resolveClaudeDir(flagValue, home string) string {
 // caller already has it; otherwise the saved one is used, or one is built in
 // memory and not saved.
 func coachRun(p store.Paths, o window.Options, r window.Result, fails []failures.Failure,
-	cur *snapshot.Snapshot, claudeDir string) (coach.Result, error) {
+	cur *snapshot.Snapshot, claudeDir, reportsDir string) (coach.Result, error) {
 	snaps, err := snapshot.List(p)
 	if err != nil {
 		return coach.Result{}, err
@@ -175,15 +178,32 @@ func coachRun(p store.Paths, o window.Options, r window.Result, fails []failures
 		s.Failures = failures.SnapshotSummary(failures.Summarize(fails, len(r.Substantive)))
 		cur = &s
 	}
-	in := coach.Input{Current: *cur, Previous: snaps, Failures: fails}
-	md, err := os.ReadFile(filepath.Join(claudeDir, "CLAUDE.md"))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	files, notes, err := readClaudeFiles(claudeDir)
+	if err != nil {
 		return coach.Result{}, err
 	}
-	in.ClaudeMD = string(md)
+	in := coach.Input{Current: *cur, Previous: snaps, Failures: fails, ClaudeMD: files.ClaudeMD, Allow: files.Allow}
+	if in.Verdicts, err = coach.LatestVerdicts(reportsDir); err != nil {
+		return coach.Result{}, err
+	}
+	res := coach.Propose(in)
+	res.Notes = append(res.Notes, notes...)
+	return res, nil
+}
+
+// readClaudeFiles reads CLAUDE.md and the settings allow list. A missing
+// file is empty; settings.json that is not JSON reads as an empty allow list
+// with a note.
+func readClaudeFiles(claudeDir string) (coach.Files, []string, error) {
+	var f coach.Files
+	md, err := os.ReadFile(filepath.Join(claudeDir, "CLAUDE.md"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return f, nil, err
+	}
+	f.ClaudeMD = string(md)
 	b, err := os.ReadFile(filepath.Join(claudeDir, "settings.json"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return coach.Result{}, err
+		return f, nil, err
 	}
 	var notes []string
 	if len(b) > 0 {
@@ -195,11 +215,9 @@ func coachRun(p store.Paths, o window.Options, r window.Result, fails []failures
 		if err := json.Unmarshal(b, &settings); err != nil {
 			notes = append(notes, "settings.json is not valid JSON, so the allow list was read as empty: "+err.Error())
 		}
-		in.Allow = settings.Permissions.Allow
+		f.Allow = settings.Permissions.Allow
 	}
-	res := coach.Propose(in)
-	res.Notes = append(res.Notes, notes...)
-	return res, nil
+	return f, notes, nil
 }
 
 // writeProposals writes <dir>/coach/proposals-<days>d-<end>.json owner-only.

@@ -151,7 +151,7 @@ func TestCmdWeekHappyPath(t *testing.T) {
 			t.Errorf("step %s = %s", name, st)
 		}
 	}
-	if len(m.Steps) != 9 || m.Window.End != "2026-01-10" || m.Window.Days != 7 || m.Version == "" {
+	if len(m.Steps) != 10 || m.Window.End != "2026-01-10" || m.Window.Days != 7 || m.Version == "" {
 		t.Errorf("bundle.json = %+v", m)
 	}
 	idx, _ := os.ReadFile(filepath.Join(dir, "index.html"))

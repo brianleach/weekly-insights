@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"strings"
+	"text/tabwriter"
 )
 
 // Summary is one line of evidence: how often, in how many of how many
@@ -33,6 +34,9 @@ func Text(r Result, header string) string {
 		for _, q := range p.Evidence.Quotes {
 			fmt.Fprintf(&b, "   quote:    %q\n", q)
 		}
+		if p.Verdict != nil {
+			fmt.Fprintf(&b, "   verdict:  %s, %s\n", p.Verdict.Outcome, p.Verdict.Reason)
+		}
 		fmt.Fprintf(&b, "   change:   %s\n", p.Change)
 	}
 	for _, n := range r.Notes {
@@ -42,20 +46,40 @@ func Text(r Result, header string) string {
 }
 
 // HTML is the coach page of the week bundle.
-func HTML(r Result, title string) string {
+func HTML(r Result, title string) string { return HTMLWith(r, nil, title) }
+
+// HTMLWith is HTML with the applied fixes and their latest verdicts above the
+// proposals.
+func HTMLWith(r Result, verdicts []Verdict, title string) string {
 	var b strings.Builder
 	t := html.EscapeString(title)
 	fmt.Fprintf(&b, `<!doctype html><html><head><meta charset="utf-8"><title>%s</title>
 <style>body{font:15px/1.5 system-ui,sans-serif;max-width:52rem;margin:2rem auto;padding:0 1rem}
-pre{background:#f2f4f7;padding:.5rem;white-space:pre-wrap}.muted{color:#667085}</style>
+pre{background:#f2f4f7;padding:.5rem;white-space:pre-wrap}td,th{padding:.2rem .6rem .2rem 0;text-align:left;vertical-align:top}.muted{color:#667085}</style>
 </head><body><h1>%s</h1>
 `, t, t)
+	if len(verdicts) > 0 {
+		b.WriteString("<h2>Applied fixes</h2><table><tr><th>Fix</th><th>Applied</th><th>Before</th><th>After</th><th>Verdict</th><th>Why</th></tr>\n")
+		for _, v := range verdicts {
+			name := v.Title
+			if name == "" {
+				name = v.ID
+			}
+			fmt.Fprintf(&b, "<tr><td>%s <span class=\"muted\">%s %s</span></td><td>%s</td><td>%s</td><td>%s</td><td class=\"verdict\">%s</td><td>%s</td></tr>\n",
+				html.EscapeString(name), v.ID, v.Rule, v.AppliedAt.Format("2006-01-02"), v.beforeText(), v.afterText(),
+				v.Outcome, html.EscapeString(v.Reason))
+		}
+		b.WriteString("</table><h2>Proposals</h2>\n")
+	}
 	if len(r.Proposals) == 0 {
 		b.WriteString("<p class=\"muted\">No proposals this window.</p>\n")
 	}
 	for i, p := range r.Proposals {
 		fmt.Fprintf(&b, "<h2>%d. %s</h2><p class=\"muted\">%s &middot; %s &middot; target %s &middot; score %d &middot; risk %s &middot; %s</p>\n",
 			i+1, html.EscapeString(p.Title), p.ID, p.Rule, p.Target, p.Score, html.EscapeString(p.Risk), p.Status)
+		if p.Verdict != nil {
+			fmt.Fprintf(&b, "<p>Applied before, now %s: %s</p>\n", p.Verdict.Outcome, html.EscapeString(p.Verdict.Reason))
+		}
 		fmt.Fprintf(&b, "<p>%s</p><pre>%s</pre>\n", html.EscapeString(p.Evidence.Summary()), html.EscapeString(p.Change))
 	}
 	for _, n := range r.Notes {
@@ -63,4 +87,45 @@ pre{background:#f2f4f7;padding:.5rem;white-space:pre-wrap}.muted{color:#667085}<
 	}
 	b.WriteString("</body></html>\n")
 	return b.String()
+}
+
+// CheckText is the verdict table coach check prints.
+func CheckText(vs []Verdict) string {
+	if len(vs) == 0 {
+		return "no applied fixes to check\n"
+	}
+	var b strings.Builder
+	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tRULE\tAPPLIED\tWEEKS\tPRESENT\tBEFORE\tAFTER\tOUTCOME\tREASON")
+	for _, v := range vs {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%t\t%s\t%s\t%s\t%s\n", v.ID, v.Rule, v.AppliedAt.Format("2006-01-02"),
+			v.Weeks, v.Present, v.beforeText(), v.afterText(), v.Outcome, v.Reason)
+	}
+	tw.Flush()
+	return b.String()
+}
+
+func (v Verdict) beforeText() string {
+	if v.Before == nil {
+		return "-"
+	}
+	return v.value(*v.Before)
+}
+
+func (v Verdict) afterText() string {
+	var parts []string
+	for _, w := range v.After {
+		parts = append(parts, v.value(w))
+	}
+	if len(parts) == 0 {
+		return "-"
+	}
+	return strings.Join(parts, ",")
+}
+
+func (v Verdict) value(w WeekCount) string {
+	if v.Rule == RuleFriction {
+		return num(w.Rate)
+	}
+	return fmt.Sprint(w.Count)
 }
