@@ -416,3 +416,45 @@ func TestCmdWeekReportsAnUnwritableOutDir(t *testing.T) {
 		t.Errorf("stdout = %q, want nothing printed", stdout)
 	}
 }
+
+// TestCmdWeekReportsAnUnreadableWindow covers the window selection failing
+// before any step runs: the command returns that reason, prints no index and
+// leaves no bundle behind.
+func TestCmdWeekReportsAnUnreadableWindow(t *testing.T) {
+	args, out, _ := weekFixture(t)
+	id := "aaaaaaaa-1111-4111-8111-111111111111"
+	// A root whose name is not a valid glob pattern, plus a session-meta entry
+	// and a facet that both point nowhere: the window cannot be read.
+	root := args[1] + "[weird"
+	if err := os.Rename(args[1], root); err != nil {
+		t.Fatal(err)
+	}
+	args[1] = root
+	if err := os.MkdirAll(filepath.Join(root, "weekly-facets"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	meta := filepath.Join(root, "session-meta", "dddddddd-4444-4444-8444-444444444444.json")
+	if err := os.Symlink(filepath.Join(root, "session-meta", "gone.json"), meta); err != nil {
+		t.Fatal(err)
+	}
+	facet := filepath.Join(root, "weekly-facets", id+".json")
+	if err := os.Symlink(filepath.Join(root, "weekly-facets", "gone.json"), facet); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, err := captureStdout(t, func() error {
+		return cmdWeek(append(args, "--skip-insights", "--skip-extract"))
+	})
+	if err == nil || strings.Contains(err.Error(), "step(s) failed") {
+		t.Fatalf("err = %v, want the window read to stop the command before any step", err)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want nothing printed", stdout)
+	}
+	entries, _ := os.ReadDir(out)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "week-") {
+			t.Errorf("wrote %s anyway", e.Name())
+		}
+	}
+}
