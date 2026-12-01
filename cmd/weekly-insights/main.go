@@ -71,6 +71,7 @@ Commands:
   select      show what is in the window and how many sessions need facets
   failures    classify every failed tool call in the window (--json for the data)
   coach       ranked, evidence-backed changes to CLAUDE.md and the allow list
+              (coach apply <id> shows the diff, --write applies it; coach revert <id>)
   prepare     render the window's transcripts to text for facet extraction
   extract     extract canonical facets headless through claude -p, validated
   aggregate   build and save a snapshot of the window

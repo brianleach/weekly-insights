@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -21,6 +22,9 @@ import (
 // and writes them to the reports directory. It only reads the Claude config
 // directory.
 func cmdCoach(args []string) error {
+	if len(args) > 0 && (args[0] == "apply" || args[0] == "revert") {
+		return cmdCoachApply(os.Stdout, args[0], args[1:])
+	}
 	fs := flag.NewFlagSet("coach", flag.ExitOnError)
 	var cf commonFlags
 	cf.bind(fs)
@@ -58,6 +62,84 @@ func cmdCoach(args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "proposals saved: %s\n", path)
 	return err
+}
+
+// cmdCoachApply is `coach apply <id>...` and `coach revert <id>`. Both are
+// dry runs unless --write is given.
+func cmdCoachApply(w io.Writer, verb string, args []string) error {
+	fs := flag.NewFlagSet("coach "+verb, flag.ContinueOnError)
+	write := fs.Bool("write", false, "apply the change; without it nothing is written")
+	claudeDir := fs.String("claude-dir", "", "Claude config directory holding CLAUDE.md and settings.json (default $CLAUDE_CONFIG_DIR or ~/.claude)")
+	proposals := fs.String("proposals", "", "proposals file (default the newest under ~/claude-weekly-insights/coach)")
+	var ids []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return err
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		ids = append(ids, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	opt := coach.Options{
+		ClaudeDir:  resolveClaudeDir(*claudeDir, home),
+		ReportsDir: filepath.Join(home, "claude-weekly-insights"),
+		Write:      *write,
+	}
+	var out []coach.Outcome
+	if verb == "revert" {
+		if len(ids) != 1 {
+			return errors.New("usage: weekly-insights coach revert <id> [--write]")
+		}
+		var o coach.Outcome
+		o, err = coach.Revert(ids[0], opt)
+		if err == nil {
+			out = append(out, o)
+		}
+	} else {
+		if len(ids) == 0 {
+			return errors.New("usage: weekly-insights coach apply <id>... [--proposals FILE] [--claude-dir DIR] [--write]")
+		}
+		res, path, err := coach.LoadProposals(opt.ReportsDir, *proposals)
+		if err != nil {
+			return err
+		}
+		ps, err := coach.Select(res.Proposals, ids)
+		if err != nil {
+			return err
+		}
+		opt.Label = coach.LabelOf(path)
+		out, err = coach.Apply(ps, opt)
+		printOutcomes(w, out, *write, err)
+		return err
+	}
+	printOutcomes(w, out, *write, err)
+	return err
+}
+
+func printOutcomes(w io.Writer, out []coach.Outcome, write bool, err error) {
+	for _, o := range out {
+		fmt.Fprintf(w, "%s  %s\n", o.ID, o.Path)
+		if o.Note != "" {
+			fmt.Fprintf(w, "no change: %s\n", o.Note)
+			continue
+		}
+		fmt.Fprint(w, o.Diff)
+		if o.Backup != "" {
+			fmt.Fprintf(w, "backup: %s\n", o.Backup)
+		}
+		if write {
+			fmt.Fprintf(w, "written, sha256 %s\n", o.SHA256)
+		}
+	}
+	if !write && err == nil {
+		fmt.Fprintln(w, "dry run: nothing was written; add --write to apply")
+	}
 }
 
 // resolveClaudeDir is the flag, else CLAUDE_CONFIG_DIR, else ~/.claude.

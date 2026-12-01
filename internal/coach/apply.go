@@ -1,0 +1,470 @@
+package coach
+
+import (
+	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/brianleach/weekly-insights/internal/safeio"
+)
+
+// ManagedHeading is the one CLAUDE.md heading apply writes under.
+const ManagedHeading = "## From weekly-insights coach"
+
+// Record actions in applied.jsonl.
+const (
+	ActionApplied  = "applied"
+	ActionReverted = "reverted"
+)
+
+// Options says where apply and revert read and write. Both directories are
+// required; an empty one is refused rather than guessed.
+type Options struct {
+	// ClaudeDir holds the CLAUDE.md and settings.json a proposal changes.
+	ClaudeDir string
+	// ReportsDir is the tool's reports directory; backups and applied.jsonl
+	// go under its coach/ directory.
+	ReportsDir string
+	// Label is the snapshot label the proposals came from, for the record.
+	Label string
+	// Write applies the change. Without it nothing is written anywhere.
+	Write bool
+	// Now is the clock; zero means time.Now.
+	Now time.Time
+}
+
+func (o Options) now() time.Time {
+	if o.Now.IsZero() {
+		return time.Now().UTC()
+	}
+	return o.Now.UTC()
+}
+
+// Outcome is what apply or revert did, or would do, to one target.
+type Outcome struct {
+	ID   string
+	Path string
+	// Diff is the exact change as a unified diff; empty when Note is set.
+	Diff string
+	// Note says why nothing changes.
+	Note string
+	// Backup and SHA256 are set once a change is written.
+	Backup string
+	SHA256 string
+}
+
+// Record is one line of applied.jsonl.
+type Record struct {
+	Action     string     `json:"action"`
+	ID         string     `json:"id"`
+	Rule       string     `json:"rule,omitempty"`
+	Target     string     `json:"target"`
+	AppliedAt  *time.Time `json:"applied_at,omitempty"`
+	RevertedAt *time.Time `json:"reverted_at,omitempty"`
+	Label      string     `json:"label,omitempty"`
+	// Baseline is the proposal's evidence numbers when it was applied, so a
+	// later run can compare against them. Quotes and session IDs are left out.
+	Baseline *Evidence `json:"baseline,omitempty"`
+	// Backup is the file as it was before the write; empty when apply created
+	// the file. AppliedCopy is the file right after the write.
+	Backup      string `json:"backup,omitempty"`
+	AppliedCopy string `json:"applied_copy,omitempty"`
+	// SHA256 is the target's hash after this action; empty when it removed it.
+	SHA256 string `json:"sha256"`
+}
+
+// LoadProposals reads the named proposals file, or the newest one under
+// <reportsDir>/coach when file is empty, and returns it with its path.
+func LoadProposals(reportsDir, file string) (Result, string, error) {
+	if file == "" {
+		if reportsDir == "" {
+			return Result{}, "", errors.New("reports directory is empty")
+		}
+		var err error
+		if file, err = newestProposals(filepath.Join(reportsDir, "coach")); err != nil {
+			return Result{}, "", err
+		}
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return Result{}, "", err
+	}
+	var r Result
+	if err := json.Unmarshal(b, &r); err != nil {
+		return Result{}, "", fmt.Errorf("reading %s: %w", file, err)
+	}
+	return r, file, nil
+}
+
+func newestProposals(dir string) (string, error) {
+	names, err := filepath.Glob(filepath.Join(dir, "proposals-*.json"))
+	if err != nil {
+		return "", err
+	}
+	best, bestTime := "", time.Time{}
+	for _, n := range names {
+		fi, err := os.Stat(n)
+		if err != nil {
+			continue
+		}
+		if best == "" || fi.ModTime().After(bestTime) || (fi.ModTime().Equal(bestTime) && n > best) {
+			best, bestTime = n, fi.ModTime()
+		}
+	}
+	if best == "" {
+		return "", fmt.Errorf("no proposals in %s; run weekly-insights coach first", dir)
+	}
+	return best, nil
+}
+
+// LabelOf is the snapshot label in a proposals file name
+// (proposals-<days>d-<label>.json), or "" for any other name.
+func LabelOf(path string) string {
+	name := strings.TrimSuffix(filepath.Base(path), ".json")
+	rest, ok := strings.CutPrefix(name, "proposals-")
+	if !ok {
+		return ""
+	}
+	_, label, ok := strings.Cut(rest, "d-")
+	if !ok {
+		return ""
+	}
+	return label
+}
+
+// Select returns the proposals with the given IDs, in the order named. An
+// unknown ID is an error that lists the valid ones.
+func Select(ps []Proposal, ids []string) ([]Proposal, error) {
+	byID := map[string]Proposal{}
+	for _, p := range ps {
+		byID[p.ID] = p
+	}
+	var out []Proposal
+	for _, id := range ids {
+		p, ok := byID[id]
+		if !ok {
+			return nil, fmt.Errorf("unknown proposal ID %q; valid IDs: %s", id, strings.Join(sortedKeys(byID), ", "))
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// Apply applies each proposal in turn. Without opt.Write it only computes
+// the diffs. With it, each change is backed up, written and recorded before
+// the next one starts, so a failure leaves every earlier one complete.
+func Apply(ps []Proposal, opt Options) ([]Outcome, error) {
+	if opt.ClaudeDir == "" {
+		return nil, errors.New("Claude config directory is empty")
+	}
+	if opt.ReportsDir == "" {
+		return nil, errors.New("reports directory is empty")
+	}
+	now := opt.now()
+	var out []Outcome
+	for _, p := range ps {
+		o, err := applyOne(p, opt, now)
+		if err != nil {
+			return out, fmt.Errorf("%s: %w", p.ID, err)
+		}
+		out = append(out, o)
+	}
+	return out, nil
+}
+
+func applyOne(p Proposal, opt Options, now time.Time) (Outcome, error) {
+	var name string
+	switch p.Target {
+	case TargetClaudeMD:
+		name = "CLAUDE.md"
+	case TargetSettingsAllow:
+		name = "settings.json"
+	default:
+		return Outcome{}, fmt.Errorf("unknown target %q", p.Target)
+	}
+	path, err := resolveTarget(opt.ClaudeDir, name)
+	if err != nil {
+		return Outcome{}, err
+	}
+	cur, mode, exists, err := readTarget(path)
+	if err != nil {
+		return Outcome{}, err
+	}
+	var next []byte
+	var note string
+	if p.Target == TargetClaudeMD {
+		next, note = appendClaudeMD(string(cur), p, now.Format("2006-01-02"))
+	} else if next, note, err = addAllow(cur, p.Change); err != nil {
+		return Outcome{}, fmt.Errorf("%s: %w", path, err)
+	}
+	o := Outcome{ID: p.ID, Path: path, Note: note}
+	if note != "" {
+		return o, nil
+	}
+	from := "a/" + name
+	if !exists {
+		from = "/dev/null"
+	}
+	o.Diff = unifiedDiff(from, "b/"+name, cur, next)
+	if !opt.Write {
+		return o, nil
+	}
+	dir := filepath.Join(opt.ReportsDir, "coach", "backups", now.Format("20060102T150405Z"), p.ID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return o, fmt.Errorf("creating %s: %w", dir, err)
+	}
+	if exists {
+		o.Backup = filepath.Join(dir, name)
+		if err := safeio.WriteFile(o.Backup, cur, 0o600); err != nil {
+			return o, err
+		}
+	}
+	if err := safeio.WriteFile(path, next, mode); err != nil {
+		return o, err
+	}
+	written, err := os.ReadFile(path)
+	if err != nil {
+		return o, err
+	}
+	o.SHA256 = hashHex(written)
+	copyPath := filepath.Join(dir, name+".applied")
+	if err := safeio.WriteFile(copyPath, written, 0o600); err != nil {
+		return o, err
+	}
+	base := p.Evidence
+	base.Quotes, base.SessionIDs = nil, nil
+	return o, appendRecord(opt.ReportsDir, Record{
+		Action: ActionApplied, ID: p.ID, Rule: p.Rule, Target: path, AppliedAt: &now,
+		Label: opt.Label, Baseline: &base, Backup: o.Backup, AppliedCopy: copyPath, SHA256: o.SHA256,
+	})
+}
+
+// Revert undoes the last apply of id. It restores the backup (or removes a
+// file apply created) only while the target still hashes to what apply
+// wrote; after any other edit it refuses and shows that edit.
+func Revert(id string, opt Options) (Outcome, error) {
+	recs, err := Records(opt.ReportsDir)
+	if err != nil {
+		return Outcome{}, err
+	}
+	var last *Record
+	for i := range recs {
+		if recs[i].ID == id {
+			last = &recs[i]
+		}
+	}
+	if last == nil {
+		return Outcome{}, fmt.Errorf("no applied record for %s", id)
+	}
+	if last.Action != ActionApplied {
+		return Outcome{}, fmt.Errorf("%s is already reverted", id)
+	}
+	o := Outcome{ID: id, Path: last.Target}
+	cur, mode, exists, err := readTarget(last.Target)
+	if err != nil {
+		return o, err
+	}
+	if !exists || hashHex(cur) != last.SHA256 {
+		applied, _ := os.ReadFile(last.AppliedCopy)
+		return o, fmt.Errorf("refusing to revert %s: %s changed after it was applied; the edits since:\n%s",
+			id, last.Target, unifiedDiff("applied", "current", applied, cur))
+	}
+	var want []byte
+	to := "b/" + filepath.Base(last.Target)
+	if last.Backup == "" {
+		to = "/dev/null"
+	} else if want, err = os.ReadFile(last.Backup); err != nil {
+		return o, err
+	}
+	o.Diff = unifiedDiff("a/"+filepath.Base(last.Target), to, cur, want)
+	if !opt.Write {
+		return o, nil
+	}
+	if last.Backup == "" {
+		err = os.Remove(last.Target)
+	} else {
+		err = safeio.WriteFile(last.Target, want, mode)
+		o.SHA256 = hashHex(want)
+	}
+	if err != nil {
+		return o, err
+	}
+	now := opt.now()
+	return o, appendRecord(opt.ReportsDir, Record{
+		Action: ActionReverted, ID: id, Rule: last.Rule, Target: last.Target, RevertedAt: &now,
+		Label: last.Label, Backup: last.Backup, SHA256: o.SHA256,
+	})
+}
+
+// Records reads applied.jsonl in order. A missing file is no records.
+func Records(reportsDir string) ([]Record, error) {
+	if reportsDir == "" {
+		return nil, errors.New("reports directory is empty")
+	}
+	f, err := os.Open(filepath.Join(reportsDir, "coach", "applied.jsonl"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []Record
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	for sc.Scan() {
+		if strings.TrimSpace(sc.Text()) == "" {
+			continue
+		}
+		var r Record
+		if err := json.Unmarshal(sc.Bytes(), &r); err != nil {
+			return nil, fmt.Errorf("reading applied.jsonl: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, sc.Err()
+}
+
+func appendRecord(reportsDir string, r Record) error {
+	dir := filepath.Join(reportsDir, "coach")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "applied.jsonl")
+	if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to append to %s: it is a symlink", path)
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(append(b, '\n')); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// resolveTarget is the path to read and write for name in dir. A symlink is
+// followed only while it stays inside dir, so the link itself survives.
+func resolveTarget(dir, name string) (string, error) {
+	p := filepath.Join(dir, name)
+	fi, err := os.Lstat(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return p, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if fi.Mode()&fs.ModeSymlink == 0 {
+		return p, nil
+	}
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return "", fmt.Errorf("resolving %s: %w", p, err)
+	}
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(root, real)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("refusing %s: it is a symlink to %s, outside %s", p, real, dir)
+	}
+	return real, nil
+}
+
+// readTarget returns the file, its mode (0600 for a file not there yet) and
+// whether it exists.
+func readTarget(path string) ([]byte, os.FileMode, bool, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0o600, false, nil
+	}
+	if err != nil {
+		return nil, 0, false, err
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	return b, fi.Mode().Perm(), true, nil
+}
+
+// appendClaudeMD adds p's block at the end of the managed section, creating
+// the heading once. Existing text is never edited or reordered; at most a
+// newline is added so the block starts on a line of its own.
+func appendClaudeMD(cur string, p Proposal, day string) ([]byte, string) {
+	marker := "<!-- weekly-insights:" + p.ID + " "
+	if strings.Contains(cur, marker) {
+		return nil, "already applied: CLAUDE.md carries its marker"
+	}
+	if f := fold(p.Change); f != "" && strings.Contains(fold(cur), f) {
+		return nil, "already present: CLAUDE.md already has this text"
+	}
+	block := marker + day + " -->\n" + strings.TrimRight(p.Change, "\n") + "\n"
+	at := managedEnd(cur)
+	if at < 0 {
+		if cur != "" {
+			cur = withBlankLine(cur)
+		}
+		return []byte(cur + ManagedHeading + "\n\n" + block), ""
+	}
+	s := withBlankLine(cur[:at]) + block
+	if at < len(cur) {
+		s += "\n" + cur[at:]
+	}
+	return []byte(s), ""
+}
+
+// managedEnd is where the managed section ends: the start of the next level
+// 1 or 2 heading after it, else the end of the file. It is -1 when the file
+// has no managed heading.
+func managedEnd(s string) int {
+	found := false
+	for off := 0; off < len(s); {
+		next := len(s)
+		if i := strings.IndexByte(s[off:], '\n'); i >= 0 {
+			next = off + i + 1
+		}
+		line := strings.TrimRight(s[off:next], "\r\n")
+		if found && (strings.HasPrefix(line, "# ") || strings.HasPrefix(line, "## ")) {
+			return off
+		}
+		if line == ManagedHeading {
+			found = true
+		}
+		off = next
+	}
+	if found {
+		return len(s)
+	}
+	return -1
+}
+
+func withBlankLine(s string) string {
+	switch {
+	case strings.HasSuffix(s, "\n\n"):
+		return s
+	case strings.HasSuffix(s, "\n"):
+		return s + "\n"
+	}
+	return s + "\n\n"
+}
+
+func hashHex(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}

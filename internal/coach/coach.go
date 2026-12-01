@@ -8,7 +8,8 @@
 // IDs, which is what lets a later run check whether a proposal was applied and
 // whether it stuck.
 //
-// The package only proposes. It never writes to the Claude config directory.
+// Propose only proposes. Apply (apply.go) writes to the Claude config
+// directory, and only when its caller asks for a write.
 package coach
 
 import (
@@ -30,8 +31,7 @@ const (
 	TargetSettingsAllow = "settings_allow"
 )
 
-// Statuses. Applied is reserved for the apply step, which this package does
-// not perform.
+// Statuses. Applied is reserved for the apply step.
 const (
 	StatusNew            = "new"
 	StatusAlreadyPresent = "already_present"

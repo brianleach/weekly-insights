@@ -305,7 +305,42 @@ them. R4 never proposes an allow rule for a command containing `rm`, `mv`, `chmo
 `coach` reads `CLAUDE.md` and `settings.json` and never writes to the Claude config
 directory. It writes its proposals to
 `~/claude-weekly-insights/coach/proposals-<days>d-<end>.json` (0700 directory,
-0600 file). Applying a proposal is up to you.
+0600 file).
+
+#### Applying and reverting a proposal
+
+```
+weekly-insights coach apply 3f9c2a7b1d04            # dry run: prints the diff, writes nothing
+weekly-insights coach apply 3f9c2a7b1d04 --write    # applies it
+weekly-insights coach revert 3f9c2a7b1d04           # dry run of the undo
+weekly-insights coach revert 3f9c2a7b1d04 --write   # undoes it
+```
+
+`coach apply <id>...` without `--write` changes nothing anywhere: it prints, per
+proposal, the target path and a unified diff of exactly what would change. IDs come
+from the newest proposals file unless `--proposals FILE` names one, and an unknown ID
+is an error that lists the valid ones. `--claude-dir DIR` picks the config directory
+as `coach` does. Nothing is ever applied automatically.
+
+With `--write`, only the IDs named are applied, and only to `CLAUDE.md` in that
+directory: each change is added under one heading, `## From weekly-insights coach`,
+preceded by a comment such as `<!-- weekly-insights:<id> 2026-11-30 -->`. Your
+existing text is never edited or reordered. The file is created (0600) if it is
+missing, and an ID already there is a no-op. Allow-list proposals for
+`settings.json` are not applied yet and are refused.
+
+A target that is a symlink pointing outside the config directory is refused. Before
+each write the current file is copied to
+`~/claude-weekly-insights/coach/backups/<UTC timestamp>/<id>/` (0700 directories,
+0600 files), the new file is written with the original file's mode, and one JSON
+line is appended to `~/claude-weekly-insights/coach/applied.jsonl`: the ID, rule,
+target, time, the snapshot label the proposal came from, its evidence numbers, the
+backup path, and the SHA-256 of the file after the write.
+
+`coach revert <id> --write` restores that backup (or removes the file, if apply
+created it) only while the file still has the recorded hash. If you edited it since,
+revert refuses and prints your edits, so nothing of yours is lost; it then appends a
+`reverted` line to `applied.jsonl`.
 
 Snapshots record per-session rates (so a busy week is not penalised), the three
 friction types that generic extractors miss (`unverified_claim`,
@@ -320,11 +355,12 @@ user typed, verbatim.
 | `~/.claude/usage-data/session-meta/` | Claude Code | per-session counters; harvested back, never overwritten |
 | `~/.claude/usage-data/facets/` | Claude Code | cached judgments; harvested back, never overwritten |
 | `~/.claude.json` | Claude Code | account file, copied into the stage |
-| `~/.claude/CLAUDE.md` | you | your global instructions; read by `progress` and **sent to the model**, and read locally by `coach` |
+| `~/.claude/CLAUDE.md` | you; written only by `coach apply --write` | your global instructions; read by `progress` and **sent to the model**, and read locally by `coach` |
 | `~/.claude/settings.json` | you | read by `coach` for `permissions.allow`; never written |
 | `~/.claude/usage-data/weekly-facets/` | this tool | canonical-vocabulary facets |
 | `~/.claude/usage-data/weekly/` | this tool | snapshots |
 | `~/claude-weekly-insights/` | this tool | weekly reports, the `progress` memo, `week` bundles and `coach/` proposals |
+| `~/claude-weekly-insights/coach/` | this tool | proposals, `backups/` and the `applied.jsonl` record of every apply and revert |
 
 Sensitive outputs are written with restrictive permissions: staged transcripts,
 prepared transcripts, reports, snapshots and the progress memo are files of mode
