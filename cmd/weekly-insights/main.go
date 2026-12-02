@@ -73,6 +73,8 @@ Commands:
   coach       ranked, evidence-backed changes to CLAUDE.md and the allow list
               (coach apply <id> shows the diff, --write applies it; coach revert <id>;
               coach check judges each applied fix against the weeks after it)
+  schedule    run week every week as a user timer (launchd or systemd):
+              schedule install, uninstall (--write to act), status
   prepare     render the window's transcripts to text for facet extraction
   extract     extract canonical facets headless through claude -p, validated
   aggregate   build and save a snapshot of the window
@@ -120,6 +122,8 @@ func main() {
 		err = cmdFailures(os.Args[2:])
 	case "coach":
 		err = cmdCoach(os.Args[2:])
+	case "schedule":
+		err = cmdSchedule(os.Stdout, os.Args[2:])
 	case "prepare":
 		err = cmdPrepare(os.Args[2:])
 	case "extract":
