@@ -1,0 +1,10 @@
+# Managed by weekly-insights schedule (io.github.brianleach.weekly-insights). Remove with: weekly-insights schedule uninstall --write
+[Unit]
+Description=weekly-insights: the week's bundle (week --days 7)
+
+[Service]
+Type=oneshot
+Environment="PATH=/home/someone/.local/bin:/usr/local/bin:/usr/bin:/bin"
+ExecStart="/opt/tools/bin/weekly-insights" "week" "--days" "7" "--out" "/home/someone/claude-weekly-insights"
+StandardOutput=append:/home/someone/claude-weekly-insights/logs/week.log
+StandardError=append:/home/someone/claude-weekly-insights/logs/week.log

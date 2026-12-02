@@ -1,6 +1,6 @@
 ---
 name: weekly-insights
-description: Run the real Claude Code /insights report over a time window (last N days) instead of all history, and optionally track week-over-week trends. Use when the user says "weekly insights", "insights for the last week", "run insights for the last N days", "how did this week go", or "did last week's corrections stick".
+description: Run the real Claude Code /insights report over a time window (last N days) instead of all history, build the week's bundle, coach proposals for CLAUDE.md and the allow list, and track week-over-week trends. Use when the user says "weekly insights", "insights for the last week", "run insights for the last N days", "how did this week go", "what should I change in my CLAUDE.md", or "did last week's corrections stick".
 ---
 
 # Weekly insights
@@ -17,10 +17,37 @@ own `claude -p /insights` against it, and copies the resulting report to
 sections and format, restricted to the window. Do not summarize it back to the user
 unless asked: they read it themselves.
 
-For the full picture of a week (the report plus facet extraction, the snapshot, the
-weekly and trend pages and the failures summary in one bundle directory), run
-`weekly-insights week --days 7 --open` instead. Add `--progress` only when the user
-asks for the progress memo, since it sends their global CLAUDE.md to the model.
+## The week and the coach
+
+For the full picture of a week, run:
+
+```bash
+weekly-insights week --days 7 --open
+```
+
+That writes one bundle directory with the report, facet extraction, the snapshot,
+the weekly and trend pages, the failures summary, the coach proposals and the
+`coach check` verdicts on fixes applied earlier. Print the index path it returns.
+Add `--progress` only when the user asks for the progress memo, since it sends
+their global CLAUDE.md to the model.
+
+For the coach on its own:
+
+```bash
+weekly-insights coach --days 7          # ranked proposals with IDs; reads only
+weekly-insights coach apply <id>        # dry run: prints the exact diff
+weekly-insights coach check             # verdicts on fixes already applied
+```
+
+Show the user the dry-run diff. **Never run `coach apply <id> --write` (or
+`coach revert <id> --write`) unless the user has said yes to that specific ID in
+this conversation.** It edits their global CLAUDE.md or settings.json. A yes to one
+ID is not a yes to others.
+
+To run `week` every week, `weekly-insights schedule install` prints the timer it
+would install (dry run). Installing it with `--write` changes the user's launchd or
+systemd setup, so ask first; it needs the stored token (`weekly-insights auth
+--check`). `weekly-insights schedule status` reports it.
 
 Install if missing:
 

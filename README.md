@@ -116,7 +116,8 @@ including on Ctrl-C.
 macOS is tested. Linux is untested, including the credentials-file path described
 under Authentication. Windows is not supported: the stage symlinks your shared config
 entries, and creating symlinks on Windows needs Developer Mode or elevation.
-`make dist` builds darwin and linux only.
+`make dist` builds darwin and linux only. `schedule` supports launchd on macOS and
+systemd user timers on Linux; elsewhere it says scheduling is unsupported.
 
 ## Usage
 
@@ -137,6 +138,28 @@ are the same thing spelled out. Flags:
 - `--keep-stage` leave the staged config directory in place for inspection
 - `--include-scratch` disable the project exclusions described below
 - `--config FILE` exclusion config; `--claude PATH` Claude Code binary (default `claude`)
+
+## Coach quick start
+
+The whole loop, once the token is set up (see Authentication):
+
+```
+weekly-insights week --days 7 --open        # the week's bundle, coach proposals included
+weekly-insights coach --days 7              # the ranked proposals on their own, with IDs
+weekly-insights coach apply <id>            # dry run: the exact diff, nothing written
+weekly-insights coach apply <id> --write    # apply it to CLAUDE.md or settings.json
+weekly-insights coach check                 # later weeks: did the fix stick?
+weekly-insights schedule install            # dry run of a weekly timer that runs week
+weekly-insights schedule install --write    # install it
+```
+
+`week` and `coach` only read the Claude config directory. `coach apply --write` is
+the only command that changes it, and only for the IDs you name. The scheduled run
+is `week`, so each week's bundle carries new proposals and the `coach check`
+verdicts on the fixes already applied; it never applies anything. Details:
+[One command for the week](#one-command-for-the-week),
+[Coach](#coach-proposed-changes-to-your-setup),
+[Scheduling the week](#scheduling-the-week).
 
 ## One command for the week
 
@@ -166,6 +189,50 @@ command exits nonzero if any step failed, and its last line of output is always 
 index path. `--skip-insights --skip-extract` runs offline. `--progress` is off by
 default because the memo sends your global `CLAUDE.md` to the model (see below); it
 runs only once two or more weekly reports exist. `--open` opens the index.
+
+## Scheduling the week
+
+```
+weekly-insights schedule install                                   # dry run
+weekly-insights schedule install --weekday mon --time 07:30 --write
+weekly-insights schedule status
+weekly-insights schedule uninstall --write
+```
+
+`schedule install` sets up a user-level timer that runs
+`<this binary> week --days 7 --out <dir>` once a week (`--weekday`, `mon` to `sun`,
+default `mon`; `--time HH:MM`, 24 hour local time, default `07:30`; `--out`, default
+`~/claude-weekly-insights`). The binary is the absolute path of the one you ran
+`schedule install` with, symlinks resolved, and the job gets the `PATH` of the shell
+you installed from so it finds `claude`. Output goes to `<out>/logs/week.log`
+(directory 0700).
+
+| Platform | Unit files | Loaded with |
+|---|---|---|
+| macOS | `~/Library/LaunchAgents/io.github.brianleach.weekly-insights.plist` (launchd agent, `StartCalendarInterval`) | `launchctl bootstrap gui/<uid> <plist>` |
+| Linux | `~/.config/systemd/user/weekly-insights.service` and `.timer` (`OnCalendar=`, `Persistent=true`) | `systemctl --user daemon-reload`, then `systemctl --user enable --now weekly-insights.timer` |
+
+A machine asleep at the time runs the job when it wakes: launchd does that for a
+calendar interval, and `Persistent=true` does it on Linux, including after a
+reboot.
+
+Without `--write`, `install` and `uninstall` change nothing and run nothing: they
+print the exact file contents, paths and commands. With `--write`, the unit files
+are written with mode 0600 and the commands run directly, with no shell, each
+result printed. Reinstalling unloads the old schedule first. Install refuses to
+overwrite a file at those paths that it did not write, and `uninstall --write`
+unloads the schedule and removes only the files carrying its label.
+`schedule status` says whether each unit file exists, whether it runs the binary
+you are running now (after an upgrade that moved the binary, install again), and
+on Linux prints systemd's next-run line; launchd reports no next run for a
+calendar interval, so on macOS it says whether the agent is loaded.
+
+The scheduled run has no interactive login, so it needs the stored token from
+`weekly-insights auth` (check with `weekly-insights auth --check`). Install refuses
+when no token is found, unless `--force`; a token only in `CLAUDE_CODE_OAUTH_TOKEN`
+does not reach the job either, and install says so. The run is plain `week`: it
+never applies a coach fix, and since `--progress` is off by default it never sends
+your global `CLAUDE.md` to the model.
 
 ## Trends across weeks
 
@@ -403,6 +470,8 @@ user typed, verbatim.
 | `~/.claude/usage-data/weekly-facets/` | this tool | canonical-vocabulary facets |
 | `~/.claude/usage-data/weekly/` | this tool | snapshots |
 | `~/claude-weekly-insights/` | this tool | weekly reports, the `progress` memo, `week` bundles and `coach/` proposals |
+| `~/claude-weekly-insights/logs/` | this tool | the scheduled run's `week.log` |
+| `~/Library/LaunchAgents/io.github.brianleach.weekly-insights.plist`, `~/.config/systemd/user/weekly-insights.{service,timer}` | this tool; written only by `schedule install --write` | the weekly schedule |
 | `~/claude-weekly-insights/coach/` | this tool | proposals, `backups/`, the `applied.jsonl` record of every apply and revert, and the `checks.jsonl` verdict history |
 
 Sensitive outputs are written with restrictive permissions: staged transcripts,
@@ -414,10 +483,16 @@ into a symlink is replaced rather than written through.
 
 ### Network and what leaves your machine
 
-Three commands make network calls, all by running your installed Claude Code
-(`claude -p`) on your own subscription, and `week` runs those same three (the
-insights report and `extract` unless skipped, `progress` only with `--progress`).
-Every other command is local only.
+Three commands call the model, all by running your installed Claude Code
+(`claude -p`) on your own subscription: the default report, `extract` and
+`progress`. Two more run those same three: `week` (the insights report and
+`extract` unless skipped, `progress` only with `--progress`), and the job that
+`schedule install --write` sets up, which is `week --days 7` once a week and so
+sends what the report and `extract` send, never the `progress` memo. Every other
+command is local only: `select`, `failures`, `coach`, `coach apply`, `coach
+revert`, `coach check`, `prepare`, `aggregate`, `report`, `validate`, `prompt`,
+`auth` (which talks only to the macOS keychain) and `schedule` itself (which runs
+only `launchctl` or `systemctl`).
 
 **The default report** (`weekly-insights --days N`, also spelled `run`) runs the
 builtin `/insights` against the staged config directory.

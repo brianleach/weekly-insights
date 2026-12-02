@@ -1,0 +1,11 @@
+# Managed by weekly-insights schedule (io.github.brianleach.weekly-insights). Remove with: weekly-insights schedule uninstall --write
+[Unit]
+Description=weekly-insights: run the week's bundle every Mon at 07:30
+
+[Timer]
+OnCalendar=Mon *-*-* 07:30:00
+Persistent=true
+Unit=weekly-insights.service
+
+[Install]
+WantedBy=timers.target
