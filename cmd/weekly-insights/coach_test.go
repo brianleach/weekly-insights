@@ -220,3 +220,144 @@ func TestCmdCoachReturnsWriteProposalsError(t *testing.T) {
 		t.Errorf("error = %v", err)
 	}
 }
+
+// TestCmdCoachReturnsResolveError gives --end a value that is not a date, so
+// the common flags fail to resolve and nothing is read or written.
+func TestCmdCoachReturnsResolveError(t *testing.T) {
+	home, args := coachFixture(t)
+	err := cmdCoach(append(args, "--end", "20260110"))
+	if err == nil {
+		t.Fatal("expected an error for a malformed --end")
+	}
+	if !strings.Contains(err.Error(), "20260110") {
+		t.Errorf("error = %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(home, "claude-weekly-insights")); statErr == nil {
+		t.Errorf("wrote proposals despite the flag error")
+	}
+}
+
+// TestCmdCoachReturnsHomeDirError clears HOME so the home directory lookup
+// fails, since every path the coach reads and writes hangs off it.
+func TestCmdCoachReturnsHomeDirError(t *testing.T) {
+	home, args := coachFixture(t)
+	t.Setenv("HOME", "")
+	err := cmdCoach(args)
+	if err == nil {
+		t.Fatal("expected an error with no home directory")
+	}
+	if !strings.Contains(err.Error(), "$HOME") {
+		t.Errorf("error = %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(home, "claude-weekly-insights")); statErr == nil {
+		t.Errorf("wrote proposals despite the home directory error")
+	}
+}
+
+// TestCmdCoachDispatchesApplyAndRevert asserts the first positional argument
+// routes to the apply/revert subcommand rather than the proposal report: both
+// report their own usage when no id is given.
+func TestCmdCoachDispatchesApplyAndRevert(t *testing.T) {
+	coachFixture(t)
+	err := cmdCoach([]string{"revert"})
+	if err == nil || !strings.Contains(err.Error(), "coach revert <id>") {
+		t.Fatalf("revert without an id: %v", err)
+	}
+	err = cmdCoach([]string{"apply"})
+	if err == nil || !strings.Contains(err.Error(), "coach apply <id>...") {
+		t.Fatalf("apply without an id: %v", err)
+	}
+}
+
+// TestCmdCoachDispatchesCheck asserts `coach check` runs the check
+// subcommand: it neither prints the ranked proposals nor writes a proposals
+// file.
+func TestCmdCoachDispatchesCheck(t *testing.T) {
+	home, _ := coachFixture(t)
+	out, err := captureStdout(t, func() error { return cmdCoach([]string{"check"}) })
+	t.Logf("check returned %v, printed:\n%s", err, out)
+	if strings.Contains(out, "R1 Recurring correction") || strings.Contains(out, "coach  2026") {
+		t.Errorf("check printed the proposal report:\n%s", out)
+	}
+	if _, statErr := os.Stat(filepath.Join(home, "claude-weekly-insights", "coach")); statErr == nil {
+		t.Errorf("check wrote a proposals file")
+	}
+}
+
+// TestCmdCoachReturnsProposalsWriteError puts a directory where the proposals
+// file belongs, so the reports directory and the verdict scan both succeed and
+// only the final write fails. cmdCoach must return that error before printing
+// any report.
+func TestCmdCoachReturnsProposalsWriteError(t *testing.T) {
+	home, args := coachFixture(t)
+	blocked := filepath.Join(home, "claude-weekly-insights", "coach", "proposals-7d-2026-01-10.json")
+	if err := os.MkdirAll(blocked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out, err := captureStdout(t, func() error {
+		return cmdCoach(append(args, "--claude-dir", filepath.Join(home, ".claude")))
+	})
+	if err == nil {
+		t.Fatalf("expected an error writing %s, printed:\n%s", blocked, out)
+	}
+	if out != "" {
+		t.Errorf("printed the report despite the write error:\n%s", out)
+	}
+	if fi, serr := os.Stat(blocked); serr != nil || !fi.IsDir() {
+		t.Errorf("blocked path is no longer a directory: %v %v", fi, serr)
+	}
+}
+
+// TestCmdCoachApplyReturnsParseError gives `coach apply` an undefined flag so
+// the flag set's ContinueOnError parse fails, and asserts the error is handed
+// back before anything is printed.
+func TestCmdCoachApplyReturnsParseError(t *testing.T) {
+	var buf strings.Builder
+	err := cmdCoachApply(&buf, "apply", []string{"--bogus", "R1"})
+	if err == nil {
+		t.Fatal("expected a parse error for --bogus")
+	}
+	if !strings.Contains(err.Error(), "flag provided but not defined") {
+		t.Errorf("error = %v", err)
+	}
+	if buf.String() != "" {
+		t.Errorf("wrote output after the parse error: %q", buf.String())
+	}
+}
+
+// TestCmdCoachApplyReturnsHomeDirError clears HOME so os.UserHomeDir fails,
+// and asserts `coach apply <id>` reports that error before touching any
+// Claude config or proposals file.
+func TestCmdCoachApplyReturnsHomeDirError(t *testing.T) {
+	t.Setenv("HOME", "")
+	var buf strings.Builder
+	err := cmdCoachApply(&buf, "apply", []string{"R1"})
+	if err == nil {
+		t.Fatal("expected an error resolving the home directory")
+	}
+	if !strings.Contains(err.Error(), "$HOME") {
+		t.Errorf("error = %v, want it to name $HOME", err)
+	}
+	if buf.String() != "" {
+		t.Errorf("wrote output before failing: %q", buf.String())
+	}
+}
+
+// TestCmdCoachApplyReportsProposalsLoadError asks apply to use a proposals
+// file that does not exist, so LoadProposals fails before any outcome is
+// printed.
+func TestCmdCoachApplyReportsProposalsLoadError(t *testing.T) {
+	home, _ := coachFixture(t)
+	missing := filepath.Join(home, "claude-weekly-insights", "coach", "proposals-7d-1999-01-01.json")
+	var buf strings.Builder
+	err := cmdCoachApply(&buf, "apply", []string{"R1", "--proposals", missing})
+	if err == nil {
+		t.Fatalf("expected an error loading %s, printed:\n%s", missing, buf.String())
+	}
+	if !strings.Contains(err.Error(), filepath.Base(missing)) {
+		t.Errorf("error = %v", err)
+	}
+	if buf.String() != "" {
+		t.Errorf("printed outcomes despite the load error:\n%s", buf.String())
+	}
+}
