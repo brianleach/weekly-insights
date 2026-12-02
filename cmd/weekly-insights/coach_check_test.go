@@ -200,3 +200,99 @@ func TestCoachPageShowsVerdicts(t *testing.T) {
 		}
 	}
 }
+
+// TestFillChangesFromProposals completes applied records written before apply
+// kept the change text: the broken proposals file is skipped, the valid one
+// supplies the title, change and day count, and records that already carry a
+// change are left alone.
+func TestFillChangesFromProposals(t *testing.T) {
+	reports := t.TempDir()
+	coachDir := filepath.Join(reports, "coach")
+	if err := os.MkdirAll(coachDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(coachDir, "proposals-7d-2026-11-22.json"), "{ not json")
+	b, err := json.Marshal(coach.Result{Proposals: []coach.Proposal{
+		{ID: "111111111111", Title: "Read before edit", Change: "- Read a file before editing or overwriting it.", Status: coach.StatusNew},
+		{ID: "222222222222", Title: "Say how you verified", Change: "- State how you verified it.", Status: coach.StatusNew},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(coachDir, "proposals-7d-2026-11-29.json"), string(b))
+
+	recs := []coach.Record{
+		{Action: coach.ActionApplied, ID: "111111111111", Label: "2026-11-29"},
+		{Action: coach.ActionApplied, ID: "222222222222", Label: "2026-11-29", Days: 14},
+		{Action: coach.ActionApplied, ID: "333333333333", Label: "2026-11-29", Title: "Kept", Change: "- Already here."},
+	}
+	fillChanges(reports, recs)
+
+	if recs[0].Title != "Read before edit" || recs[0].Change != "- Read a file before editing or overwriting it." {
+		t.Errorf("record 0 not filled: %q / %q", recs[0].Title, recs[0].Change)
+	}
+	if recs[0].Days != 7 {
+		t.Errorf("record 0 days %d, want 7 from the file name", recs[0].Days)
+	}
+	if recs[1].Change != "- State how you verified it." || recs[1].Days != 14 {
+		t.Errorf("record 1 = %q / %d, want the filled change and its own days", recs[1].Change, recs[1].Days)
+	}
+	if recs[2].Title != "Kept" || recs[2].Change != "- Already here." || recs[2].Days != 0 {
+		t.Errorf("record 2 overwritten: %q / %q / %d", recs[2].Title, recs[2].Change, recs[2].Days)
+	}
+}
+
+// TestCmdCoachCheckFlagErrors covers the two early exits: an unknown flag
+// and a config file that is not JSON. Neither writes a report.
+func TestCmdCoachCheckFlagErrors(t *testing.T) {
+	_, args := checkFixture(t)
+	var out bytes.Buffer
+	if err := cmdCoachCheck(&out, []string{args[0], args[1], "--nope"}); err == nil {
+		t.Fatal("unknown flag: want an error")
+	}
+	bad := filepath.Join(t.TempDir(), "config.json")
+	writeFile(t, bad, "{not json")
+	out.Reset()
+	if err := cmdCoachCheck(&out, []string{args[0], args[1], "--config", bad}); err == nil {
+		t.Fatal("malformed config: want an error")
+	}
+	if out.Len() != 0 {
+		t.Fatalf("wrote %q on a flag error", out.String())
+	}
+}
+
+// TestCmdCoachCheckWithoutHome fails before reading any record when the home
+// directory that holds the reports cannot be resolved.
+func TestCmdCoachCheckWithoutHome(t *testing.T) {
+	_, args := checkFixture(t)
+	t.Setenv("HOME", "")
+	var out bytes.Buffer
+	err := cmdCoachCheck(&out, args)
+	if err == nil || !strings.Contains(err.Error(), "HOME") {
+		t.Fatalf("want a home-directory error, got %v", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("wrote %q without a home directory", out.String())
+	}
+}
+
+// TestCmdCoachCheckReportsAppendError blocks the verdict file behind coach
+// check: the append error reaches the caller and no table is printed.
+func TestCmdCoachCheckReportsAppendError(t *testing.T) {
+	home, args := checkFixture(t)
+	checks := filepath.Join(home, "claude-weekly-insights", "coach", "checks.jsonl")
+	if err := os.MkdirAll(checks, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	err := cmdCoachCheck(&out, args)
+	if err == nil {
+		t.Fatalf("want an error, got output %q", out.String())
+	}
+	if !strings.Contains(err.Error(), "checks.jsonl") {
+		t.Errorf("error %q does not name the file it could not write", err)
+	}
+	if out.Len() != 0 {
+		t.Errorf("wrote %q on the error path", out.String())
+	}
+}
