@@ -397,3 +397,112 @@ func TestUnifiedDiff(t *testing.T) {
 		t.Fatalf("add to empty: %q", got)
 	}
 }
+
+func TestAppendJSONLErrors(t *testing.T) {
+	reports := t.TempDir()
+
+	// The reports directory is a plain file, so coach/ cannot be created.
+	plain := filepath.Join(reports, "afile")
+	put(t, plain, "x", 0o600)
+	if err := appendJSONL(plain, "applied.jsonl", Record{ID: "aaaaaaaaaaaa"}); err == nil {
+		t.Fatal("append under a plain file succeeded")
+	}
+
+	// A symlink in place of the target is refused, and not followed.
+	dir := filepath.Join(reports, "coach")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "elsewhere.jsonl")
+	put(t, outside, "", 0o600)
+	if err := os.Symlink(outside, filepath.Join(dir, "link.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	err := appendJSONL(reports, "link.jsonl", Record{ID: "aaaaaaaaaaaa"})
+	if err == nil || !strings.Contains(err.Error(), "it is a symlink") {
+		t.Fatalf("symlink target: %v", err)
+	}
+	if get(t, outside) != "" {
+		t.Fatal("wrote through the symlink")
+	}
+
+	// A value JSON cannot hold is an error, and no file is left behind.
+	if err := appendJSONL(reports, "nope.jsonl", func() {}); err == nil {
+		t.Fatal("unmarshalable value accepted")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "nope.jsonl")); !os.IsNotExist(err) {
+		t.Fatalf("file created for a value that could not be marshalled: %v", err)
+	}
+
+	// A directory in place of the target cannot be opened for writing.
+	if err := os.MkdirAll(filepath.Join(dir, "adir.jsonl"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := appendJSONL(reports, "adir.jsonl", Record{ID: "aaaaaaaaaaaa"}); err == nil {
+		t.Fatal("append onto a directory succeeded")
+	}
+}
+
+// A failing write is reported, not swallowed; /dev/full always refuses one.
+func TestAppendJSONLWriteFails(t *testing.T) {
+	fi, err := os.Stat("/dev/full")
+	if err != nil || fi.Mode()&fs.ModeCharDevice == 0 {
+		t.Skip("/dev/full is not available on this platform")
+	}
+	reports := t.TempDir()
+	name, err := filepath.Rel(filepath.Join(reports, "coach"), "/dev/full")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = appendJSONL(reports, name, Record{ID: "aaaaaaaaaaaa"})
+	if err == nil || !strings.Contains(err.Error(), "/dev/full") {
+		t.Fatalf("write to /dev/full: %v", err)
+	}
+}
+
+// readTarget reports an error of its own for a path it cannot read, and for
+// a file that vanishes between the read and the stat.
+func TestReadTargetErrors(t *testing.T) {
+	dir := t.TempDir()
+	notDir := filepath.Join(dir, "file")
+	put(t, notDir, "x\n", 0o600)
+	b, mode, exists, err := readTarget(filepath.Join(notDir, "CLAUDE.md"))
+	if err == nil || os.IsNotExist(err) || b != nil || mode != 0 || exists {
+		t.Fatalf("path under a regular file: %q %v %v %v", b, mode, exists, err)
+	}
+
+	// A file removed after the read is an error, not an absent file: no
+	// mode is reported and the caller is told to stop.
+	path := filepath.Join(dir, "CLAUDE.md")
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			os.WriteFile(path, []byte("hello\n"), 0o600)
+			os.Remove(path)
+		}
+	}()
+	defer func() {
+		close(stop)
+		<-done
+	}()
+	hit := false
+	for deadline := time.Now().Add(20 * time.Second); !hit && time.Now().Before(deadline); {
+		b, mode, exists, err := readTarget(path)
+		if err == nil {
+			continue
+		}
+		if !os.IsNotExist(err) || b != nil || mode != 0 || exists {
+			t.Fatalf("vanished file: %q %v %v %v", b, mode, exists, err)
+		}
+		hit = true
+	}
+	if !hit {
+		t.Fatal("readTarget never reported an error for a file that vanished after the read")
+	}
+}
