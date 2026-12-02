@@ -211,3 +211,31 @@ func TestApplyRecordsWhatCheckMeasures(t *testing.T) {
 		t.Fatal("DaysOf")
 	}
 }
+
+func TestCheckDeniedKeyFromBackticks(t *testing.T) {
+	denied := failures.Failure{Class: failures.ClassClassifierDenied, Tool: "Bash", Command: "git status -s"}
+	snaps := []snapshot.Snapshot{checkSnap("2026-11-29", 12, "canonical"), checkSnap("2026-12-08", 12, "canonical")}
+
+	quoted := checkRec(RuleDenied, "- Prefer `git status` over the full diff.", WeekCount{Count: 6})
+	v := Check(quoted, snaps, failing(1, denied), Files{ClaudeMD: mdWith("aaaaaaaaaaaa", quoted.Change)})
+	if v.Outcome != OutcomeStuck || v.Reason != "6 to 1" || len(v.After) != 1 || v.After[0].Count != 1 {
+		t.Fatalf("got %s (%s), after %+v", v.Outcome, v.Reason, v.After)
+	}
+
+	plain := checkRec(RuleDenied, "- Prefer git status over the full diff.", WeekCount{Count: 6})
+	v = Check(plain, snaps, failing(1, denied), Files{ClaudeMD: mdWith("aaaaaaaaaaaa", plain.Change)})
+	if v.Outcome != OutcomeUnmeasurable || v.Reason != "the change names no command" {
+		t.Fatalf("got %s (%s)", v.Outcome, v.Reason)
+	}
+}
+
+func TestWindowStartFallsBackToLabel(t *testing.T) {
+	got, ok := windowStart(snapshot.Snapshot{Window: snapshot.Window{Label: "2026-12-08", Days: 7}})
+	want := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	if !ok || !got.Equal(want) {
+		t.Fatalf("got %v %v, want %v true", got, ok, want)
+	}
+	if got, ok := windowStart(snapshot.Snapshot{Window: snapshot.Window{Label: "last week", Days: 7}}); ok || !got.IsZero() {
+		t.Fatalf("got %v %v, want zero false", got, ok)
+	}
+}
