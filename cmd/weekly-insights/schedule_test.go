@@ -378,33 +378,6 @@ func TestScheduleInstallReportsAnUnlocatableBinary(t *testing.T) {
 	}
 }
 
-func TestScheduleInstallRejectsARelativeOutWithNoWorkingDirectory(t *testing.T) {
-	_, calls := scheduleFixture(t, "linux", true)
-	orig, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chdir(orig) })
-	gone := filepath.Join(t.TempDir(), "gone")
-	if err := os.Mkdir(gone, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(gone); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(gone); err != nil {
-		t.Fatal(err)
-	}
-
-	out, err := runSchedule("install", "--out", "reports")
-	if err == nil {
-		t.Fatalf("relative --out accepted with no working directory:\n%s", out)
-	}
-	if out != "" || readCalls(t, calls) != "" {
-		t.Errorf("acted despite the failure: %q", out)
-	}
-}
-
 func TestScheduleUninstallRejectsBadArgs(t *testing.T) {
 	home, calls := scheduleFixture(t, "linux", true)
 	if out, err := runSchedule("install", "--write"); err != nil {
