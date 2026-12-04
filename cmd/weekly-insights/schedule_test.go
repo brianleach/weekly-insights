@@ -335,3 +335,120 @@ func TestShowArgv(t *testing.T) {
 		t.Errorf("showArgv = %s, want %s", got, want)
 	}
 }
+
+func TestScheduleExecutableResolvesTheRunningBinary(t *testing.T) {
+	p, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := scheduleExecutable()
+	if err != nil {
+		t.Fatalf("scheduleExecutable: %v", err)
+	}
+	if got != want {
+		t.Errorf("scheduleExecutable = %q, want %q", got, want)
+	}
+	if !filepath.IsAbs(got) {
+		t.Errorf("scheduleExecutable = %q, want an absolute path", got)
+	}
+	fi, err := os.Stat(got)
+	if err != nil {
+		t.Fatalf("stat %q: %v", got, err)
+	}
+	if !fi.Mode().IsRegular() {
+		t.Errorf("%q mode %v, want a regular file", got, fi.Mode())
+	}
+}
+
+func TestScheduleInstallReportsAnUnlocatableBinary(t *testing.T) {
+	_, calls := scheduleFixture(t, "linux", true)
+	scheduleExecutable = func() (string, error) { return "", os.ErrNotExist }
+
+	out, err := runSchedule("install")
+	if err == nil || err.Error() != "locating this binary: "+os.ErrNotExist.Error() {
+		t.Fatalf("want a locate failure, got %v\n%s", err, out)
+	}
+	if out != "" || readCalls(t, calls) != "" {
+		t.Errorf("acted despite the failure: %q", out)
+	}
+}
+
+func TestScheduleUninstallRejectsBadArgs(t *testing.T) {
+	home, calls := scheduleFixture(t, "linux", true)
+	if out, err := runSchedule("install", "--write"); err != nil {
+		t.Fatalf("install: %v\n%s", err, out)
+	}
+	if err := os.Truncate(calls, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := runSchedule("uninstall", "--bogus")
+	if err == nil || !strings.Contains(err.Error(), "not defined") {
+		t.Errorf("want a flag parse error, got %v", err)
+	}
+	if out != "" {
+		t.Errorf("rejected uninstall wrote output: %q", out)
+	}
+
+	out, err = runSchedule("uninstall", "extra")
+	if err == nil || err.Error() != scheduleUsage {
+		t.Errorf("want the usage error, got %v", err)
+	}
+	if out != "" {
+		t.Errorf("rejected uninstall wrote output: %q", out)
+	}
+
+	if c := readCalls(t, calls); c != "" {
+		t.Errorf("rejected uninstall ran commands:\n%s", c)
+	}
+	for _, p := range schedule.UnitPaths("linux", home) {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("rejected uninstall removed %s: %v", p, err)
+		}
+	}
+}
+
+func TestScheduleStatusFlagAndBinaryErrors(t *testing.T) {
+	_, calls := scheduleFixture(t, "linux", true)
+
+	out, err := runSchedule("status", "--bogus")
+	if err == nil || !strings.Contains(err.Error(), "bogus") {
+		t.Errorf("want a flag parse error naming the flag, got %v\n%s", err, out)
+	}
+	if out != "" {
+		t.Errorf("rejected status still printed: %q", out)
+	}
+
+	scheduleExecutable = func() (string, error) { return "", os.ErrNotExist }
+	out, err = runSchedule("status")
+	if want := "locating this binary: " + os.ErrNotExist.Error(); err == nil || err.Error() != want {
+		t.Errorf("want %q, got %v\n%s", want, err, out)
+	}
+	if out != "" {
+		t.Errorf("status printed before locating the binary: %q", out)
+	}
+	if readCalls(t, calls) != "" {
+		t.Error("a failed status ran commands")
+	}
+}
+
+func TestScheduleFailsWhenHomeIsUnknown(t *testing.T) {
+	_, calls := scheduleFixture(t, "linux", true)
+	// With no HOME there is nowhere to read or write unit files.
+	t.Setenv("HOME", "")
+	out, err := runSchedule("status")
+	if err == nil || !strings.Contains(err.Error(), "HOME") {
+		t.Fatalf("want the home lookup error, got %v\n%s", err, out)
+	}
+	if out != "" {
+		t.Errorf("reported something without a home: %q", out)
+	}
+	if readCalls(t, calls) != "" {
+		t.Error("ran commands without a home")
+	}
+}
