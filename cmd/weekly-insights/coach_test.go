@@ -361,3 +361,57 @@ func TestCmdCoachApplyReportsProposalsLoadError(t *testing.T) {
 		t.Errorf("printed outcomes despite the load error:\n%s", buf.String())
 	}
 }
+
+// TestCmdCoachReturnsHomeDirError_NoHomeWithConfigDir keeps XDG_CONFIG_HOME
+// pointing at a real directory so the common flags resolve, then clears HOME
+// so os.UserHomeDir fails and cmdCoach stops before reading any Claude config
+// or writing proposals.
+func TestCmdCoachReturnsHomeDirErrorWithConfigDirSet(t *testing.T) {
+	home, args := coachFixture(t)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("HOME", "")
+	if err := os.Unsetenv("HOME"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := captureStdout(t, func() error { return cmdCoach(args) })
+	if err == nil {
+		t.Fatalf("expected an error with HOME unset, printed:\n%s", out)
+	}
+	if !strings.Contains(err.Error(), "$HOME") {
+		t.Errorf("error = %v, want it to name $HOME", err)
+	}
+	if out != "" {
+		t.Errorf("printed a report despite the home directory error:\n%s", out)
+	}
+	if _, statErr := os.Stat(filepath.Join(home, "claude-weekly-insights")); statErr == nil {
+		t.Errorf("wrote proposals despite the home directory error")
+	}
+}
+
+// TestCmdCoachReturnsWindowSelectError points --root at a directory whose
+// name holds an unterminated character class, so listing the window's
+// sessions fails and cmdCoach returns that error rather than printing or
+// saving proposals.
+func TestCmdCoachReturnsWindowSelectError(t *testing.T) {
+	home, _ := coachFixture(t)
+	bad := filepath.Join(home, "usage[data")
+	if err := os.MkdirAll(filepath.Join(bad, "session-meta"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(bad, "weekly"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out, err := captureStdout(t, func() error {
+		return cmdCoach([]string{"--root", bad, "--days", "7", "--end", "2026-01-10",
+			"--claude-dir", filepath.Join(home, ".claude")})
+	})
+	if err == nil {
+		t.Fatalf("expected an error selecting the window, printed:\n%s", out)
+	}
+	if out != "" {
+		t.Errorf("printed a report despite the window error:\n%s", out)
+	}
+	if _, statErr := os.Stat(filepath.Join(home, "claude-weekly-insights")); statErr == nil {
+		t.Errorf("wrote proposals despite the window error")
+	}
+}
