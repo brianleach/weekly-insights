@@ -452,3 +452,49 @@ func TestScheduleFailsWhenHomeIsUnknown(t *testing.T) {
 		t.Error("ran commands without a home")
 	}
 }
+
+func TestScheduleInstallRejectsAnUnknownFlag(t *testing.T) {
+	home, calls := scheduleFixture(t, "linux", true)
+
+	out, err := runSchedule("install", "--bogus", "--write")
+	if err == nil || !strings.Contains(err.Error(), "bogus") || !strings.Contains(err.Error(), "not defined") {
+		t.Fatalf("want a flag parse error naming the flag, got %v\n%s", err, out)
+	}
+	if out != "" {
+		t.Errorf("rejected install printed: %q", out)
+	}
+	if c := readCalls(t, calls); c != "" {
+		t.Errorf("rejected install ran commands:\n%s", c)
+	}
+	if _, err := os.Stat(schedule.UnitPaths("linux", home)[0]); !os.IsNotExist(err) {
+		t.Errorf("rejected install wrote a unit file: %v", err)
+	}
+}
+
+func TestScheduleInstallFailsWhenTheOutPathCannotBeResolved(t *testing.T) {
+	home, calls := scheduleFixture(t, "linux", true)
+	// A relative --out needs the working directory to make absolute; remove it.
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := t.TempDir()
+	if err := os.Chdir(gone); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chdir(cwd) })
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := runSchedule("install", "--out", "reports", "--write")
+	if err == nil || !os.IsNotExist(err) {
+		t.Fatalf("want a not-exist error resolving --out, got %v\n%s", err, out)
+	}
+	if out != "" || readCalls(t, calls) != "" {
+		t.Errorf("acted despite the failure: %q", out)
+	}
+	if _, err := os.Stat(schedule.UnitPaths("linux", home)[0]); !os.IsNotExist(err) {
+		t.Errorf("unit written despite the failure: %v", err)
+	}
+}
