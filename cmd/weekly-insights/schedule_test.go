@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -450,5 +451,48 @@ func TestScheduleFailsWhenHomeIsUnknown(t *testing.T) {
 	}
 	if readCalls(t, calls) != "" {
 		t.Error("ran commands without a home")
+	}
+}
+
+func TestScheduleInstallRejectsAnUnknownFlag(t *testing.T) {
+	home, calls := scheduleFixture(t, "linux", true)
+
+	out, err := runSchedule("install", "--bogus", "--write")
+	if err == nil || !strings.Contains(err.Error(), "bogus") || !strings.Contains(err.Error(), "not defined") {
+		t.Fatalf("want a flag parse error naming the flag, got %v\n%s", err, out)
+	}
+	if out != "" {
+		t.Errorf("rejected install printed: %q", out)
+	}
+	if c := readCalls(t, calls); c != "" {
+		t.Errorf("rejected install ran commands:\n%s", c)
+	}
+	if _, err := os.Stat(schedule.UnitPaths("linux", home)[0]); !os.IsNotExist(err) {
+		t.Errorf("rejected install wrote a unit file: %v", err)
+	}
+}
+
+func TestScheduleInstallFailsWhenTheOutPathCannotBeResolved(t *testing.T) {
+	// filepath.Abs fails only when the working directory cannot be read.
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS resolves the path of a deleted working directory, so filepath.Abs cannot fail")
+	}
+	home, calls := scheduleFixture(t, "linux", true)
+	// A relative --out needs the working directory to make absolute; remove it.
+	gone := t.TempDir()
+	t.Chdir(gone)
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := runSchedule("install", "--out", "reports", "--write")
+	if err == nil || !os.IsNotExist(err) {
+		t.Fatalf("want a not-exist error resolving --out, got %v\n%s", err, out)
+	}
+	if out != "" || readCalls(t, calls) != "" {
+		t.Errorf("acted despite the failure: %q", out)
+	}
+	if _, err := os.Stat(schedule.UnitPaths("linux", home)[0]); !os.IsNotExist(err) {
+		t.Errorf("unit written despite the failure: %v", err)
 	}
 }
