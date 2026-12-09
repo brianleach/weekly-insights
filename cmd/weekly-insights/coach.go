@@ -28,6 +28,9 @@ func cmdCoach(args []string) error {
 	if len(args) > 0 && args[0] == "check" {
 		return cmdCoachCheck(os.Stdout, args[1:])
 	}
+	if len(args) > 0 && args[0] == "history" {
+		return cmdCoachHistory(os.Stdout, args[1:])
+	}
 	fs := flag.NewFlagSet("coach", flag.ExitOnError)
 	var cf commonFlags
 	cf.bind(fs)

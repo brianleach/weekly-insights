@@ -1,13 +1,9 @@
 package coach
 
 import (
-	"bufio"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"math"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -317,28 +313,15 @@ func AppendChecks(reportsDir string, vs []Verdict) error {
 // LatestVerdicts reads checks.jsonl and returns the newest verdict per ID. A
 // missing file is no verdicts.
 func LatestVerdicts(reportsDir string) (map[string]Verdict, error) {
-	out := map[string]Verdict{}
-	f, err := os.Open(filepath.Join(reportsDir, "coach", "checks.jsonl"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return out, nil
-	}
+	vs, err := AllVerdicts(reportsDir)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for sc.Scan() {
-		if strings.TrimSpace(sc.Text()) == "" {
-			continue
-		}
-		var v Verdict
-		if err := json.Unmarshal(sc.Bytes(), &v); err != nil {
-			return nil, fmt.Errorf("reading checks.jsonl: %w", err)
-		}
+	out := map[string]Verdict{}
+	for _, v := range vs {
 		out[v.ID] = v
 	}
-	return out, sc.Err()
+	return out, nil
 }
 
 // TrendMetric is the trend chart a fix targets: the rate R2 watches, the
