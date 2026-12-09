@@ -1,0 +1,393 @@
+package coach
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"text/tabwriter"
+	"time"
+)
+
+// OutcomeReverted and OutcomeUnchecked are episode outcomes that no check
+// writes: a revert closes an episode before coach check sees it, and an
+// episode no check reached says nothing yet.
+const (
+	OutcomeReverted  = "reverted"
+	OutcomeUnchecked = "unchecked"
+)
+
+// AllVerdicts reads every line of checks.jsonl in file order. A missing file
+// is no verdicts.
+func AllVerdicts(reportsDir string) ([]Verdict, error) {
+	f, err := os.Open(filepath.Join(reportsDir, "coach", "checks.jsonl"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []Verdict
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	for sc.Scan() {
+		if strings.TrimSpace(sc.Text()) == "" {
+			continue
+		}
+		var v Verdict
+		if err := json.Unmarshal(sc.Bytes(), &v); err != nil {
+			return nil, fmt.Errorf("reading checks.jsonl: %w", err)
+		}
+		out = append(out, v)
+	}
+	return out, sc.Err()
+}
+
+// ProposedWeeks maps each proposal ID to the sorted, de-duplicated window
+// labels whose proposals file listed it with a status other than
+// already_present. Files whose name carries no label are skipped.
+func ProposedWeeks(reportsDir string) (map[string][]string, error) {
+	out := map[string][]string{}
+	names, err := filepath.Glob(filepath.Join(reportsDir, "coach", "proposals-*.json"))
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]map[string]bool{}
+	for _, n := range names {
+		label := LabelOf(n)
+		if label == "" {
+			continue
+		}
+		res, _, err := LoadProposals(reportsDir, n)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range res.Proposals {
+			if p.Status == StatusAlreadyPresent {
+				continue
+			}
+			if seen[p.ID] == nil {
+				seen[p.ID] = map[string]bool{}
+			}
+			seen[p.ID][label] = true
+		}
+	}
+	for id, labels := range seen {
+		out[id] = sortedKeys(labels)
+	}
+	return out, nil
+}
+
+// Kind is the grain the coach learns at: the rule and the target it writes.
+// R2, R3 and R5 changes are fixed text, so their proposal ID already names
+// one instruction; the kind groups them so "this kind of fix sticks" can
+// carry over to the next fix of the same kind. R4 allow rules and R4 notes
+// are different kinds.
+func Kind(rule, target string) string { return rule + ":" + target }
+
+// Episode is one apply of a fix, closed by the next revert or apply of the
+// same ID.
+type Episode struct {
+	AppliedAt time.Time `json:"applied_at"`
+	// Label is the window of the proposals the apply came from.
+	Label    string     `json:"label,omitempty"`
+	ClosedAt *time.Time `json:"closed_at,omitempty"`
+	// Outcome is reverted when a revert closed the episode, else the latest
+	// verdict checked inside it, else unchecked.
+	Outcome string   `json:"outcome"`
+	Verdict *Verdict `json:"verdict,omitempty"`
+}
+
+// FixHistory is one proposal ID's track record.
+type FixHistory struct {
+	ID       string         `json:"id"`
+	Rule     string         `json:"rule"`
+	Kind     string         `json:"kind"`
+	Title    string         `json:"title,omitempty"`
+	Episodes []Episode      `json:"episodes"`
+	Outcomes map[string]int `json:"outcomes"`
+	// Latest is the newest verdict of the ID, whatever episode it fell in.
+	Latest *Verdict `json:"latest,omitempty"`
+	// WeeksProposed are the window labels that proposed it; WeeksIgnored
+	// counts those with no episode open at that label. It is shown, never
+	// scored: a busy week is not a rejection.
+	WeeksProposed []string `json:"weeks_proposed"`
+	WeeksIgnored  int      `json:"weeks_ignored"`
+}
+
+// KindHistory sums the episodes of every fix of one kind.
+type KindHistory struct {
+	Kind         string `json:"kind"`
+	Fixes        int    `json:"fixes"`
+	Stuck        int    `json:"stuck"`
+	Holding      int    `json:"holding"`
+	Regressed    int    `json:"regressed"`
+	Removed      int    `json:"removed"`
+	Reverted     int    `json:"reverted"`
+	Unmeasurable int    `json:"unmeasurable"`
+	NotYet       int    `json:"not_yet"`
+	Unchecked    int    `json:"unchecked"`
+	// Decided counts the outcomes that say something about the fix: stuck,
+	// holding, regressed, removed and reverted.
+	Decided int `json:"decided"`
+}
+
+// History is every applied fix and every kind, sorted by kind then ID.
+type History struct {
+	Fixes []FixHistory  `json:"fixes"`
+	Kinds []KindHistory `json:"kinds"`
+}
+
+// ByID is the fix with the given ID.
+func (h History) ByID(id string) (FixHistory, bool) {
+	for _, f := range h.Fixes {
+		if f.ID == id {
+			return f, true
+		}
+	}
+	return FixHistory{}, false
+}
+
+// ByKind is the summary of the given kind.
+func (h History) ByKind(kind string) (KindHistory, bool) {
+	for _, k := range h.Kinds {
+		if k.Kind == kind {
+			return k, true
+		}
+	}
+	return KindHistory{}, false
+}
+
+// recordTime is when a record happened: applied_at or reverted_at.
+func recordTime(r Record) time.Time {
+	switch {
+	case r.Action == ActionApplied && r.AppliedAt != nil:
+		return *r.AppliedAt
+	case r.Action == ActionReverted && r.RevertedAt != nil:
+		return *r.RevertedAt
+	}
+	return time.Time{}
+}
+
+// targetOf is the proposal target a record wrote, read from its path.
+func targetOf(r Record) string {
+	if filepath.Base(r.Target) == "settings.json" {
+		return TargetSettingsAllow
+	}
+	return TargetClaudeMD
+}
+
+// laterVerdict orders verdicts by checked_at, then by their content, so the
+// latest is the same whatever order they were read in.
+func laterVerdict(a, b Verdict) bool {
+	if !a.CheckedAt.Equal(b.CheckedAt) {
+		return a.CheckedAt.After(b.CheckedAt)
+	}
+	if a.Outcome != b.Outcome {
+		return a.Outcome > b.Outcome
+	}
+	return a.Reason > b.Reason
+}
+
+// BuildHistory reads the apply records, every verdict and the weeks each ID
+// was proposed into a track record per fix and per kind. It is pure, and the
+// order of its inputs never changes the result. Reverts are read from the
+// records, since a reverted fix gets no verdict, and the repeated weekly
+// verdicts of one episode count once.
+func BuildHistory(recs []Record, verdicts []Verdict, proposed map[string][]string) History {
+	byID := map[string][]Record{}
+	for _, r := range recs {
+		byID[r.ID] = append(byID[r.ID], r)
+	}
+	vByID := map[string][]Verdict{}
+	for _, v := range verdicts {
+		vByID[v.ID] = append(vByID[v.ID], v)
+	}
+	h := History{Fixes: []FixHistory{}, Kinds: []KindHistory{}}
+	for _, id := range sortedKeys(byID) {
+		rs := append([]Record(nil), byID[id]...)
+		sort.SliceStable(rs, func(i, j int) bool {
+			ti, tj := recordTime(rs[i]), recordTime(rs[j])
+			if !ti.Equal(tj) {
+				return ti.Before(tj)
+			}
+			if rs[i].Action != rs[j].Action {
+				return rs[i].Action < rs[j].Action
+			}
+			if rs[i].Label != rs[j].Label {
+				return rs[i].Label < rs[j].Label
+			}
+			return rs[i].SHA256 < rs[j].SHA256
+		})
+		f := FixHistory{ID: id, Episodes: []Episode{}, Outcomes: map[string]int{}, WeeksProposed: []string{}}
+		target := ""
+		for _, r := range rs {
+			if r.Rule != "" {
+				f.Rule = r.Rule
+			}
+			if r.Action != ActionApplied {
+				continue
+			}
+			target = targetOf(r)
+			if r.Title != "" {
+				f.Title = r.Title
+			}
+		}
+		if target == "" && len(rs) > 0 {
+			target = targetOf(rs[len(rs)-1])
+		}
+		f.Kind = Kind(f.Rule, target)
+		f.Episodes = episodes(rs, vByID[id])
+		for _, e := range f.Episodes {
+			f.Outcomes[e.Outcome]++
+		}
+		for _, v := range vByID[id] {
+			if f.Latest == nil || laterVerdict(v, *f.Latest) {
+				v := v
+				f.Latest = &v
+			}
+		}
+		seen := map[string]bool{}
+		for _, l := range proposed[id] {
+			seen[l] = true
+		}
+		f.WeeksProposed = append(f.WeeksProposed, sortedKeys(seen)...)
+		for _, l := range f.WeeksProposed {
+			if !openAt(f.Episodes, l) {
+				f.WeeksIgnored++
+			}
+		}
+		h.Fixes = append(h.Fixes, f)
+	}
+	sort.SliceStable(h.Fixes, func(i, j int) bool {
+		if h.Fixes[i].Kind != h.Fixes[j].Kind {
+			return h.Fixes[i].Kind < h.Fixes[j].Kind
+		}
+		return h.Fixes[i].ID < h.Fixes[j].ID
+	})
+	for _, f := range h.Fixes {
+		if n := len(h.Kinds); n == 0 || h.Kinds[n-1].Kind != f.Kind {
+			h.Kinds = append(h.Kinds, KindHistory{Kind: f.Kind})
+		}
+		k := &h.Kinds[len(h.Kinds)-1]
+		k.Fixes++
+		k.Stuck += f.Outcomes[OutcomeStuck]
+		k.Holding += f.Outcomes[OutcomeHolding]
+		k.Regressed += f.Outcomes[OutcomeRegressed]
+		k.Removed += f.Outcomes[OutcomeRemoved]
+		k.Reverted += f.Outcomes[OutcomeReverted]
+		k.Unmeasurable += f.Outcomes[OutcomeUnmeasurable]
+		k.NotYet += f.Outcomes[OutcomeNotYet]
+		k.Unchecked += f.Outcomes[OutcomeUnchecked]
+		k.Decided = k.Stuck + k.Holding + k.Regressed + k.Removed + k.Reverted
+	}
+	return h
+}
+
+// episodes walks one ID's records in time order. An apply opens an episode
+// and closes any open one; a revert closes the open one. An apply without a
+// time is skipped, as Active skips it.
+func episodes(rs []Record, vs []Verdict) []Episode {
+	out := []Episode{}
+	open := -1
+	closeOpen := func(at time.Time, reverted bool) {
+		if open < 0 {
+			return
+		}
+		at = at.UTC()
+		out[open].ClosedAt = &at
+		if reverted {
+			out[open].Outcome = OutcomeReverted
+		}
+		open = -1
+	}
+	for _, r := range rs {
+		switch {
+		case r.Action == ActionReverted:
+			closeOpen(recordTime(r), true)
+		case r.Action == ActionApplied && r.AppliedAt != nil:
+			closeOpen(*r.AppliedAt, false)
+			out = append(out, Episode{AppliedAt: r.AppliedAt.UTC(), Label: r.Label})
+			open = len(out) - 1
+		}
+	}
+	for i := range out {
+		e := &out[i]
+		if e.Outcome == OutcomeReverted {
+			continue
+		}
+		var best *Verdict
+		for _, v := range vs {
+			if v.CheckedAt.Before(e.AppliedAt) || (e.ClosedAt != nil && !v.CheckedAt.Before(*e.ClosedAt)) {
+				continue
+			}
+			if best == nil || laterVerdict(v, *best) {
+				v := v
+				best = &v
+			}
+		}
+		e.Outcome = OutcomeUnchecked
+		if best != nil {
+			e.Outcome, e.Verdict = best.Outcome, best
+		}
+	}
+	return out
+}
+
+// openAt says whether an episode was open at window label l: it started at
+// or before l (by the window its proposals came from, else the day it was
+// applied) and had not closed before l.
+func openAt(es []Episode, l string) bool {
+	for _, e := range es {
+		start := e.Label
+		if start == "" {
+			start = e.AppliedAt.Format("2006-01-02")
+		}
+		if start > l {
+			continue
+		}
+		if e.ClosedAt == nil || e.ClosedAt.Format("2006-01-02") >= l {
+			return true
+		}
+	}
+	return false
+}
+
+// HistoryText is the two tables coach history prints: one row per kind,
+// then one row per fix.
+func HistoryText(h History) string {
+	if len(h.Fixes) == 0 {
+		return "no applied fixes yet\n"
+	}
+	var b strings.Builder
+	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "KIND\tFIXES\tDECIDED\tSTUCK\tHOLDING\tREGRESSED\tREMOVED\tREVERTED\tOTHER")
+	for _, k := range h.Kinds {
+		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", k.Kind, k.Fixes, k.Decided, k.Stuck, k.Holding,
+			k.Regressed, k.Removed, k.Reverted, k.NotYet+k.Unmeasurable+k.Unchecked)
+	}
+	tw.Flush()
+	b.WriteString("\n")
+	tw = tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tRULE\tTITLE\tEPISODES\tLAST OUTCOME\tWEEKS PROPOSED\tWEEKS IGNORED")
+	for _, f := range h.Fixes {
+		title, last := f.Title, "-"
+		if title == "" {
+			title = "-"
+		}
+		if n := len(f.Episodes); n > 0 {
+			last = f.Episodes[n-1].Outcome
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%d\t%d\n", f.ID, f.Rule, title, len(f.Episodes), last,
+			len(f.WeeksProposed), f.WeeksIgnored)
+	}
+	tw.Flush()
+	b.WriteString("\nOTHER counts not_yet, unmeasurable and unchecked. WEEKS IGNORED is shown, never scored.\n")
+	return b.String()
+}

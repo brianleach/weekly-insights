@@ -457,6 +457,36 @@ friction types that generic extractors miss (`unverified_claim`,
 `unwanted_autonomous_action`, `ignored_stated_preference`), and every correction the
 user typed, verbatim.
 
+#### What the coach has learned
+
+```
+weekly-insights coach history
+weekly-insights coach history --json
+```
+
+`coach history` reads the three files the coach keeps under
+`~/claude-weekly-insights/coach/` (`applied.jsonl`, `checks.jsonl` and the
+`proposals-*.json` files) and prints the track record of every fix you applied: one
+row per kind of fix (the rule and the file it writes, so `R1:claude_md` holds every
+recurring correction and `R4:settings_allow` every allow rule), then one row per fix.
+
+Each apply is one episode, closed by the next revert or apply of the same fix. An
+episode counts once, with one outcome:
+
+- `reverted` when you reverted it. A reverted fix never gets a `coach check` verdict,
+  because check only judges fixes still applied, so reverts are read from
+  `applied.jsonl`.
+- Otherwise the latest verdict `coach check` gave it while it was applied. Check
+  writes a line for every applied fix every week, so a fix that held for five weeks
+  has five `holding` lines; they count as one episode, not five.
+- `unchecked` when no check ran while it was applied.
+
+`DECIDED` counts the outcomes that say something about a fix (stuck, holding,
+regressed, removed, reverted); `OTHER` counts `not_yet`, `unmeasurable` and
+`unchecked`. `WEEKS IGNORED` is the number of weeks a fix was proposed while it was
+not applied. It is shown, never scored: a proposal must not fade because you were
+busy. `coach history` writes nothing anywhere.
+
 ## What it reads and writes
 
 | Path | Owner | Used for |
@@ -490,9 +520,9 @@ Three commands call the model, all by running your installed Claude Code
 `schedule install --write` sets up, which is `week --days 7` once a week and so
 sends what the report and `extract` send, never the `progress` memo. Every other
 command is local only: `select`, `failures`, `coach`, `coach apply`, `coach
-revert`, `coach check`, `prepare`, `aggregate`, `report`, `validate`, `prompt`,
-`auth` (which talks only to the macOS keychain) and `schedule` itself (which runs
-only `launchctl` or `systemctl`).
+revert`, `coach check`, `coach history`, `prepare`, `aggregate`, `report`,
+`validate`, `prompt`, `auth` (which talks only to the macOS keychain) and
+`schedule` itself (which runs only `launchctl` or `systemctl`).
 
 **The default report** (`weekly-insights --days N`, also spelled `run`) runs the
 builtin `/insights` against the staged config directory.
