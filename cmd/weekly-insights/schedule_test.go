@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -472,17 +473,14 @@ func TestScheduleInstallRejectsAnUnknownFlag(t *testing.T) {
 }
 
 func TestScheduleInstallFailsWhenTheOutPathCannotBeResolved(t *testing.T) {
+	// filepath.Abs fails only when the working directory cannot be read.
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS resolves the path of a deleted working directory, so filepath.Abs cannot fail")
+	}
 	home, calls := scheduleFixture(t, "linux", true)
 	// A relative --out needs the working directory to make absolute; remove it.
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
 	gone := t.TempDir()
-	if err := os.Chdir(gone); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chdir(cwd) })
+	t.Chdir(gone)
 	if err := os.Remove(gone); err != nil {
 		t.Fatal(err)
 	}
