@@ -1,0 +1,92 @@
+{
+  "proposals": [
+    {
+      "id": "fdcae64ef592",
+      "rule": "R3",
+      "title": "No sleep chains",
+      "target": "claude_md",
+      "change": "- Do not wait with sleep loops or chained sleeps. Run long commands in the background and check on them.",
+      "evidence": {
+        "count": 4,
+        "sessions": 4,
+        "population": 12,
+        "weeks": [
+          {
+            "window": "2026-01-10",
+            "count": 4
+          }
+        ],
+        "session_ids": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ]
+      },
+      "score": 8,
+      "risk": "low",
+      "status": "new"
+    },
+    {
+      "id": "622f313b304a",
+      "rule": "R1",
+      "title": "Recurring correction",
+      "target": "claude_md",
+      "change": "- Recurring correction, follow it without being reminded: \"Use tabs\"",
+      "evidence": {
+        "count": 2,
+        "sessions": 2,
+        "population": 12,
+        "weeks": [
+          {
+            "window": "2026-01-10",
+            "count": 2
+          }
+        ],
+        "session_ids": [
+          "s1",
+          "s2"
+        ],
+        "quotes": [
+          "Use tabs",
+          "use tabs."
+        ]
+      },
+      "score": 6,
+      "risk": "low",
+      "status": "new"
+    },
+    {
+      "id": "555945ecc28e",
+      "rule": "R2",
+      "title": "Verify before reporting done",
+      "target": "claude_md",
+      "change": "- Before reporting a task done, state how you verified it: the command you ran and what it showed. If you could not verify it, say so.",
+      "evidence": {
+        "count": 2,
+        "sessions": 12,
+        "population": 12,
+        "weeks": [
+          {
+            "window": "2025-12-27",
+            "count": 12,
+            "rate": 0.2
+          },
+          {
+            "window": "2026-01-03",
+            "count": 12,
+            "rate": 0.3
+          },
+          {
+            "window": "2026-01-10",
+            "count": 12,
+            "rate": 0.4
+          }
+        ]
+      },
+      "score": 4,
+      "risk": "low",
+      "status": "new"
+    }
+  ]
+}

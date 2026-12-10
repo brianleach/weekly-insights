@@ -350,8 +350,10 @@ weekly-insights coach --days 7
 weekly-insights coach --days 7 --json --claude-dir /path/to/claude-config
 ```
 
-Flags for `coach`: the window flags of `failures`, plus `--json` and
-`--claude-dir DIR` (default `$CLAUDE_CONFIG_DIR`, else `~/.claude`).
+Flags for `coach`: the window flags of `failures`, plus `--json`,
+`--claude-dir DIR` (default `$CLAUDE_CONFIG_DIR`, else `~/.claude`), `--all` (list
+the suppressed proposals with their reasons) and `--no-learn` (rank without the
+history of applied fixes, as before learning, for comparison).
 
 | Rule | Fires when | Proposes |
 |---|---|---|
@@ -361,9 +363,43 @@ Flags for `coach`: the window flags of `failures`, plus `--json` and
 | R4 | the same classifier-denied command 3 times | an allow rule only for a plain command on a fixed read-only list, otherwise a `CLAUDE.md` note |
 | R5 | the same self-inflicted shell signature 3 times | its fixed fix |
 
-Score is the recurrence count times the rule's weight (R1 3, R2 and R3 2, R4 and
-R5 1), ties broken by ID. A proposal whose text is already in the file is kept,
-marked `already_present` and ranked last. Each proposal's evidence says how many
+The base score is the recurrence count times the rule's weight (R1 3, R2 and R3
+2, R4 and R5 1). The history of applied fixes (what `coach history` prints) then
+moves it, by the proposal's kind (its rule and target) and its own ID:
+
+```
+score     = base * factor_pct / 100     (integers, rounding down)
+factor_pct = 100 + 50 * stuck - 50 * (regressed + removed + reverted)
+             clamped to [25, 200]
+```
+
+The counts are the kind's decided episodes, each apply counted once; `holding`
+counts as decided and moves nothing. The constants are named in
+`internal/coach/learn.go`: `MinDecided` 2, `StuckBonusPct` 50, `RejectPenaltyPct`
+50, `MinFactorPct` 25, `MaxFactorPct` 200, `DemoteAtPct` 50, `RejectLimit` 2 and
+`SuppressKindDecided` 4. Each proposal gets a state:
+
+- `thin_history`: the kind has fewer than 2 decided fixes, so the factor stays 100.
+  One outcome is too small a sample to move anything.
+- `boosted` above 100, `neutral` at 100, `demoted` at or below 50.
+- `suppressed`: the proposal's own ID was rejected 2 or more times (reverted
+  episodes plus `removed` outcomes), or its kind has at least 4 decided fixes,
+  none stuck, and at least three quarters of them regressed, removed or reverted.
+
+The order is: new and `reapply_suggested` proposals that are not demoted, then
+demoted ones, then `already_present`, each group by score, then by ID. A stuck fix
+is still not proposed again. Suppressed proposals leave the list for a
+`suppressed` list (`coach` prints their count, `--all` prints each with its
+reason). Suppression beats `reapply_suggested`: a first removal still suggests a
+reapply, with the history's reason attached, and a second rejection stands the
+fix down. Suppression only filters the list: `coach apply <id>` still applies a
+suppressed ID when you name it. Every number that moves the rank is printed on a
+`learned:` line under the proposal (text and HTML) and in its `learning` object
+(JSON). Nothing is decayed or stored: the same history gives the same order, and
+with no history, or `--no-learn`, the order is the base score's.
+
+A proposal whose text is already in the file is kept, marked `already_present` and
+ranked last. Each proposal's evidence says how many
 sessions it rests on. R2 stands down, with the reason printed, when any compared
 window has fewer than 10 substantive sessions or the facet source changed between
 them. R4 never proposes an allow rule for a command containing `rm`, `mv`, `chmod`,
@@ -387,7 +423,8 @@ weekly-insights coach revert 3f9c2a7b1d04 --write   # undoes it
 
 `coach apply <id>...` without `--write` changes nothing anywhere: it prints, per
 proposal, the target path and a unified diff of exactly what would change. IDs come
-from the newest proposals file unless `--proposals FILE` names one, and an unknown ID
+from the newest proposals file unless `--proposals FILE` names one, suppressed ones
+included, and an unknown ID
 is an error that lists the valid ones. `--claude-dir DIR` picks the config directory
 as `coach` does. Nothing is ever applied automatically.
 

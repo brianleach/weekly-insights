@@ -21,8 +21,13 @@ func (e Evidence) Summary() string {
 	return fmt.Sprintf("rests on %d of %d sessions; %s", e.Sessions, e.Population, strings.Join(weeks, ", "))
 }
 
-// Text is the ranked list as the coach command prints it.
-func Text(r Result, header string) string {
+// Text is the ranked list as the coach command prints it, with suppressed
+// proposals counted on one line.
+func Text(r Result, header string) string { return TextAll(r, header, false) }
+
+// TextAll is Text that, with all, lists every suppressed proposal with its
+// reason instead of counting them.
+func TextAll(r Result, header string, all bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  %d proposal(s)\n", header, len(r.Proposals))
 	for i, p := range r.Proposals {
@@ -37,7 +42,22 @@ func Text(r Result, header string) string {
 		if p.Verdict != nil {
 			fmt.Fprintf(&b, "   verdict:  %s, %s\n", p.Verdict.Outcome, p.Verdict.Reason)
 		}
+		if p.Learning != nil {
+			fmt.Fprintf(&b, "   learned:  %s\n", p.Learning.Line())
+		}
 		fmt.Fprintf(&b, "   change:   %s\n", p.Change)
+	}
+	switch {
+	case len(r.Suppressed) > 0 && all:
+		b.WriteString("\nsuppressed:\n")
+		for _, p := range r.Suppressed {
+			fmt.Fprintf(&b, "- [%s] %s %s  (score %d, %s)\n", p.ID, p.Rule, p.Title, p.Score, p.Status)
+			if p.Learning != nil {
+				fmt.Fprintf(&b, "   learned:  %s\n", p.Learning.Line())
+			}
+		}
+	case len(r.Suppressed) > 0:
+		fmt.Fprintf(&b, "\n%d suppressed, see --all\n", len(r.Suppressed))
 	}
 	for _, n := range r.Notes {
 		fmt.Fprintf(&b, "\nnote: %s\n", n)
@@ -80,7 +100,21 @@ pre{background:#f2f4f7;padding:.5rem;white-space:pre-wrap}td,th{padding:.2rem .6
 		if p.Verdict != nil {
 			fmt.Fprintf(&b, "<p>Applied before, now %s: %s</p>\n", p.Verdict.Outcome, html.EscapeString(p.Verdict.Reason))
 		}
+		if p.Learning != nil {
+			fmt.Fprintf(&b, "<p class=\"learned\">learned: %s</p>\n", html.EscapeString(p.Learning.Line()))
+		}
 		fmt.Fprintf(&b, "<p>%s</p><pre>%s</pre>\n", html.EscapeString(p.Evidence.Summary()), html.EscapeString(p.Change))
+	}
+	if len(r.Suppressed) > 0 {
+		fmt.Fprintf(&b, "<details><summary>%d suppressed, still applyable by ID</summary>\n", len(r.Suppressed))
+		for _, p := range r.Suppressed {
+			fmt.Fprintf(&b, "<p><b>%s</b> <span class=\"muted\">%s &middot; %s &middot; score %d &middot; %s</span></p>\n",
+				html.EscapeString(p.Title), p.ID, p.Rule, p.Score, p.Status)
+			if p.Learning != nil {
+				fmt.Fprintf(&b, "<p class=\"learned\">learned: %s</p>\n", html.EscapeString(p.Learning.Line()))
+			}
+		}
+		b.WriteString("</details>\n")
 	}
 	for _, n := range r.Notes {
 		fmt.Fprintf(&b, "<p class=\"muted\">note: %s</p>\n", html.EscapeString(n))

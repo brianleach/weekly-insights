@@ -76,6 +76,9 @@ type Proposal struct {
 	// Verdict is the latest check of this fix when it regressed or was
 	// removed, the evidence for StatusReapplySuggested.
 	Verdict *Verdict `json:"verdict,omitempty"`
+	// Learning is how the history moved the score, set only when the input
+	// carries a History.
+	Learning *Learning `json:"learning,omitempty"`
 }
 
 // Evidence is what a proposal rests on.
@@ -112,12 +115,18 @@ type Input struct {
 	// fix is not proposed again; a regressed or removed one is marked
 	// StatusReapplySuggested.
 	Verdicts map[string]Verdict
+	// History is the track record of applied fixes (BuildHistory). Nil means
+	// no learning: the score is the base score and nothing is suppressed.
+	History *History
 }
 
 // Result is the ranked proposals plus the reasons any rule stood down.
 type Result struct {
 	Proposals []Proposal `json:"proposals"`
 	Notes     []string   `json:"notes,omitempty"`
+	// Suppressed are proposals the history stands down, ranked the same way.
+	// They are still applyable by ID.
+	Suppressed []Proposal `json:"suppressed,omitempty"`
 }
 
 // rule is one pure rule. It returns its proposals and any notes.
@@ -140,6 +149,7 @@ func Propose(in Input) Result {
 	}
 	claudeMD := fold(in.ClaudeMD)
 	kept := res.Proposals[:0]
+	var suppressed []Proposal
 	for _, p := range res.Proposals {
 		p.ID = proposalID(p.Rule, p.Target, p.Change)
 		p.Score = p.Evidence.Count * weights[p.Rule]
@@ -147,11 +157,30 @@ func Propose(in Input) Result {
 		if present(&p, claudeMD, allow) {
 			p.Status = StatusAlreadyPresent
 		}
+		reapply := false
 		if v, ok := in.Verdicts[p.ID]; ok {
 			switch v.Outcome {
 			case OutcomeStuck:
 				continue
 			case OutcomeRegressed, OutcomeRemoved:
+				reapply = true
+				if in.History == nil {
+					p.Status, p.Verdict = StatusReapplySuggested, &v
+				}
+			}
+		}
+		if in.History != nil {
+			l, sup := learn(in.History, p.ID, Kind(p.Rule, p.Target), p.Score)
+			p.Learning = &l
+			p.Score = l.Base * l.FactorPct / 100
+			if sup {
+				// Suppression beats reapply_suggested: an ID the user
+				// rejected twice is not suggested again.
+				suppressed = append(suppressed, p)
+				continue
+			}
+			if reapply {
+				v := in.Verdicts[p.ID]
 				p.Status, p.Verdict = StatusReapplySuggested, &v
 			}
 		}
@@ -159,6 +188,10 @@ func Propose(in Input) Result {
 	}
 	res.Proposals = kept
 	rank(res.Proposals)
+	if len(suppressed) > 0 {
+		rank(suppressed)
+		res.Suppressed = suppressed
+	}
 	return res
 }
 
@@ -183,19 +216,33 @@ func present(p *Proposal, claudeMD string, allow map[string]bool) bool {
 	return f != "" && strings.Contains(claudeMD, f)
 }
 
-// rank orders new and reapply suggested before already present, then by score, then by ID, so the
-// order is total and deterministic.
+// rank orders new and reapply suggested proposals that are not demoted
+// first, then demoted ones, then already present, each group by score, then
+// by ID, so the order is total and deterministic. Without history nothing is
+// demoted.
 func rank(ps []Proposal) {
 	sort.Slice(ps, func(i, j int) bool {
 		a, b := ps[i], ps[j]
-		if (a.Status == StatusAlreadyPresent) != (b.Status == StatusAlreadyPresent) {
-			return b.Status == StatusAlreadyPresent
+		if ga, gb := group(a), group(b); ga != gb {
+			return ga < gb
 		}
 		if a.Score != b.Score {
 			return a.Score > b.Score
 		}
 		return a.ID < b.ID
 	})
+}
+
+// group is a proposal's rank group: 0 to propose, 1 demoted, 2 already
+// present.
+func group(p Proposal) int {
+	switch {
+	case p.Status == StatusAlreadyPresent:
+		return 2
+	case p.Learning != nil && p.Learning.State == StateDemoted:
+		return 1
+	}
+	return 0
 }
 
 // proposalID is stable across runs and across cosmetic edits to the change.
