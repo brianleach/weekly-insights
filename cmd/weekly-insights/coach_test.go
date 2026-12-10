@@ -415,3 +415,52 @@ func TestCmdCoachReturnsWindowSelectError(t *testing.T) {
 		t.Errorf("wrote proposals despite the window error")
 	}
 }
+
+// TestCmdCoachDispatchesHistory applies a real proposal with --write, then
+// asserts the first positional argument "history" routes to the history
+// subcommand: it lists the applied change's id rather than printing the ranked
+// proposals or saving another proposals file.
+func TestCmdCoachDispatchesHistory(t *testing.T) {
+	home, args := coachFixture(t)
+	out, err := captureStdout(t, func() error {
+		return cmdCoach(append(args, "--json", "--claude-dir", filepath.Join(home, ".claude")))
+	})
+	if err != nil {
+		t.Fatalf("coach: %v", err)
+	}
+	var res coach.Result
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out)
+	}
+	var id string
+	for _, p := range res.Proposals {
+		if p.Status == coach.StatusNew {
+			id = p.ID
+			break
+		}
+	}
+	if id == "" {
+		t.Fatalf("no new proposal to apply:\n%s", out)
+	}
+	var buf strings.Builder
+	if err := cmdCoachApply(&buf, "apply", []string{id, "--write"}); err != nil {
+		t.Fatalf("coach apply %s --write: %v, printed:\n%s", id, err, buf.String())
+	}
+	hist, err := captureStdout(t, func() error { return cmdCoach([]string{"history"}) })
+	if err != nil {
+		t.Fatalf("coach history: %v, printed:\n%s", err, hist)
+	}
+	if !strings.Contains(hist, id) {
+		t.Errorf("history did not list the applied change %s:\n%s", id, hist)
+	}
+	if strings.Contains(hist, "R2 Verify before reporting done") {
+		t.Errorf("history printed the proposal report:\n%s", hist)
+	}
+	files, err := filepath.Glob(filepath.Join(home, "claude-weekly-insights", "coach", "proposals-*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 {
+		t.Errorf("proposals files after history = %v, want only the one coach wrote", files)
+	}
+}
