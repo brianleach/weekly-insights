@@ -63,6 +63,7 @@ func cmdWeek(args []string) error {
 	skipInsights := fs.Bool("skip-insights", false, "do not run the builtin /insights report")
 	skipExtract := fs.Bool("skip-extract", false, "do not extract facets through claude -p")
 	withProgress := fs.Bool("progress", false, "add the progress memo (sends the global CLAUDE.md to the model)")
+	coachDraftFlag := fs.Bool("coach-draft", false, "coach: draft fixes for friction no rule covers (sends the uncovered counts to the model)")
 	openIt := fs.Bool("open", false, "open the bundle's index when done")
 	claudeBin := fs.String("claude", "claude", "path to the Claude Code binary")
 	limit := fs.Int("limit", extract.DefaultLimit, "extract: sessions this run (--all lifts the cap)")
@@ -158,6 +159,7 @@ func cmdWeek(args []string) error {
 		step("failures", "", nil, "skipped: aggregate failed")
 		step("coach", "", nil, "skipped: aggregate failed")
 		step("coach-check", "", nil, "skipped: aggregate failed")
+		step("coach-draft", "", nil, "skipped: aggregate failed")
 	} else {
 		sum := failures.Summarize(fails, snap.Sessions.Substantive)
 		reason := fmt.Sprintf("snapshot %s saved, %d sessions", snap.Window.Label, snap.Sessions.Substantive)
@@ -179,11 +181,23 @@ func cmdWeek(args []string) error {
 			fmt.Sprintf("%s .. %s  (%dd)", m.Window.Start, m.Window.End, o.Days)))
 		step("failures", "failures.txt", nil, fmt.Sprintf("%d failed tool calls", sum.Total))
 		var name string
-		res, err := weekCoach(p, o, &snap, fails, *outDir, home, m.Window.End)
+		var d *coachDraft
+		if *coachDraftFlag {
+			d = &coachDraft{ClaudeBin: *claudeBin, Timeout: coach.DefaultDraftTimeout}
+		}
+		res, err := weekCoach(p, o, &snap, fails, *outDir, home, m.Window.End, d)
 		if err == nil {
 			name = "coach.html"
 		}
 		step("coach", name, err, fmt.Sprintf("%d proposals", len(res.Proposals)))
+		switch {
+		case d == nil:
+			step("coach-draft", "", nil, "skipped: off by default; --coach-draft sends the window's uncovered friction counts to the model")
+		case err != nil:
+			step("coach-draft", "", nil, "skipped: coach failed")
+		default:
+			step("coach-draft", "", nil, d.Summary)
+		}
 		vs, cerr := runCoachCheck(p, o.Config, *outDir, resolveClaudeDir("", home), time.Now().UTC())
 		step("coach-check", "", cerr, fmt.Sprintf("%d applied fixes checked", len(vs)))
 		if err == nil {
@@ -270,12 +284,12 @@ func weekAggregate(p store.Paths, o window.Options) (snapshot.Snapshot, []failur
 // weekCoach runs the coach over the snapshot aggregate just saved and writes
 // its proposals file beside the reports.
 func weekCoach(p store.Paths, o window.Options, snap *snapshot.Snapshot, fails []failures.Failure,
-	outDir, home, end string) (coach.Result, error) {
+	outDir, home, end string, d *coachDraft) (coach.Result, error) {
 	r, err := window.Select(p, o)
 	if err != nil {
 		return coach.Result{}, err
 	}
-	res, err := coachRun(p, o, r, fails, snap, resolveClaudeDir("", home), outDir, true)
+	res, err := coachRun(p, o, r, fails, snap, resolveClaudeDir("", home), outDir, true, d)
 	if err != nil {
 		return res, err
 	}

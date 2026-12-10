@@ -25,9 +25,12 @@ the snapshots, and the progress memo.
 
 ## Network
 
-Two commands make network calls, and both do it by running your installed Claude
-Code (`claude -p`) on your own subscription. Nothing else in this tool makes a
-network request, and the tool itself uploads nothing anywhere.
+Four commands make network calls, all by running your installed Claude Code
+(`claude -p`) on your own subscription: `insights` (the default report),
+`extract`, `progress` and `coach --draft`. `week` runs them as its steps (`progress`
+only with `--progress`, the coach draft only with `--coach-draft`), and the
+scheduled run is plain `week`. Nothing else in this tool makes a network request,
+and the tool itself uploads nothing anywhere.
 
 `insights` runs the builtin `/insights` against the staged config directory, so the
 child sends what a normal `/insights` sends: the session transcripts in the window
@@ -42,6 +45,21 @@ child sends what a normal `/insights` sends: the session transcripts in the wind
   characters.** If that file holds anything you do not want sent to the model, do
   not run `progress`.
 - the numeric trend table, when snapshots exist
+
+`extract` sends, one session per call, the rendered transcript of each session in
+the window that lacks canonical facets (prompts and replies, truncated per turn,
+plus the session id, start time and project path), with the embedded extraction
+prompt.
+
+`coach --draft` (and `week --coach-draft`) is opt-in and sends, in one call, for
+each uncovered gap (at most 3, at most 16 KiB): its key, the friction label or the
+failure class and key, the event count, the sessions, the substantive sessions and
+the window label; for friction at most 3 friction descriptions, each at most 300
+characters with URLs, paths and hashes replaced; for failures the normalized
+signature. It never sends `CLAUDE.md`, `settings.json`, transcripts, correction
+quotes, session ids, project names or paths. `coach` without `--draft` makes no
+model call. A drafted fix is only proposed: it passes the same validator as every
+proposal and is applied only by `coach apply <id> --write`.
 
 ## What is never committed
 

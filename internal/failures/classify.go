@@ -240,6 +240,18 @@ var (
 	}
 )
 
+// Redact replaces URLs, paths and hashes with the placeholders Normalize
+// uses and collapses whitespace. Unlike Normalize it keeps digits and does not
+// truncate: it is for free text that leaves the machine, where the shape of
+// the sentence matters and only the identifying parts must go.
+func Redact(text string) string {
+	s := text
+	for _, r := range sigReplacings[:3] {
+		s = r.re.ReplaceAllString(s, r.with)
+	}
+	return strings.TrimSpace(spacePattern.ReplaceAllString(s, " "))
+}
+
 // Normalize turns one error message into a signature that groups with the
 // other instances of the same failure. Everything that varies per occurrence
 // (URLs, paths, hashes, numbers, line breaks) is collapsed, which is what makes

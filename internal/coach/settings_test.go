@@ -8,8 +8,9 @@ import (
 	"testing"
 )
 
-func allowProposal(id, rule string) Proposal {
-	return Proposal{ID: id, Rule: RuleDenied, Target: TargetSettingsAllow, Change: rule, Evidence: Evidence{Count: 3}}
+func allowProposal(rule string) Proposal {
+	return Proposal{ID: proposalID(RuleDenied, TargetSettingsAllow, rule), Rule: RuleDenied, Title: "Allow a read-only command",
+		Target: TargetSettingsAllow, Change: rule, Evidence: Evidence{Count: 3}}
 }
 
 const settingsFixture = `{
@@ -42,7 +43,7 @@ func TestInvalidSettingsRefusedUntouched(t *testing.T) {
 	path := filepath.Join(claude, "settings.json")
 	for _, bad := range []string{`{"permissions": {"allow": [}`, `[1]`, `{"permissions": 1}`, `{"permissions": {"allow": "x"}}`, `{} {}`} {
 		put(t, path, bad, 0o600)
-		if _, err := Apply([]Proposal{allowProposal("bbbbbbbbbbbb", "Bash(ls:*)")}, opt); err == nil {
+		if _, err := Apply([]Proposal{allowProposal("Bash(ls:*)")}, opt); err == nil {
 			t.Fatalf("%s was accepted", bad)
 		}
 		if get(t, path) != bad {
@@ -104,7 +105,7 @@ func TestSettingsDryRunWriteRevert(t *testing.T) {
 	opt, claude, reports := dirs(t)
 	path := filepath.Join(claude, "settings.json")
 	put(t, path, settingsFixture, 0o640)
-	p := allowProposal("bbbbbbbbbbbb", "Bash(ls:*)")
+	p := allowProposal("Bash(ls:*)")
 	before := []map[string]string{tree(t, claude), tree(t, reports)}
 	out, err := Apply([]Proposal{p}, opt)
 	if err != nil || !strings.Contains(out[0].Diff, `+      "Bash(ls:*)"`) {
@@ -127,15 +128,15 @@ func TestSettingsDryRunWriteRevert(t *testing.T) {
 	if len(recs) != 1 || recs[0].Rule != RuleDenied || recs[0].Baseline.Count != 3 {
 		t.Fatalf("records %+v", recs)
 	}
-	if _, err := Revert("bbbbbbbbbbbb", opt); err != nil || get(t, path) != settingsFixture {
+	if _, err := Revert(p.ID, opt); err != nil || get(t, path) != settingsFixture {
 		t.Fatalf("revert: %v", err)
 	}
 	// A settings.json apply created is removed again by revert.
 	os.Remove(path)
-	if _, err := Apply([]Proposal{allowProposal("cccccccccccc", "Bash(pwd)")}, opt); err != nil {
+	if _, err := Apply([]Proposal{allowProposal("Bash(cat:*)")}, opt); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Revert("cccccccccccc", opt); err != nil {
+	if _, err := Revert(allowProposal("Bash(cat:*)").ID, opt); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

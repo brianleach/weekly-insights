@@ -73,7 +73,8 @@ Commands:
   coach       ranked, evidence-backed changes to CLAUDE.md and the allow list
               (coach apply <id> shows the diff, --write applies it; coach revert <id>;
               coach check judges each applied fix against the weeks after it;
-              coach history shows what stuck, per fix and per kind of fix)
+              coach history shows what stuck, per fix and per kind of fix;
+              coach --draft asks your own claude -p for fixes no rule covers)
   schedule    run week every week as a user timer (launchd or systemd):
               schedule install, uninstall (--write to act), status
   prepare     render the window's transcripts to text for facet extraction
@@ -82,7 +83,7 @@ Commands:
   report      render the newest snapshot, diffed against the previous one
               (--html for a browsable page, --out DIR for one file per week)
   validate    enforce the canonical vocabulary on extracted facets
-  prompt      print the facet-extraction prompt
+  prompt      print the facet-extraction prompt (prompt coach-draft: the drafting prompt)
   version     print the version
 
 "weekly-insights run" and "weekly-insights insights" are the same as the default.
@@ -138,7 +139,11 @@ func main() {
 	case "validate":
 		err = cmdValidate(os.Args[2:])
 	case "prompt":
-		fmt.Print(prompt.Extraction())
+		if len(os.Args) > 2 && os.Args[2] == "coach-draft" {
+			fmt.Print(prompt.CoachDraft())
+		} else {
+			fmt.Print(prompt.Extraction())
+		}
 	case "version", "--version", "-v":
 		fmt.Println(resolvedVersion())
 	case "help", "-h", "--help":

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -9,9 +10,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
+	"github.com/brianleach/weekly-insights/internal/auth"
 	"github.com/brianleach/weekly-insights/internal/coach"
 	"github.com/brianleach/weekly-insights/internal/failures"
+	"github.com/brianleach/weekly-insights/internal/prompt"
+	"github.com/brianleach/weekly-insights/internal/runner"
 	"github.com/brianleach/weekly-insights/internal/safeio"
 	"github.com/brianleach/weekly-insights/internal/snapshot"
 	"github.com/brianleach/weekly-insights/internal/store"
@@ -38,8 +43,19 @@ func cmdCoach(args []string) error {
 	claudeDir := fs.String("claude-dir", "", "Claude config directory to read CLAUDE.md and settings.json from (default $CLAUDE_CONFIG_DIR or ~/.claude)")
 	all := fs.Bool("all", false, "list the suppressed proposals with their reasons")
 	noLearn := fs.Bool("no-learn", false, "rank without the history of applied fixes, as before learning")
+	draft := fs.Bool("draft", false, "ask your own claude -p to draft CLAUDE.md fixes for friction no rule covers (sends the uncovered counts; see README)")
+	dryRun := fs.Bool("dry-run", false, "with --draft: print the gaps and the exact input; make no model call and save nothing")
+	claudeBin := fs.String("claude", "claude", "path to the Claude Code binary, for --draft")
+	draftTimeout := fs.Duration("draft-timeout", coach.DefaultDraftTimeout, "limit for the --draft model call")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *dryRun && !*draft {
+		return errors.New("--dry-run needs --draft")
+	}
+	var d *coachDraft
+	if *draft {
+		d = &coachDraft{ClaudeBin: *claudeBin, Timeout: *draftTimeout, DryRun: *dryRun, Out: os.Stdout}
 	}
 	p, o, err := cf.resolve()
 	if err != nil {
@@ -54,8 +70,8 @@ func cmdCoach(args []string) error {
 		return err
 	}
 	fails := failures.Collect(p, r.Substantive)
-	res, err := coachRun(p, o, r, fails, nil, resolveClaudeDir(*claudeDir, home), filepath.Join(home, "claude-weekly-insights"), !*noLearn)
-	if err != nil {
+	res, err := coachRun(p, o, r, fails, nil, resolveClaudeDir(*claudeDir, home), filepath.Join(home, "claude-weekly-insights"), !*noLearn, d)
+	if err != nil || (d != nil && d.DryRun) {
 		return err
 	}
 	path, err := writeProposals(filepath.Join(home, "claude-weekly-insights"), o.Days, r.End.Format("2006-01-02"), res)
@@ -163,12 +179,23 @@ func resolveClaudeDir(flagValue, home string) string {
 	return filepath.Join(home, ".claude")
 }
 
+// coachDraft is how coach --draft runs. Summary is set by coachRun for the
+// week bundle's step line.
+type coachDraft struct {
+	ClaudeBin string
+	Timeout   time.Duration
+	// DryRun prints the gaps and the exact input to Out and calls nothing.
+	DryRun  bool
+	Out     io.Writer
+	Summary string
+}
+
 // coachRun gathers the rule inputs. cur is the window's snapshot when the
 // caller already has it; otherwise the saved one is used, or one is built in
 // memory and not saved. With learn, the history of applied fixes under
 // reportsDir ranks the proposals.
 func coachRun(p store.Paths, o window.Options, r window.Result, fails []failures.Failure,
-	cur *snapshot.Snapshot, claudeDir, reportsDir string, learn bool) (coach.Result, error) {
+	cur *snapshot.Snapshot, claudeDir, reportsDir string, learn bool, d *coachDraft) (coach.Result, error) {
 	snaps, err := snapshot.List(p)
 	if err != nil {
 		return coach.Result{}, err
@@ -202,8 +229,64 @@ func coachRun(p store.Paths, o window.Options, r window.Result, fails []failures
 		in.History = &h
 	}
 	res := coach.Propose(in)
+	if d != nil {
+		var dnotes []string
+		if res, dnotes, err = draftRun(in, res, fails, o.Days, label, reportsDir, d); err != nil {
+			return res, err
+		}
+		res.Notes = append(res.Notes, dnotes...)
+	}
 	res.Notes = append(res.Notes, notes...)
 	return res, nil
+}
+
+// draftRun finds the gaps the rules left and, unless it is a dry run, asks
+// the model for fixes and ranks them with the rules' proposals. A failed
+// call is a note: the rule proposals stand.
+func draftRun(in coach.Input, res coach.Result, fails []failures.Failure, days int, label, reportsDir string,
+	d *coachDraft) (coach.Result, []string, error) {
+	gaps, notes := coach.Gaps(in.Current, fails, res)
+	if d.DryRun {
+		input, kept, dropped := coach.DraftInput(gaps)
+		for _, g := range kept {
+			fmt.Fprintf(d.Out, "gap %s  %d events, %d sessions of %d\n", g.Key, g.Count, g.Sessions, g.Population)
+		}
+		for _, n := range append(notes, dropped...) {
+			fmt.Fprintf(d.Out, "note: %s\n", n)
+		}
+		fmt.Fprintf(d.Out, "--- stdin (%d bytes) ---\n%s--- end stdin ---\n", len(input), input)
+		fmt.Fprintf(d.Out, "%d gap(s) would be sent; prompt is %d chars; nothing was sent\n", len(kept), len(prompt.CoachDraft()))
+		return res, nil, nil
+	}
+	if len(gaps) == 0 {
+		d.Summary = "no gaps: nothing over a gap threshold lacks a rule proposal"
+		if len(notes) > 0 {
+			d.Summary = notes[0]
+		}
+		return res, notes, nil
+	}
+	dir := filepath.Join(reportsDir, "coach")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return res, nil, fmt.Errorf("creating %s: %w", dir, err)
+	}
+	token, _ := auth.Resolve()
+	ps, more, err := coach.Draft(context.Background(), gaps, coach.DraftOptions{
+		ClaudeBin: d.ClaudeBin, Token: token, Timeout: d.Timeout, Stderr: os.Stderr,
+		ReplyPath: filepath.Join(dir, fmt.Sprintf("drafts-%dd-%s.txt", days, label)),
+	})
+	notes = append(notes, more...)
+	if err != nil {
+		if errors.Is(err, runner.ErrNotLoggedIn) {
+			err = fmt.Errorf("%w: run `claude` once to log in, or store a token with `weekly-insights auth`", err)
+		}
+		notes = append(notes, "draft failed, rule proposals only: "+err.Error())
+		d.Summary = fmt.Sprintf("%d gap(s), draft failed: %v", len(gaps), err)
+		return res, notes, nil
+	}
+	in.Drafted = ps
+	res = coach.Propose(in)
+	d.Summary = fmt.Sprintf("%d gap(s), %d draft(s) kept", len(gaps), len(ps))
+	return res, notes, nil
 }
 
 // readClaudeFiles reads CLAUDE.md and the settings allow list. A missing

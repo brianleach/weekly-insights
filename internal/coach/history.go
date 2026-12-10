@@ -91,6 +91,16 @@ func ProposedWeeks(reportsDir string) (map[string][]string, error) {
 // are different kinds.
 func Kind(rule, target string) string { return rule + ":" + target }
 
+// KindOf is Kind for any proposal or record: a drafted fix (M1) with a
+// metric learns at its gap, M1:<gap key>, since its text and so its ID
+// change from week to week while the gap it answers does not.
+func KindOf(rule, target string, m *Metric) string {
+	if rule == RuleDrafted && m != nil {
+		return RuleDrafted + ":" + m.GapKey()
+	}
+	return Kind(rule, target)
+}
+
 // Episode is one apply of a fix, closed by the next revert or apply of the
 // same ID.
 type Episode struct {
@@ -227,6 +237,7 @@ func BuildHistory(recs []Record, verdicts []Verdict, proposed map[string][]strin
 		})
 		f := FixHistory{ID: id, Episodes: []Episode{}, Outcomes: map[string]int{}, WeeksProposed: []string{}}
 		target := ""
+		var metric *Metric
 		for _, r := range rs {
 			if r.Rule != "" {
 				f.Rule = r.Rule
@@ -235,6 +246,9 @@ func BuildHistory(recs []Record, verdicts []Verdict, proposed map[string][]strin
 				continue
 			}
 			target = targetOf(r)
+			if r.Metric != nil {
+				metric = r.Metric
+			}
 			if r.Title != "" {
 				f.Title = r.Title
 			}
@@ -242,7 +256,7 @@ func BuildHistory(recs []Record, verdicts []Verdict, proposed map[string][]strin
 		if target == "" && len(rs) > 0 {
 			target = targetOf(rs[len(rs)-1])
 		}
-		f.Kind = Kind(f.Rule, target)
+		f.Kind = KindOf(f.Rule, target, metric)
 		f.Episodes = episodes(rs, vByID[id])
 		for _, e := range f.Episodes {
 			f.Outcomes[e.Outcome]++

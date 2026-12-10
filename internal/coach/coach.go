@@ -15,6 +15,7 @@ package coach
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"sort"
 	"strings"
 	"unicode"
@@ -45,7 +46,14 @@ const (
 	RuleHarness    = "R3"
 	RuleDenied     = "R4"
 	RuleShell      = "R5"
+	// RuleDrafted is a CLAUDE.md fix drafted by the user's own Claude Code
+	// for a gap no rule covers (draft.go). It is the one rule whose text
+	// comes from a model, and only coach --draft produces it.
+	RuleDrafted = "M1"
 )
+
+// SourceModel marks a proposal whose text a model drafted.
+const SourceModel = "model"
 
 // weights scale a rule's recurrence count into a score. A correction the user
 // typed themselves outranks a counted pattern of the same size, because it is
@@ -56,6 +64,7 @@ var weights = map[string]int{
 	RuleHarness:    2,
 	RuleDenied:     1,
 	RuleShell:      1,
+	RuleDrafted:    1,
 }
 
 // Proposal is one concrete change and the evidence behind it.
@@ -79,6 +88,34 @@ type Proposal struct {
 	// Learning is how the history moved the score, set only when the input
 	// carries a History.
 	Learning *Learning `json:"learning,omitempty"`
+	// Source is SourceModel for a drafted proposal, empty for a rule's.
+	Source string `json:"source,omitempty"`
+	// Metric is the gap a drafted proposal answers; drafted text changes
+	// week to week, so learning and measurement follow the gap.
+	Metric *Metric `json:"metric,omitempty"`
+}
+
+// Metric kinds.
+const (
+	MetricFriction = "friction"
+	MetricFailure  = "failure"
+)
+
+// Metric names one measured signal: a friction label (Key), or a failure
+// class (Class) and its group key (Key).
+type Metric struct {
+	Kind  string `json:"kind"`
+	Class string `json:"class,omitempty"`
+	Key   string `json:"key"`
+}
+
+// GapKey is the metric written as a gap key: friction:<label> or
+// failure:<class>:<key>.
+func (m Metric) GapKey() string {
+	if m.Kind == MetricFriction {
+		return MetricFriction + ":" + m.Key
+	}
+	return m.Kind + ":" + m.Class + ":" + m.Key
 }
 
 // Evidence is what a proposal rests on.
@@ -118,6 +155,9 @@ type Input struct {
 	// History is the track record of applied fixes (BuildHistory). Nil means
 	// no learning: the score is the base score and nothing is suppressed.
 	History *History
+	// Drafted are model-drafted proposals (Draft) to rank with the rules'
+	// output. Each passes the same validator.
+	Drafted []Proposal
 }
 
 // Result is the ranked proposals plus the reasons any rule stood down.
@@ -143,6 +183,7 @@ func Propose(in Input) Result {
 		res.Proposals = append(res.Proposals, ps...)
 		res.Notes = append(res.Notes, notes...)
 	}
+	res.Proposals = append(res.Proposals, in.Drafted...)
 	allow := map[string]bool{}
 	for _, a := range in.Allow {
 		allow[strings.TrimSpace(a)] = true
@@ -152,6 +193,10 @@ func Propose(in Input) Result {
 	var suppressed []Proposal
 	for _, p := range res.Proposals {
 		p.ID = proposalID(p.Rule, p.Target, p.Change)
+		if err := Validate(p); err != nil {
+			res.Notes = append(res.Notes, fmt.Sprintf("%s proposal %q dropped: %v", p.Rule, p.Title, err))
+			continue
+		}
 		p.Score = p.Evidence.Count * weights[p.Rule]
 		p.Status = StatusNew
 		if present(&p, claudeMD, allow) {
@@ -170,7 +215,7 @@ func Propose(in Input) Result {
 			}
 		}
 		if in.History != nil {
-			l, sup := learn(in.History, p.ID, Kind(p.Rule, p.Target), p.Score)
+			l, sup := learn(in.History, p.ID, KindOf(p.Rule, p.Target, p.Metric), p.Score)
 			p.Learning = &l
 			p.Score = l.Base * l.FactorPct / 100
 			if sup {

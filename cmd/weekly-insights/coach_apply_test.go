@@ -21,7 +21,8 @@ func TestCoachApplyRevertCommand(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	res := coach.Result{Proposals: []coach.Proposal{{ID: "0123456789ab", Rule: coach.RuleHarness,
+	const id = "db8270ec6d45" // the ID Validate requires for this R3 change
+	res := coach.Result{Proposals: []coach.Proposal{{ID: id, Rule: coach.RuleHarness, Title: "Read before editing",
 		Target: coach.TargetClaudeMD, Change: "- Read a file before editing or overwriting it.", Evidence: coach.Evidence{Count: 3}}}}
 	b, _ := json.Marshal(res)
 	if err := os.WriteFile(filepath.Join(dir, "proposals-7d-2026-11-29.json"), b, 0o600); err != nil {
@@ -36,7 +37,7 @@ func TestCoachApplyRevertCommand(t *testing.T) {
 		err := cmdCoachApply(&out, verb, append(args, "--claude-dir", claude))
 		return out.String(), err
 	}
-	out, err := run("apply", "0123456789ab")
+	out, err := run("apply", id)
 	if err != nil || !strings.Contains(out, "+- Read a file before editing") || !strings.Contains(out, "dry run: nothing was written") {
 		t.Fatalf("dry run: %v\n%s", err, out)
 	}
@@ -44,13 +45,13 @@ func TestCoachApplyRevertCommand(t *testing.T) {
 	if got, _ := os.ReadFile(md); string(got) != "# Mine\n\n- keep this\n" {
 		t.Fatal("dry run wrote")
 	}
-	if _, err := run("apply", "nope"); err == nil || !strings.Contains(err.Error(), "0123456789ab") {
+	if _, err := run("apply", "nope"); err == nil || !strings.Contains(err.Error(), id) {
 		t.Fatalf("unknown ID: %v", err)
 	}
 	if _, err := run("apply"); err == nil {
 		t.Fatal("apply with no ID accepted")
 	}
-	if out, err = run("apply", "0123456789ab", "--write"); err != nil || !strings.Contains(out, "written, sha256") {
+	if out, err = run("apply", id, "--write"); err != nil || !strings.Contains(out, "written, sha256") {
 		t.Fatalf("write: %v\n%s", err, out)
 	}
 	recs, _ := coach.Records(filepath.Join(home, "claude-weekly-insights"))
@@ -60,7 +61,7 @@ func TestCoachApplyRevertCommand(t *testing.T) {
 	if _, err := run("revert"); err == nil {
 		t.Fatal("revert with no ID accepted")
 	}
-	if out, err = run("revert", "0123456789ab", "--write"); err != nil || !strings.Contains(out, "-- Read a file") {
+	if out, err = run("revert", id, "--write"); err != nil || !strings.Contains(out, "-- Read a file") {
 		t.Fatalf("revert: %v\n%s", err, out)
 	}
 	if got, _ := os.ReadFile(md); string(got) != "# Mine\n\n- keep this\n" {

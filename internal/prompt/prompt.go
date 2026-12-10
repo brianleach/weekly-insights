@@ -1,4 +1,5 @@
-// Package prompt embeds the facet-extraction prompt in the binary.
+// Package prompt embeds the model prompts in the binary: facet extraction and
+// the coach's drafting prompt.
 //
 // The prompt is the contract between this tool and whatever model extracts
 // facets. Shipping it inside the binary means a single distributed artifact
@@ -13,3 +14,9 @@ var extraction string
 
 // Extraction returns the facet-extraction prompt.
 func Extraction() string { return extraction }
+
+//go:embed coach_draft.md
+var coachDraft string
+
+// CoachDraft returns the prompt coach --draft sends with the uncovered gaps.
+func CoachDraft() string { return coachDraft }
