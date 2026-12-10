@@ -347,3 +347,86 @@ func TestProposedWeeks(t *testing.T) {
 		t.Fatal("a broken proposals file should be an error")
 	}
 }
+
+func TestHistoryTieBreaksApplyBeforeRevert(t *testing.T) {
+	const id = "aaaaaaaaaaaa"
+	at := day("2026-11-09")
+	app := Record{Action: ActionApplied, ID: id, Rule: RuleHarness, Target: "/c/CLAUDE.md", AppliedAt: &at, Label: "2026-11-08", Title: "title " + id}
+	rev := Record{Action: ActionReverted, ID: id, Rule: RuleHarness, Target: "/c/CLAUDE.md", RevertedAt: &at}
+	// At the same instant the apply sorts first, whatever order it was read in,
+	// so the revert closes it.
+	for _, rs := range [][]Record{{app, rev}, {rev, app}} {
+		f, ok := BuildHistory(rs, nil, nil).ByID(id)
+		if !ok {
+			t.Fatalf("no fix %s", id)
+		}
+		if got := outcomes(f); !reflect.DeepEqual(got, []string{OutcomeReverted}) {
+			t.Fatalf("outcomes %v for %v, want [%s]", got, rs, OutcomeReverted)
+		}
+	}
+}
+
+func TestHistoryTieBreaksAppliesByLabelThenSHA(t *testing.T) {
+	const id = "bbbbbbbbbbbb"
+	at := day("2026-11-09")
+	mk := func(label, sha, title string) Record {
+		ts := at
+		return Record{Action: ActionApplied, ID: id, Rule: RuleHarness, Target: "/c/CLAUDE.md", AppliedAt: &ts, Label: label, SHA256: sha, Title: title}
+	}
+	f, _ := BuildHistory([]Record{mk("2026-11-08", "bb", "second"), mk("2026-11-01", "aa", "first")}, nil, nil).ByID(id)
+	var labels []string
+	for _, e := range f.Episodes {
+		labels = append(labels, e.Label)
+	}
+	if !reflect.DeepEqual(labels, []string{"2026-11-01", "2026-11-08"}) {
+		t.Fatalf("episode labels %v, want [2026-11-01 2026-11-08]", labels)
+	}
+	// Same time and label: the SHA256 orders them, so the later SHA's title wins.
+	f, _ = BuildHistory([]Record{mk("2026-11-08", "bb", "second"), mk("2026-11-08", "aa", "first")}, nil, nil).ByID(id)
+	if f.Title != "second" {
+		t.Fatalf("Title %q, want %q", f.Title, "second")
+	}
+}
+
+func TestHistoryLatestVerdictTieBreakByOutcome(t *testing.T) {
+	const id = "aaaaaaaaaaaa"
+	recs := []Record{applyRec(id, RuleHarness, TargetClaudeMD, "2026-11-01", "2026-11-02")}
+	// Two verdicts checked at the same instant with the same reason: the
+	// outcome breaks the tie, whatever order they are read in.
+	for _, vs := range [][]Verdict{
+		{verdictAt(id, OutcomeHolding, "2026-11-09"), verdictAt(id, OutcomeStuck, "2026-11-09")},
+		{verdictAt(id, OutcomeStuck, "2026-11-09"), verdictAt(id, OutcomeHolding, "2026-11-09")},
+	} {
+		f, ok := BuildHistory(recs, vs, nil).ByID(id)
+		if !ok {
+			t.Fatalf("no fix %s", id)
+		}
+		if f.Latest == nil || f.Latest.Outcome != OutcomeStuck {
+			t.Fatalf("Latest %+v for %+v, want outcome %q", f.Latest, vs, OutcomeStuck)
+		}
+		if got := outcomes(f); !reflect.DeepEqual(got, []string{OutcomeStuck}) {
+			t.Fatalf("outcomes %v for %+v, want [%s]", got, vs, OutcomeStuck)
+		}
+	}
+}
+
+func TestHistoryKindFromRevertOnlyRecord(t *testing.T) {
+	const id = "aaaaaaaaaaaa"
+	at := day("2026-11-05")
+	h := BuildHistory([]Record{
+		{Action: ActionReverted, ID: id, Rule: RuleDenied, Target: "/c/settings.json", RevertedAt: &at},
+	}, nil, nil)
+	f, ok := h.ByID(id)
+	if !ok {
+		t.Fatalf("no fix %s in %+v", id, h)
+	}
+	if f.Kind != "R4:settings_allow" {
+		t.Fatalf("Kind %q, want R4:settings_allow", f.Kind)
+	}
+	if len(f.Episodes) != 0 {
+		t.Fatalf("episodes %+v, want none", f.Episodes)
+	}
+	if k, ok := h.ByKind("R4:settings_allow"); !ok || k.Fixes != 1 {
+		t.Fatalf("ByKind %+v %v", k, ok)
+	}
+}
