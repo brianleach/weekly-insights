@@ -86,6 +86,10 @@ type Record struct {
 	AppliedCopy string `json:"applied_copy,omitempty"`
 	// SHA256 is the target's hash after this action; empty when it removed it.
 	SHA256 string `json:"sha256"`
+	// Source and Metric are the proposal's, so a drafted fix can be measured
+	// against the gap it answers.
+	Source string  `json:"source,omitempty"`
+	Metric *Metric `json:"metric,omitempty"`
 }
 
 // LoadProposals reads the named proposals file, or the newest one under
@@ -199,6 +203,11 @@ func Apply(ps []Proposal, opt Options) ([]Outcome, error) {
 }
 
 func applyOne(p Proposal, opt Options, now time.Time) (Outcome, error) {
+	// Re-checked here, before any diff: a proposals file is plain JSON on
+	// disk, and an edited one must not reach CLAUDE.md or settings.json.
+	if err := Validate(p); err != nil {
+		return Outcome{}, fmt.Errorf("refusing an invalid proposal: %w", err)
+	}
 	var name string
 	switch p.Target {
 	case TargetClaudeMD:
@@ -262,6 +271,7 @@ func applyOne(p Proposal, opt Options, now time.Time) (Outcome, error) {
 	return o, appendRecord(opt.ReportsDir, Record{
 		Action: ActionApplied, ID: p.ID, Rule: p.Rule, Target: path, AppliedAt: &now,
 		Label: opt.Label, Days: opt.Days, Title: p.Title, Change: p.Change, Baseline: &base, Backup: o.Backup, AppliedCopy: copyPath, SHA256: o.SHA256,
+		Source: p.Source, Metric: p.Metric,
 	})
 }
 
@@ -437,7 +447,11 @@ func appendClaudeMD(cur string, p Proposal, day string) ([]byte, string) {
 	if f := fold(p.Change); f != "" && strings.Contains(fold(cur), f) {
 		return nil, "already present: CLAUDE.md already has this text"
 	}
-	block := marker + day + " -->\n" + strings.TrimRight(p.Change, "\n") + "\n"
+	tag := ""
+	if p.Rule == RuleDrafted {
+		tag = " model-drafted"
+	}
+	block := marker + day + tag + " -->\n" + strings.TrimRight(p.Change, "\n") + "\n"
 	at := managedEnd(cur)
 	if at < 0 {
 		if cur != "" {

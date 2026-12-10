@@ -31,7 +31,7 @@ func TextAll(r Result, header string, all bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  %d proposal(s)\n", header, len(r.Proposals))
 	for i, p := range r.Proposals {
-		fmt.Fprintf(&b, "\n%d. [%s] %s %s  (score %d, risk %s, %s)\n", i+1, p.ID, p.Rule, p.Title, p.Score, p.Risk, p.Status)
+		fmt.Fprintf(&b, "\n%d. [%s] %s%s %s  (score %d, risk %s, %s)\n", i+1, p.ID, p.Rule, draftedTag(p), p.Title, p.Score, p.Risk, p.Status)
 		fmt.Fprintf(&b, "   target:   %s\n   evidence: %s\n", p.Target, p.Evidence.Summary())
 		if len(p.Evidence.SessionIDs) > 0 {
 			fmt.Fprintf(&b, "   sessions: %s\n", strings.Join(p.Evidence.SessionIDs, ", "))
@@ -51,7 +51,7 @@ func TextAll(r Result, header string, all bool) string {
 	case len(r.Suppressed) > 0 && all:
 		b.WriteString("\nsuppressed:\n")
 		for _, p := range r.Suppressed {
-			fmt.Fprintf(&b, "- [%s] %s %s  (score %d, %s)\n", p.ID, p.Rule, p.Title, p.Score, p.Status)
+			fmt.Fprintf(&b, "- [%s] %s%s %s  (score %d, %s)\n", p.ID, p.Rule, draftedTag(p), p.Title, p.Score, p.Status)
 			if p.Learning != nil {
 				fmt.Fprintf(&b, "   learned:  %s\n", p.Learning.Line())
 			}
@@ -75,7 +75,8 @@ func HTMLWith(r Result, verdicts []Verdict, title string) string {
 	t := html.EscapeString(title)
 	fmt.Fprintf(&b, `<!doctype html><html><head><meta charset="utf-8"><title>%s</title>
 <style>body{font:15px/1.5 system-ui,sans-serif;max-width:52rem;margin:2rem auto;padding:0 1rem}
-pre{background:#f2f4f7;padding:.5rem;white-space:pre-wrap}td,th{padding:.2rem .6rem .2rem 0;text-align:left;vertical-align:top}.muted{color:#667085}</style>
+pre{background:#f2f4f7;padding:.5rem;white-space:pre-wrap}td,th{padding:.2rem .6rem .2rem 0;text-align:left;vertical-align:top}.muted{color:#667085}
+.badge{background:#fef0c7;color:#93370d;border-radius:.3rem;padding:0 .4rem;font-size:13px}</style>
 </head><body><h1>%s</h1>
 `, t, t)
 	if len(verdicts) > 0 {
@@ -97,6 +98,9 @@ pre{background:#f2f4f7;padding:.5rem;white-space:pre-wrap}td,th{padding:.2rem .6
 	for i, p := range r.Proposals {
 		fmt.Fprintf(&b, "<h2>%d. %s</h2><p class=\"muted\">%s &middot; %s &middot; target %s &middot; score %d &middot; risk %s &middot; %s</p>\n",
 			i+1, html.EscapeString(p.Title), p.ID, p.Rule, p.Target, p.Score, html.EscapeString(p.Risk), p.Status)
+		if p.Source == SourceModel {
+			b.WriteString("<p><span class=\"badge\">model-drafted</span> " + DraftedLine + "</p>\n")
+		}
 		if p.Verdict != nil {
 			fmt.Fprintf(&b, "<p>Applied before, now %s: %s</p>\n", p.Verdict.Outcome, html.EscapeString(p.Verdict.Reason))
 		}
@@ -121,6 +125,17 @@ pre{background:#f2f4f7;padding:.5rem;white-space:pre-wrap}td,th{padding:.2rem .6
 	}
 	b.WriteString("</body></html>\n")
 	return b.String()
+}
+
+// DraftedLine is what the coach page says beside a drafted proposal.
+const DraftedLine = "Drafted by your own Claude Code from the counts above; review the wording before applying"
+
+// draftedTag labels a model-drafted proposal in text output.
+func draftedTag(p Proposal) string {
+	if p.Source == SourceModel {
+		return " [model-drafted]"
+	}
+	return ""
 }
 
 // CheckText is the verdict table coach check prints.

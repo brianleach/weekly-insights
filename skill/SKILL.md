@@ -44,6 +44,10 @@ Show the user the dry-run diff. **Never run `coach apply <id> --write` (or
 this conversation.** It edits their global CLAUDE.md or settings.json. A yes to one
 ID is not a yes to others.
 
+**Do not pass `--draft` to `coach` (or `--coach-draft` to `week`) unless the user
+asked for model-drafted fixes.** It sends the window's uncovered friction counts
+and redacted friction descriptions to the model; plain `coach` makes no model call.
+
 To run `week` every week, `weekly-insights schedule install` prints the timer it
 would install (dry run). Installing it with `--write` changes the user's launchd or
 systemd setup, so ask first; it needs the stored token (`weekly-insights auth

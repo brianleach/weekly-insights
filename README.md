@@ -166,6 +166,7 @@ verdicts on the fixes already applied; it never applies anything. Details:
 ```
 weekly-insights week --days 7            # the whole week, one bundle
 weekly-insights week --days 7 --progress # and the progress memo
+weekly-insights week --days 7 --coach-draft # and model-drafted coach fixes
 ```
 
 `week` runs every step in order: the insights report, `extract` (with its bounds:
@@ -188,7 +189,9 @@ a failed extract still aggregates the facets already on disk and says so. The
 command exits nonzero if any step failed, and its last line of output is always the
 index path. `--skip-insights --skip-extract` runs offline. `--progress` is off by
 default because the memo sends your global `CLAUDE.md` to the model (see below); it
-runs only once two or more weekly reports exist. `--open` opens the index.
+runs only once two or more weekly reports exist. `--coach-draft` is off by default
+too, because it sends the window's uncovered friction counts to the model; without
+it the bundle's `coach-draft` step reads `skipped`. `--open` opens the index.
 
 ## Scheduling the week
 
@@ -231,8 +234,8 @@ The scheduled run has no interactive login, so it needs the stored token from
 `weekly-insights auth` (check with `weekly-insights auth --check`). Install refuses
 when no token is found, unless `--force`; a token only in `CLAUDE_CODE_OAUTH_TOKEN`
 does not reach the job either, and install says so. The run is plain `week`: it
-never applies a coach fix, and since `--progress` is off by default it never sends
-your global `CLAUDE.md` to the model.
+never applies a coach fix, and since `--progress` and `--coach-draft` are off by
+default it never sends your global `CLAUDE.md` or the coach's gaps to the model.
 
 ## Trends across weeks
 
@@ -343,7 +346,10 @@ stores the same totals in the snapshot, so `report --trend` can chart them.
 `coach` turns those measurements into ranked, concrete changes to your global
 `CLAUDE.md` and the `permissions.allow` list in your global `settings.json`. Every
 rule is deterministic, with no model call, so the same week gives the same list,
-in the same order, with the same IDs.
+in the same order, with the same IDs. The one exception is opt-in: `coach --draft`
+asks your own Claude Code to draft fixes for what no rule covers (see
+[Model-drafted fixes](#model-drafted-fixes)); without `--draft`, `coach` makes no
+model call.
 
 ```
 weekly-insights coach --days 7
@@ -362,10 +368,12 @@ history of applied fixes, as before learning, for comparison).
 | R3 | the same harness guardrail 3 times | its fixed instruction (read before edit, no sleep chains) |
 | R4 | the same classifier-denied command 3 times | an allow rule only for a plain command on a fixed read-only list, otherwise a `CLAUDE.md` note |
 | R5 | the same self-inflicted shell signature 3 times | its fixed fix |
+| M1 | only with `--draft`: a gap (below) no rule proposal covers | a `CLAUDE.md` instruction drafted by your own Claude Code, labelled model-drafted |
 
 The base score is the recurrence count times the rule's weight (R1 3, R2 and R3
-2, R4 and R5 1). The history of applied fixes (what `coach history` prints) then
-moves it, by the proposal's kind (its rule and target) and its own ID:
+2, R4, R5 and M1 1). The history of applied fixes (what `coach history` prints) then
+moves it, by the proposal's kind (its rule and target; for M1, the gap it answers,
+`M1:<gap key>`, since drafted text changes from week to week) and its own ID:
 
 ```
 score     = base * factor_pct / 100     (integers, rounding down)
@@ -407,10 +415,58 @@ them. R4 never proposes an allow rule for a command containing `rm`, `mv`, `chmo
 `git reset` or `--force`, and never for `find`, since a prefix rule would also allow
 `find -delete`.
 
+Every proposal, rule-made or drafted, passes one validator
+(`internal/coach/validate.go`): a known rule and target, an ID that matches its
+rule, target and change, and a one-line title of at most 80 characters. A
+`CLAUDE.md` change is 1 to 3 lines, each starting `- `, with no heading, no code
+fence, no `<!--` or `-->` (which could forge the managed marker) and no control
+characters. An allow rule is exactly `Bash(<command>:*)` for a command on the
+read-only list above. A drafted change also targets `CLAUDE.md` only, keeps each
+line to 300 characters, holds no `http://` or `https://`, and names the gap it
+answers. `coach` drops, with a note, any proposal that fails, and `coach apply`
+refuses one before computing any diff, dry run included, so a hand-edited
+proposals file cannot write what no rule would propose.
+
 `coach` reads `CLAUDE.md` and `settings.json` and never writes to the Claude config
 directory. It writes its proposals to
 `~/claude-weekly-insights/coach/proposals-<days>d-<end>.json` (0700 directory,
 0600 file).
+
+#### Model-drafted fixes
+
+```
+weekly-insights coach --draft --dry-run   # the gaps and the exact input; nothing sent
+weekly-insights coach --draft             # draft, validate, rank with the rules
+weekly-insights prompt coach-draft        # the drafting prompt
+```
+
+The rules cover a fixed set of signals. `coach --draft` first finds the gaps, the
+signals over a threshold that no rule proposal answers, highest count first, ties
+by key, at most 3:
+
+- a friction label counted at least 3 times and at least 0.1 per session with
+  facets, other than R2's three and `external_issue`, `user_unclear`, `other` and
+  `tool_failed`;
+- `hook_blocked` failures by hook (base name), `mcp_error` failures by server and
+  `other` failures by signature, each at least 3 times.
+
+No gaps are drafted for a window with fewer than 10 substantive sessions. Then one
+`claude -p` call, built like `extract`'s (`--output-format text`, the embedded
+prompt as the instructions, the gaps on stdin, at most 16 KiB of it, a 3 minute
+limit by default, `--draft-timeout` to change it, `--claude` for the binary), asks
+for one `CLAUDE.md` instruction per gap as JSON. The model supplies only a title
+and the text; the rule (`M1`), the target (always `CLAUDE.md`), the source, the
+risk (`medium: model-drafted, review the wording`), the evidence and the gap are
+set locally. A draft for an unknown gap, a second draft for one gap, and a draft
+that fails the validator are dropped with the reason as a note. The raw reply is
+kept in `~/claude-weekly-insights/coach/drafts-<days>d-<end>.txt` (0600). A failed
+or not-logged-in call is a note too: the rule proposals still print and save.
+
+Drafted proposals are labelled everywhere: `[model-drafted]` beside the rule in
+text, a model-drafted badge on the coach page, `"source":"model"` in JSON, and a
+`model-drafted` tag in the managed `CLAUDE.md` comment once applied. They rank,
+apply, back up, record and revert through the same path as every other proposal,
+and nothing is applied without `coach apply <id> --write`.
 
 #### Applying and reverting a proposal
 
@@ -539,7 +595,7 @@ busy. `coach history` writes nothing anywhere.
 | `~/claude-weekly-insights/` | this tool | weekly reports, the `progress` memo, `week` bundles and `coach/` proposals |
 | `~/claude-weekly-insights/logs/` | this tool | the scheduled run's `week.log` |
 | `~/Library/LaunchAgents/io.github.brianleach.weekly-insights.plist`, `~/.config/systemd/user/weekly-insights.{service,timer}` | this tool; written only by `schedule install --write` | the weekly schedule |
-| `~/claude-weekly-insights/coach/` | this tool | proposals, `backups/`, the `applied.jsonl` record of every apply and revert, and the `checks.jsonl` verdict history |
+| `~/claude-weekly-insights/coach/` | this tool | proposals, `backups/`, the `applied.jsonl` record of every apply and revert, the `checks.jsonl` verdict history, and the raw `drafts-*.txt` replies of `coach --draft` |
 
 Sensitive outputs are written with restrictive permissions: staged transcripts,
 prepared transcripts, reports, snapshots and the progress memo are files of mode
@@ -550,13 +606,14 @@ into a symlink is replaced rather than written through.
 
 ### Network and what leaves your machine
 
-Three commands call the model, all by running your installed Claude Code
-(`claude -p`) on your own subscription: the default report, `extract` and
-`progress`. Two more run those same three: `week` (the insights report and
-`extract` unless skipped, `progress` only with `--progress`), and the job that
-`schedule install --write` sets up, which is `week --days 7` once a week and so
-sends what the report and `extract` send, never the `progress` memo. Every other
-command is local only: `select`, `failures`, `coach`, `coach apply`, `coach
+Four commands call the model, all by running your installed Claude Code
+(`claude -p`) on your own subscription: the default report, `extract`,
+`progress` and `coach --draft`. Two more run those same ones: `week` (the insights
+report and `extract` unless skipped, `progress` only with `--progress`, the coach
+draft only with `--coach-draft`), and the job that `schedule install --write` sets
+up, which is `week --days 7` once a week and so sends what the report and
+`extract` send, never the `progress` memo or a coach draft. Every other command is
+local only: `select`, `failures`, `coach` without `--draft`, `coach apply`, `coach
 revert`, `coach check`, `coach history`, `prepare`, `aggregate`, `report`,
 `validate`, `prompt`, `auth` (which talks only to the macOS keychain) and
 `schedule` itself (which runs only `launchctl` or `systemctl`).
@@ -583,6 +640,19 @@ assistant's replies, truncated per turn, plus the session id, start time and
 project path), with the embedded extraction prompt (`weekly-insights prompt`) as
 the instructions. At most `--limit` sessions per run; `--dry-run` shows which
 ones without sending anything.
+
+**`coach --draft`** (and `week --coach-draft`) sends, on stdin, in one call, for
+each gap (at most 3, at most 16 KiB in all) exactly these fields: its key, the
+friction label or the failure class and key, the event count, the sessions, the
+window's substantive sessions and the window label; for a friction gap at most 3
+of the window's friction descriptions, each truncated to 300 characters with URLs,
+paths and hashes replaced by `<url>`, `<path>` and `<hash>`; for a failure gap
+its normalized signature (already path-free, at most 100 characters). It never
+sends `CLAUDE.md`, `settings.json`, transcripts, correction quotes, session ids,
+project names or paths; duplicates against `CLAUDE.md` are found locally. The
+drafting prompt is `weekly-insights prompt coach-draft`, and `--dry-run` prints
+the exact bytes without sending them. `coach` without `--draft`, `week` without
+`--coach-draft` and the scheduled run send nothing new.
 
 Nothing else in the tool makes a network request, and the tool itself uploads
 nothing anywhere.

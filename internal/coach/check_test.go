@@ -195,7 +195,7 @@ func TestProposeUsesVerdicts(t *testing.T) {
 func TestApplyRecordsWhatCheckMeasures(t *testing.T) {
 	opt, _, reports := dirs(t)
 	opt.Write, opt.Days = true, 7
-	p := mdProposal("aaaaaaaaaaaa", "- Run the tests.")
+	p := mdProposal("- Run the tests.")
 	p.Title = "Run tests"
 	if _, err := Apply([]Proposal{p}, opt); err != nil {
 		t.Fatal(err)

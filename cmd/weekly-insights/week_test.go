@@ -147,11 +147,17 @@ func TestCmdWeekHappyPath(t *testing.T) {
 		}
 	}
 	for name, st := range statuses(m) {
-		if st != "ok" {
-			t.Errorf("step %s = %s", name, st)
+		// Drafting is opt-in, so a plain week skips it and calls no model for it.
+		if want := map[bool]string{true: "skipped", false: "ok"}[name == "coach-draft"]; st != want {
+			t.Errorf("step %s = %s, want %s", name, st, want)
 		}
 	}
-	if len(m.Steps) != 10 || m.Window.End != "2026-01-10" || m.Window.Days != 7 || m.Version == "" {
+	for _, s := range m.Steps {
+		if s.Name == "coach-draft" && !strings.Contains(s.Reason, "off by default; --coach-draft sends") {
+			t.Errorf("coach-draft reason %q", s.Reason)
+		}
+	}
+	if len(m.Steps) != 11 || m.Window.End != "2026-01-10" || m.Window.Days != 7 || m.Version == "" {
 		t.Errorf("bundle.json = %+v", m)
 	}
 	idx, _ := os.ReadFile(filepath.Join(dir, "index.html"))

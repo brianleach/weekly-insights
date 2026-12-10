@@ -13,8 +13,11 @@ import (
 
 var applyNow = time.Date(2026, 11, 30, 9, 15, 0, 0, time.UTC)
 
-func mdProposal(id, change string) Proposal {
-	return Proposal{ID: id, Rule: RuleCorrection, Target: TargetClaudeMD, Change: change,
+// mdProposal is a valid R1 proposal for change, its ID computed as
+// Validate requires.
+func mdProposal(change string) Proposal {
+	return Proposal{ID: proposalID(RuleCorrection, TargetClaudeMD, change), Rule: RuleCorrection, Title: "Recurring correction",
+		Target: TargetClaudeMD, Change: change,
 		Evidence: Evidence{Count: 2, Sessions: 2, Population: 12, Weeks: []WeekCount{{Window: "2026-11-29", Count: 2}},
 			SessionIDs: []string{"s1"}, Quotes: []string{"q"}}}
 }
@@ -73,7 +76,7 @@ func TestDryRunWritesNothing(t *testing.T) {
 	put(t, filepath.Join(claude, "CLAUDE.md"), "# Mine\n\n- keep this\n", 0o644)
 	put(t, filepath.Join(claude, "settings.json"), "{}\n", 0o600)
 	before := []map[string]string{tree(t, claude), tree(t, reports)}
-	out, err := Apply([]Proposal{mdProposal("aaaaaaaaaaaa", "- Run the tests."), mdProposal("bbbbbbbbbbbb", "- Keep commits small.")}, opt)
+	out, err := Apply([]Proposal{mdProposal("- Run the tests."), mdProposal("- Keep commits small.")}, opt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,16 +97,16 @@ func TestClaudeMDHeadingOnceAndStacking(t *testing.T) {
 	opt.Write = true
 	path := filepath.Join(claude, "CLAUDE.md")
 	put(t, path, "# Mine\n\n- keep this", 0o644)
-	if _, err := Apply([]Proposal{mdProposal("aaaaaaaaaaaa", "- First.")}, opt); err != nil {
+	if _, err := Apply([]Proposal{mdProposal("- First.")}, opt); err != nil {
 		t.Fatal(err)
 	}
 	opt.Now = applyNow.Add(time.Hour)
-	if _, err := Apply([]Proposal{mdProposal("bbbbbbbbbbbb", "- Second.")}, opt); err != nil {
+	if _, err := Apply([]Proposal{mdProposal("- Second.")}, opt); err != nil {
 		t.Fatal(err)
 	}
 	want := "# Mine\n\n- keep this\n\n" + ManagedHeading + "\n\n" +
-		"<!-- weekly-insights:aaaaaaaaaaaa 2026-11-30 -->\n- First.\n\n" +
-		"<!-- weekly-insights:bbbbbbbbbbbb 2026-11-30 -->\n- Second.\n"
+		"<!-- weekly-insights:" + mdProposal("- First.").ID + " 2026-11-30 -->\n- First.\n\n" +
+		"<!-- weekly-insights:" + mdProposal("- Second.").ID + " 2026-11-30 -->\n- Second.\n"
 	if got := get(t, path); got != want {
 		t.Fatalf("got\n%q\nwant\n%q", got, want)
 	}
@@ -113,11 +116,11 @@ func TestClaudeMDHeadingOnceAndStacking(t *testing.T) {
 	// A heading the user added after the managed section stays after it.
 	put(t, path, want+"\n## Later\n\n- theirs\n", 0o644)
 	opt.Now = applyNow.Add(2 * time.Hour)
-	if _, err := Apply([]Proposal{mdProposal("cccccccccccc", "- Third.")}, opt); err != nil {
+	if _, err := Apply([]Proposal{mdProposal("- Third.")}, opt); err != nil {
 		t.Fatal(err)
 	}
 	got := get(t, path)
-	if !strings.HasSuffix(got, "- Second.\n\n<!-- weekly-insights:cccccccccccc 2026-11-30 -->\n- Third.\n\n## Later\n\n- theirs\n") ||
+	if !strings.HasSuffix(got, "- Second.\n\n<!-- weekly-insights:"+mdProposal("- Third.").ID+" 2026-11-30 -->\n- Third.\n\n## Later\n\n- theirs\n") ||
 		strings.Count(got, ManagedHeading) != 1 {
 		t.Fatalf("third block not stacked under the heading:\n%s", got)
 	}
@@ -127,7 +130,7 @@ func TestClaudeMDCreatedAndReapplyNoOp(t *testing.T) {
 	opt, claude, reports := dirs(t)
 	opt.Write = true
 	path := filepath.Join(claude, "CLAUDE.md")
-	p := mdProposal("aaaaaaaaaaaa", "- First.")
+	p := mdProposal("- First.")
 	out, err := Apply([]Proposal{p}, opt)
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +147,7 @@ func TestClaudeMDCreatedAndReapplyNoOp(t *testing.T) {
 		t.Fatalf("re-apply: %+v %v", out, err)
 	}
 	put(t, path, content+"\n- Always Run the tests!\n", 0o600)
-	out, _ = Apply([]Proposal{mdProposal("dddddddddddd", "- always run the tests")}, opt)
+	out, _ = Apply([]Proposal{mdProposal("- always run the tests")}, opt)
 	if !strings.Contains(out[0].Note, "already present") {
 		t.Fatalf("text present: %+v", out[0])
 	}
@@ -158,11 +161,11 @@ func TestBackupRecordAndHash(t *testing.T) {
 	opt.Write = true
 	path := filepath.Join(claude, "CLAUDE.md")
 	put(t, path, "# Mine\n", 0o640)
-	out, err := Apply([]Proposal{mdProposal("bbbbbbbbbbbb", "- First.")}, opt)
+	out, err := Apply([]Proposal{mdProposal("- First.")}, opt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantBackup := filepath.Join(reports, "coach", "backups", "20261130T091500Z", "bbbbbbbbbbbb", "CLAUDE.md")
+	wantBackup := filepath.Join(reports, "coach", "backups", "20261130T091500Z", mdProposal("- First.").ID, "CLAUDE.md")
 	if out[0].Backup != wantBackup || get(t, wantBackup) != "# Mine\n" {
 		t.Fatalf("backup %q does not hold the pre-write file", out[0].Backup)
 	}
@@ -180,7 +183,7 @@ func TestBackupRecordAndHash(t *testing.T) {
 		t.Fatalf("records %+v %v", recs, err)
 	}
 	r := recs[0]
-	if r.Action != ActionApplied || r.ID != "bbbbbbbbbbbb" || r.Rule != RuleCorrection || r.Target != path ||
+	if r.Action != ActionApplied || r.ID != mdProposal("- First.").ID || r.Rule != RuleCorrection || r.Target != path ||
 		r.AppliedAt == nil || !r.AppliedAt.Equal(applyNow) || r.Label != "2026-11-29" || r.Baseline == nil ||
 		r.Baseline.Count != 2 || r.Backup != wantBackup || r.SHA256 != hashHex([]byte(get(t, path))) ||
 		get(t, r.AppliedCopy) != get(t, path) {
@@ -197,7 +200,7 @@ func TestBackupRecordAndHash(t *testing.T) {
 func TestBaselineDropsQuotes(t *testing.T) {
 	opt, _, reports := dirs(t)
 	opt.Write = true
-	if _, err := Apply([]Proposal{mdProposal("aaaaaaaaaaaa", "- First.")}, opt); err != nil {
+	if _, err := Apply([]Proposal{mdProposal("- First.")}, opt); err != nil {
 		t.Fatal(err)
 	}
 	recs, _ := Records(reports)
@@ -211,16 +214,16 @@ func TestRevertRestoresAndRecords(t *testing.T) {
 	opt.Write = true
 	md := filepath.Join(claude, "CLAUDE.md")
 	put(t, md, "# Mine\n", 0o600)
-	if _, err := Apply([]Proposal{mdProposal("aaaaaaaaaaaa", "- First.")}, opt); err != nil {
+	if _, err := Apply([]Proposal{mdProposal("- First.")}, opt); err != nil {
 		t.Fatal(err)
 	}
 	dry := opt
 	dry.Write = false
-	o, err := Revert("aaaaaaaaaaaa", dry)
+	o, err := Revert(mdProposal("- First.").ID, dry)
 	if err != nil || !strings.Contains(o.Diff, "-- First.\n") || get(t, md) == "# Mine\n" {
 		t.Fatalf("dry revert %+v %v", o, err)
 	}
-	if _, err := Revert("aaaaaaaaaaaa", opt); err != nil || get(t, md) != "# Mine\n" {
+	if _, err := Revert(mdProposal("- First.").ID, opt); err != nil || get(t, md) != "# Mine\n" {
 		t.Fatalf("revert: %v, file %q", err, get(t, md))
 	}
 	recs, _ := Records(reports)
@@ -228,7 +231,7 @@ func TestRevertRestoresAndRecords(t *testing.T) {
 		recs[1].SHA256 != hashHex([]byte("# Mine\n")) {
 		t.Fatalf("records %+v", recs)
 	}
-	if _, err := Revert("aaaaaaaaaaaa", opt); err == nil || !strings.Contains(err.Error(), "already reverted") {
+	if _, err := Revert(mdProposal("- First.").ID, opt); err == nil || !strings.Contains(err.Error(), "already reverted") {
 		t.Fatalf("second revert: %v", err)
 	}
 	if _, err := Revert("ffffffffffff", opt); err == nil {
@@ -241,10 +244,10 @@ func TestRevertRemovesCreatedFile(t *testing.T) {
 	opt, claude, reports := dirs(t)
 	opt.Write = true
 	md := filepath.Join(claude, "CLAUDE.md")
-	if _, err := Apply([]Proposal{mdProposal("aaaaaaaaaaaa", "- First.")}, opt); err != nil {
+	if _, err := Apply([]Proposal{mdProposal("- First.")}, opt); err != nil {
 		t.Fatal(err)
 	}
-	o, err := Revert("aaaaaaaaaaaa", opt)
+	o, err := Revert(mdProposal("- First.").ID, opt)
 	if _, statErr := os.Stat(md); err != nil || !os.IsNotExist(statErr) || !strings.Contains(o.Diff, "+++ /dev/null") {
 		t.Fatalf("revert of a created file: %v %v", err, statErr)
 	}
@@ -257,12 +260,12 @@ func TestRevertRefusesAfterManualEdit(t *testing.T) {
 	opt, claude, reports := dirs(t)
 	opt.Write = true
 	md := filepath.Join(claude, "CLAUDE.md")
-	if _, err := Apply([]Proposal{mdProposal("aaaaaaaaaaaa", "- First.")}, opt); err != nil {
+	if _, err := Apply([]Proposal{mdProposal("- First.")}, opt); err != nil {
 		t.Fatal(err)
 	}
 	edited := get(t, md) + "- mine, added by hand\n"
 	put(t, md, edited, 0o600)
-	_, err := Revert("aaaaaaaaaaaa", opt)
+	_, err := Revert(mdProposal("- First.").ID, opt)
 	if err == nil || !strings.Contains(err.Error(), "+- mine, added by hand") {
 		t.Fatalf("revert after an edit: %v", err)
 	}
@@ -283,7 +286,7 @@ func TestSymlinkTargets(t *testing.T) {
 	if err := os.Symlink(outside, link); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Apply([]Proposal{mdProposal("aaaaaaaaaaaa", "- First.")}, opt); err == nil || !strings.Contains(err.Error(), "outside") {
+	if _, err := Apply([]Proposal{mdProposal("- First.")}, opt); err == nil || !strings.Contains(err.Error(), "outside") {
 		t.Fatalf("symlink out: %v", err)
 	}
 	if get(t, outside) != "outside\n" {
@@ -296,7 +299,7 @@ func TestSymlinkTargets(t *testing.T) {
 	if err := os.Symlink("real.md", link); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Apply([]Proposal{mdProposal("aaaaaaaaaaaa", "- First.")}, opt); err != nil {
+	if _, err := Apply([]Proposal{mdProposal("- First.")}, opt); err != nil {
 		t.Fatal(err)
 	}
 	if fi, _ := os.Lstat(link); fi.Mode()&fs.ModeSymlink == 0 || !strings.Contains(get(t, real), "- First.") {
@@ -316,7 +319,7 @@ func TestReadOnlyTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(claude, 0o700) })
-	if _, err := Apply([]Proposal{mdProposal("aaaaaaaaaaaa", "- First.")}, opt); err == nil {
+	if _, err := Apply([]Proposal{mdProposal("- First.")}, opt); err == nil {
 		t.Fatal("write into a read-only dir succeeded")
 	}
 	if get(t, path) != "# Mine\n" {
@@ -328,7 +331,7 @@ func TestReadOnlyTarget(t *testing.T) {
 }
 
 func TestEmptyDirsRefused(t *testing.T) {
-	p := []Proposal{mdProposal("aaaaaaaaaaaa", "- First.")}
+	p := []Proposal{mdProposal("- First.")}
 	if _, err := Apply(p, Options{ReportsDir: t.TempDir()}); err == nil {
 		t.Fatal("empty Claude dir accepted")
 	}
@@ -354,7 +357,7 @@ func TestLoadSelectLabel(t *testing.T) {
 	dir := filepath.Join(reports, "coach")
 	os.MkdirAll(dir, 0o700)
 	old, cur := filepath.Join(dir, "proposals-7d-2026-11-22.json"), filepath.Join(dir, "proposals-7d-2026-11-29.json")
-	b, _ := json.Marshal(Result{Proposals: []Proposal{mdProposal("aaaaaaaaaaaa", "- A.")}})
+	b, _ := json.Marshal(Result{Proposals: []Proposal{mdProposal("- A.")}})
 	put(t, old, `{"proposals":[]}`, 0o600)
 	put(t, cur, string(b), 0o600)
 	os.Chtimes(old, applyNow, applyNow)
@@ -366,7 +369,7 @@ func TestLoadSelectLabel(t *testing.T) {
 	if LabelOf(path) != "2026-11-29" || LabelOf("other.json") != "" || LabelOf("proposals-x.json") != "" {
 		t.Fatal("LabelOf")
 	}
-	if _, err := Select(res.Proposals, []string{"nope"}); err == nil || !strings.Contains(err.Error(), "aaaaaaaaaaaa") {
+	if _, err := Select(res.Proposals, []string{"nope"}); err == nil || !strings.Contains(err.Error(), mdProposal("- A.").ID) {
 		t.Fatalf("unknown ID error must list the valid ones: %v", err)
 	}
 	put(t, old, "not json", 0o600)
