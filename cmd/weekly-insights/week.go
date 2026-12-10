@@ -275,7 +275,7 @@ func weekCoach(p store.Paths, o window.Options, snap *snapshot.Snapshot, fails [
 	if err != nil {
 		return coach.Result{}, err
 	}
-	res, err := coachRun(p, o, r, fails, snap, resolveClaudeDir("", home), outDir)
+	res, err := coachRun(p, o, r, fails, snap, resolveClaudeDir("", home), outDir, true)
 	if err != nil {
 		return res, err
 	}
