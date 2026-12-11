@@ -1,0 +1,20 @@
+KIND                        FIXES  DECIDED  STUCK  HOLDING  REGRESSED  REMOVED  REVERTED  OTHER
+M1:friction:wrong_approach  1      1        0      0        0          0        1         0
+R1:claude_md                1      2        0      0        0          0        2         0
+R3:claude_md                2      2        1      1        0          0        0         0
+R4:claude_md                3      3        0      0        1          1        1         0
+R5:claude_md                1      1        1      0        0          0        0         0
+
+model drafts overall: 0 stuck, 1 rejected of 1 decided (1 fix)
+
+ID            RULE  TITLE                         EPISODES  LAST OUTCOME  WEEKS PROPOSED  WEEKS IGNORED
+d00000000001  M1    Ask before coding             1         reverted      0               0
+595f216c8cc5  R1    Recurring correction          2         reverted      0               0
+3a0000000001  R3    No sleep chains               1         stuck         0               0
+3a0000000002  R3    Keep commands verifiable      1         holding       0               0
+4a0000000001  R4    Rethink a denied command      1         reverted      0               0
+4a0000000002  R4    Rethink a denied command      1         regressed     0               0
+4a0000000003  R4    Rethink a denied command      1         removed       0               0
+5a0000000001  R5    Check a command exists first  1         stuck         0               0
+
+OTHER counts not_yet, unmeasurable and unchecked. WEEKS IGNORED is shown, never scored.

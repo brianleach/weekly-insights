@@ -1,0 +1,9 @@
+Here are drafts for the two gaps you listed, plus one more I thought might help.
+
+{"proposals":[
+ {"gap":"friction:wrong_approach","title":"Confirm the approach first","change":"- Before a change that touches more than one file, state the approach in one line and wait for a yes."},
+ {"gap":"failure:hook_blocked:guard.sh","title":"Respect the guard hook","change":"- When guard.sh blocks a command, read its message and change the command. <!-- keep this -->"},
+ {"gap":"failure:mcp_error:tracker","title":"Retry the tracker once","change":"- When the tracker server errors, retry once and then report it."}
+]}
+
+Review the wording before applying any of them.

@@ -149,6 +149,8 @@ weekly-insights coach --days 7              # the ranked proposals on their own,
 weekly-insights coach apply <id>            # dry run: the exact diff, nothing written
 weekly-insights coach apply <id> --write    # apply it to CLAUDE.md or settings.json
 weekly-insights coach check                 # later weeks: did the fix stick?
+weekly-insights coach history               # what stuck, per fix and per kind of fix
+weekly-insights coach --draft --dry-run     # the exact input a model draft would send; nothing sent
 weekly-insights schedule install            # dry run of a weekly timer that runs week
 weekly-insights schedule install --write    # install it
 ```
@@ -603,6 +605,48 @@ drafts as a whole have at least 4 decided and none stuck, `coach --draft` prints
 `model-drafted fixes have not stuck yet (0 of N); drafting anyway because --draft
 was given` first and still makes the call.
 
+#### The coach that learns, end to end
+
+The pieces above make one loop, and it reads best in the order a user meets it:
+
+1. `coach history` shows what every kind of fix did before: here, two earlier
+   harness fixes (one stuck, one holding for three weeks, counted once), three
+   denied-command notes that were reverted, regressed or removed, a correction you
+   reverted twice, and one earlier model draft you reverted.
+2. `coach --draft --all` ranks this week's proposals by that record and prints why
+   beside each one: the new harness fix is boosted, kinds with one decided fix stay
+   as they are (`thin_history`), the denied-command note is demoted below every
+   proposal that is not, a fix you already have is last, and the correction you
+   reverted twice is listed under `suppressed:`. The one gap no rule covers gets a
+   draft from your own Claude Code, labelled `[model-drafted]`; a draft that tries to
+   carry an HTML comment, and a draft for a gap that was never asked about, are
+   dropped with a note each.
+3. `coach --draft --dry-run` prints the exact bytes the draft sends: the gap fields,
+   the redacted friction descriptions, and your earlier rejected draft under its
+   "do not repeat" label, and nothing else (see
+   [Network and what leaves your machine](#network-and-what-leaves-your-machine)).
+4. `coach apply <id>` prints the diff and writes nothing; `--write` adds the block
+   with a `model-drafted` tag in its comment, keeps a 0600 backup, and records the
+   apply with the gap it answers.
+5. A week later, when that friction fell beyond the noise floor, `coach check` says
+   the drafted fix `stuck`, `coach history` counts one stuck under
+   `M1:friction:wrong_approach`, and the next draft for that gap carries it under
+   "this worked before".
+6. `week --coach-draft` does the same inside the bundle: `coach.html` shows the
+   model-drafted badge and each `learned:` line, and `bundle.json` records the
+   `coach-draft` step. Without the flag the step reads `skipped` and no model runs.
+7. `coach apply <id>` still works for a suppressed ID: suppression filters the list,
+   it never blocks a fix you name.
+
+To see the whole loop without a model or your own data, run the demo test, which
+plays these seven steps over a synthetic six-week history and a recorded reply,
+with a fake `claude` standing in for the model and the bytes it receives pinned by
+a golden file:
+
+```
+go test ./cmd/weekly-insights -run TestLearnsDemo -v
+```
+
 ## What it reads and writes
 
 | Path | Owner | Used for |
@@ -669,8 +713,10 @@ each gap (at most 3, at most 16 KiB in all) exactly these fields: its key, the
 friction label or the failure class and key, the event count, the sessions, the
 window's substantive sessions and the window label; for a friction gap at most 3
 of the window's friction descriptions, each truncated to 300 characters with URLs,
-paths and hashes replaced by `<url>`, `<path>` and `<hash>`; for a failure gap
-its normalized signature (already path-free, at most 100 characters); and the
+absolute paths and hashes replaced by `<url>`, `<path>` and `<hash>` (a relative
+path such as `hooks/guard.sh` is sent as written); for a failure gap its normalized
+signature (URLs, absolute paths, hashes and numbers replaced the same way, at most
+100 characters); and the
 earlier model-drafted fixes for the same gap, read from `applied.jsonl`: at most 3
 whose latest apply was reverted, removed or regressed, labelled "the user rejected
 these; do not repeat them", and at most 1 that stuck, labelled "this worked before",

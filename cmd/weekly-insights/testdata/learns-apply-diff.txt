@@ -1,0 +1,11 @@
+6f211a2243ae  $HOME/.claude/CLAUDE.md
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -12,3 +12,6 @@
+ - The permission classifier keeps denying `kubectl` commands. Use a read-only alternative or ask the user first.
+ <!-- weekly-insights:5a0000000001 2099-01-05 -->
+ - Before relying on a command, check it exists with command -v, and use the tools the project documents.
++
++<!-- weekly-insights:6f211a2243ae <today> model-drafted -->
++- Before a change that touches more than one file, state the approach in one line and wait for a yes.
+dry run: nothing was written; add --write to apply
