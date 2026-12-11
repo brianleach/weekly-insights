@@ -86,8 +86,12 @@ pre{background:#f2f4f7;padding:.5rem;white-space:pre-wrap}td,th{padding:.2rem .6
 			if name == "" {
 				name = v.ID
 			}
-			fmt.Fprintf(&b, "<tr><td>%s <span class=\"muted\">%s %s</span></td><td>%s</td><td>%s</td><td>%s</td><td class=\"verdict\">%s</td><td>%s</td></tr>\n",
-				html.EscapeString(name), v.ID, v.Rule, v.AppliedAt.Format("2006-01-02"), v.beforeText(), v.afterText(),
+			badge := ""
+			if v.Rule == RuleDrafted {
+				badge = ` <span class="badge">model-drafted</span>`
+			}
+			fmt.Fprintf(&b, "<tr><td>%s <span class=\"muted\">%s %s</span>%s</td><td>%s</td><td>%s</td><td>%s</td><td class=\"verdict\">%s</td><td>%s</td></tr>\n",
+				html.EscapeString(name), v.ID, v.Rule, badge, v.AppliedAt.Format("2006-01-02"), v.beforeText(), v.afterText(),
 				v.Outcome, html.EscapeString(v.Reason))
 		}
 		b.WriteString("</table><h2>Proposals</h2>\n")
@@ -173,7 +177,7 @@ func (v Verdict) afterText() string {
 }
 
 func (v Verdict) value(w WeekCount) string {
-	if v.Rule == RuleFriction {
+	if comparesRates(v.Rule, v.Metric) {
 		return num(w.Rate)
 	}
 	return fmt.Sprint(w.Count)

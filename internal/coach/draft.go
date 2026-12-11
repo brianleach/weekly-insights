@@ -9,9 +9,11 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/brianleach/weekly-insights/internal/failures"
 	"github.com/brianleach/weekly-insights/internal/prompt"
 	"github.com/brianleach/weekly-insights/internal/runner"
 	"github.com/brianleach/weekly-insights/internal/safeio"
@@ -79,6 +81,98 @@ func writeGap(b *strings.Builder, g Gap) {
 	if g.Signature != "" {
 		fmt.Fprintf(b, "Signature: %s\n", g.Signature)
 	}
+	for _, r := range g.Rejected {
+		fmt.Fprintf(b, "%s: %s\n", RejectedDraftLabel, r)
+	}
+	if g.Worked != "" {
+		fmt.Fprintf(b, "%s: %s\n", WorkedDraftLabel, g.Worked)
+	}
+}
+
+// What the draft input says beside earlier drafts for the same gap.
+const (
+	RejectedDraftLabel = "Rejected earlier draft (the user rejected these; do not repeat them)"
+	WorkedDraftLabel   = "Earlier draft that stuck (this worked before)"
+	// MaxRejectedDrafts is the most rejected earlier drafts sent per gap.
+	MaxRejectedDrafts = 3
+)
+
+// WithDraftHistory readies gaps for drafting from what earlier drafts did.
+// A gap whose kind (M1:<gap key>) the kind rule suppresses is left out with
+// a note. Every other gap carries up to MaxRejectedDrafts earlier drafted
+// change texts for its kind whose latest episode ended reverted, removed or
+// regressed, and one whose latest episode stuck, newest first. The texts are
+// read from the apply records only, so no other CLAUDE.md text is sent.
+func WithDraftHistory(gaps []Gap, recs []Record, h History) ([]Gap, []string) {
+	change := map[string]string{}
+	for _, r := range recs {
+		if r.Action == ActionApplied && r.Rule == RuleDrafted && r.Change != "" {
+			change[r.ID] = r.Change
+		}
+	}
+	var out []Gap
+	var notes []string
+	for _, g := range gaps {
+		kind := RuleDrafted + ":" + g.Key
+		if k, ok := h.ByKind(kind); ok && kindSuppressed(tally(k)) {
+			t := tally(k)
+			notes = append(notes, fmt.Sprintf("drafts for %s were rejected %d of %d times; not drafting it again; `coach history` shows them",
+				g.Key, t.rejections(), t.Decided))
+			continue
+		}
+		type earlier struct {
+			at      time.Time
+			id      string
+			outcome string
+		}
+		var es []earlier
+		for _, f := range h.Fixes {
+			if f.Kind != kind || len(f.Episodes) == 0 || change[f.ID] == "" {
+				continue
+			}
+			e := f.Episodes[len(f.Episodes)-1]
+			es = append(es, earlier{e.AppliedAt, f.ID, e.Outcome})
+		}
+		sort.Slice(es, func(i, j int) bool {
+			if !es[i].at.Equal(es[j].at) {
+				return es[i].at.After(es[j].at)
+			}
+			return es[i].id < es[j].id
+		})
+		g.Rejected, g.Worked = nil, ""
+		seen := map[string]bool{}
+		for _, e := range es {
+			text := truncateRunes(failures.Redact(oneLine(change[e.id])), maxDetailRunes)
+			if text == "" || seen[text] {
+				continue
+			}
+			switch e.outcome {
+			case OutcomeReverted, OutcomeRemoved, OutcomeRegressed:
+				if len(g.Rejected) < MaxRejectedDrafts {
+					g.Rejected = append(g.Rejected, text)
+					seen[text] = true
+				}
+			case OutcomeStuck:
+				if g.Worked == "" {
+					g.Worked = text
+					seen[text] = true
+				}
+			}
+		}
+		out = append(out, g)
+	}
+	return out, notes
+}
+
+// DraftsNotStuck is the line coach --draft prints before drafting when model
+// drafts as a whole have at least SuppressKindDecided decided fixes and none
+// stuck, and whether it applies.
+func DraftsNotStuck(h History) (string, bool) {
+	d := h.Drafted
+	if d.Decided < SuppressKindDecided || d.Stuck > 0 {
+		return "", false
+	}
+	return fmt.Sprintf("model-drafted fixes have not stuck yet (0 of %d); drafting anyway because --draft was given", d.Decided), true
 }
 
 // draftReply is the shape the prompt asks for. Target is read only so a

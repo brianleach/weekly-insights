@@ -299,7 +299,8 @@ func weekCoach(p store.Paths, o window.Options, snap *snapshot.Snapshot, fails [
 
 // appliedNotes is one trend annotation per applied fix not reverted, at the
 // first week ending on or after the day it was applied, on the chart of the
-// metric it targets and labelled with its title.
+// metric it targets and labelled with its title, marked model-drafted for an
+// M1 fix.
 func appliedNotes(reports string, snaps []snapshot.Snapshot) []report.Annotation {
 	recs, err := coach.Records(reports)
 	if err != nil {
@@ -321,9 +322,13 @@ func appliedNotes(reports string, snaps []snapshot.Snapshot) []report.Annotation
 		if label == "" {
 			label = rec.ID
 		}
+		prefix := "applied: "
+		if rec.Rule == coach.RuleDrafted {
+			prefix = "applied (model-drafted): "
+		}
 		for _, s := range snaps {
 			if s.Window.Days == days && s.Window.Label >= day {
-				out = append(out, report.Annotation{Week: s.Window.Label, Label: "applied: " + label, Metric: metric})
+				out = append(out, report.Annotation{Week: s.Window.Label, Label: prefix + label, Metric: metric})
 				break
 			}
 		}

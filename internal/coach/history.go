@@ -148,10 +148,21 @@ type KindHistory struct {
 	Decided int `json:"decided"`
 }
 
-// History is every applied fix and every kind, sorted by kind then ID.
+// History is every applied fix and every kind, sorted by kind then ID, and
+// the model-drafted fixes (M1) of every gap summed as one record.
 type History struct {
 	Fixes []FixHistory  `json:"fixes"`
 	Kinds []KindHistory `json:"kinds"`
+	// Drafted sums every M1 kind; its Kind is M1.
+	Drafted KindHistory `json:"drafted"`
+}
+
+// DraftedLine is the overall record of model drafts, for example "model
+// drafts overall: 1 stuck, 3 rejected of 4 decided". Rejected counts the
+// regressed, removed and reverted episodes.
+func (h History) DraftedLine() string {
+	d := h.Drafted
+	return fmt.Sprintf("model drafts overall: %d stuck, %d rejected of %d decided", d.Stuck, d.Regressed+d.Removed+d.Reverted, d.Decided)
 }
 
 // ByID is the fix with the given ID.
@@ -219,7 +230,7 @@ func BuildHistory(recs []Record, verdicts []Verdict, proposed map[string][]strin
 	for _, v := range verdicts {
 		vByID[v.ID] = append(vByID[v.ID], v)
 	}
-	h := History{Fixes: []FixHistory{}, Kinds: []KindHistory{}}
+	h := History{Fixes: []FixHistory{}, Kinds: []KindHistory{}, Drafted: KindHistory{Kind: RuleDrafted}}
 	for _, id := range sortedKeys(byID) {
 		rs := append([]Record(nil), byID[id]...)
 		sort.SliceStable(rs, func(i, j int) bool {
@@ -289,19 +300,26 @@ func BuildHistory(recs []Record, verdicts []Verdict, proposed map[string][]strin
 		if n := len(h.Kinds); n == 0 || h.Kinds[n-1].Kind != f.Kind {
 			h.Kinds = append(h.Kinds, KindHistory{Kind: f.Kind})
 		}
-		k := &h.Kinds[len(h.Kinds)-1]
-		k.Fixes++
-		k.Stuck += f.Outcomes[OutcomeStuck]
-		k.Holding += f.Outcomes[OutcomeHolding]
-		k.Regressed += f.Outcomes[OutcomeRegressed]
-		k.Removed += f.Outcomes[OutcomeRemoved]
-		k.Reverted += f.Outcomes[OutcomeReverted]
-		k.Unmeasurable += f.Outcomes[OutcomeUnmeasurable]
-		k.NotYet += f.Outcomes[OutcomeNotYet]
-		k.Unchecked += f.Outcomes[OutcomeUnchecked]
-		k.Decided = k.Stuck + k.Holding + k.Regressed + k.Removed + k.Reverted
+		h.Kinds[len(h.Kinds)-1].add(f)
+		if f.Rule == RuleDrafted {
+			h.Drafted.add(f)
+		}
 	}
 	return h
+}
+
+// add counts one fix's episodes into the summary.
+func (k *KindHistory) add(f FixHistory) {
+	k.Fixes++
+	k.Stuck += f.Outcomes[OutcomeStuck]
+	k.Holding += f.Outcomes[OutcomeHolding]
+	k.Regressed += f.Outcomes[OutcomeRegressed]
+	k.Removed += f.Outcomes[OutcomeRemoved]
+	k.Reverted += f.Outcomes[OutcomeReverted]
+	k.Unmeasurable += f.Outcomes[OutcomeUnmeasurable]
+	k.NotYet += f.Outcomes[OutcomeNotYet]
+	k.Unchecked += f.Outcomes[OutcomeUnchecked]
+	k.Decided = k.Stuck + k.Holding + k.Regressed + k.Removed + k.Reverted
 }
 
 // episodes walks one ID's records in time order. An apply opens an episode
@@ -387,6 +405,9 @@ func HistoryText(h History) string {
 			k.Regressed, k.Removed, k.Reverted, k.NotYet+k.Unmeasurable+k.Unchecked)
 	}
 	tw.Flush()
+	if h.Drafted.Fixes > 0 {
+		fmt.Fprintf(&b, "\n%s (%s)\n", h.DraftedLine(), plural(h.Drafted.Fixes, "fix", "fixes"))
+	}
 	b.WriteString("\n")
 	tw = tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "ID\tRULE\tTITLE\tEPISODES\tLAST OUTCOME\tWEEKS PROPOSED\tWEEKS IGNORED")

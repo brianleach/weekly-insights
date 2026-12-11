@@ -246,6 +246,28 @@ func coachRun(p store.Paths, o window.Options, r window.Result, fails []failures
 func draftRun(in coach.Input, res coach.Result, fails []failures.Failure, days int, label, reportsDir string,
 	d *coachDraft) (coach.Result, []string, error) {
 	gaps, notes := coach.Gaps(in.Current, fails, res)
+	recs, err := coach.Records(reportsDir)
+	if err != nil {
+		return res, nil, err
+	}
+	fillChanges(reportsDir, recs)
+	h := in.History
+	if h == nil {
+		built, err := loadHistory(reportsDir)
+		if err != nil {
+			return res, nil, err
+		}
+		h = &built
+	}
+	if line, ok := coach.DraftsNotStuck(*h); ok {
+		if d.Out != nil {
+			fmt.Fprintln(d.Out, line)
+		} else {
+			notes = append(notes, line)
+		}
+	}
+	gaps, held := coach.WithDraftHistory(gaps, recs, *h)
+	notes = append(notes, held...)
 	if d.DryRun {
 		input, kept, dropped := coach.DraftInput(gaps)
 		for _, g := range kept {

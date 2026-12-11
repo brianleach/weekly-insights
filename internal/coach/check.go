@@ -53,6 +53,8 @@ type Verdict struct {
 	After     []WeekCount `json:"after,omitempty"`
 	Outcome   string      `json:"outcome"`
 	Reason    string      `json:"reason"`
+	// Metric is the gap a model-drafted fix (M1) was measured against.
+	Metric *Metric `json:"metric,omitempty"`
 }
 
 // Active is the latest applied record of every ID not reverted since, in
@@ -82,6 +84,9 @@ func Active(recs []Record) []Record {
 // a file itself.
 func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) []failures.Failure, files Files) Verdict {
 	v := Verdict{ID: rec.ID, Rule: rec.Rule, Title: rec.Title, AppliedAt: *rec.AppliedAt}
+	if rec.Rule == RuleDrafted {
+		v.Metric = rec.Metric
+	}
 	days := rec.Days
 	if days == 0 {
 		days = 7
@@ -140,18 +145,25 @@ func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) 
 				return v
 			}
 		}
-		v.Outcome, v.Reason = judge(rec.Rule, *v.Before, v.After[len(v.After)-1])
+		v.Outcome, v.Reason = judge(comparesRates(rec.Rule, rec.Metric), *v.Before, v.After[len(v.After)-1])
 	}
 	return v
 }
 
+// comparesRates says whether a fix is judged on a per-session rate: R2, and a
+// model-drafted fix for a friction gap.
+func comparesRates(rule string, m *Metric) bool {
+	return rule == RuleFriction || (rule == RuleDrafted && m != nil && m.Kind == MetricFriction)
+}
+
 // judge compares the baseline with the latest window. Lower is better for
-// every rule. R2 compares rates and counts the shift in events at the latest
-// window's session count.
-func judge(rule string, before, after WeekCount) (string, string) {
+// every rule. A rate (R2, or an M1 fix for a friction gap) is compared as a
+// rate, and the shift is counted in events at the latest window's session
+// count.
+func judge(rate bool, before, after WeekCount) (string, string) {
 	b, a, events := float64(before.Count), float64(after.Count), float64(after.Count-before.Count)
 	unit := ""
-	if rule == RuleFriction {
+	if rate {
 		b, a, unit = before.Rate, after.Rate, "/session"
 		events = (after.Rate - before.Rate) * float64(after.Count)
 	}
@@ -228,6 +240,18 @@ func metric(rec Record, s snapshot.Snapshot, fails func(snapshot.Snapshot) []fai
 		count(func(f failures.Failure) bool {
 			return f.Class == failures.ClassClassifierDenied && f.Tool == "Bash" && commandKey(f.Command) == key
 		})
+	case RuleDrafted:
+		m := rec.Metric
+		switch {
+		case m != nil && m.Kind == MetricFriction:
+			// The snapshot's own denominator for friction rates.
+			wc.Count = s.Sessions.Substantive
+			wc.Rate = math.Round(100*float64(s.Friction[m.Key])/float64(max(s.Sessions.WithFacets, 1))) / 100
+		case m != nil && m.Kind == MetricFailure:
+			count(func(f failures.Failure) bool { return f.Class == m.Class && gapFailureKey(f) == m.Key })
+		default:
+			return wc, errors.New("the drafted fix carries no metric")
+		}
 	default:
 		return wc, fmt.Errorf("unknown rule %q", rec.Rule)
 	}
@@ -325,8 +349,9 @@ func LatestVerdicts(reportsDir string) (map[string]Verdict, error) {
 }
 
 // TrendMetric is the trend chart a fix targets: the rate R2 watches, the
-// friction rate for R1, the self-inflicted share for R3 and R5, and failures
-// per session for R4.
+// friction rate for R1, the self-inflicted share for R3 and R5, failures per
+// session for R4, and for a model-drafted fix the friction rate or failures
+// per session, by the kind of gap it was drafted for.
 func TrendMetric(rec Record) string {
 	switch rec.Rule {
 	case RuleCorrection:
@@ -341,6 +366,16 @@ func TrendMetric(rec Record) string {
 		return "self_inflicted_pct"
 	case RuleDenied:
 		return "failures_per_session"
+	case RuleDrafted:
+		if rec.Metric == nil {
+			return ""
+		}
+		switch rec.Metric.Kind {
+		case MetricFriction:
+			return snapshot.RateFrictionPerSession
+		case MetricFailure:
+			return "failures_per_session"
+		}
 	}
 	return ""
 }
