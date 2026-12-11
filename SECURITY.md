@@ -55,8 +55,9 @@ prompt.
 each uncovered gap (at most 3, at most 16 KiB): its key, the friction label or the
 failure class and key, the event count, the sessions, the substantive sessions and
 the window label; for friction at most 3 friction descriptions, each at most 300
-characters with URLs, paths and hashes replaced; for failures the normalized
-signature; and the earlier model-drafted fixes for the same gap from
+characters with URLs, absolute paths and hashes replaced (a relative path such as
+`hooks/guard.sh` is sent as written); for failures the normalized signature, with
+URLs, absolute paths, hashes and numbers replaced, at most 100 characters; and the earlier model-drafted fixes for the same gap from
 `applied.jsonl`, at most 3 the user rejected (reverted, removed or regressed) and
 at most 1 that stuck, each one line this tool itself wrote into `CLAUDE.md`,
 truncated to 300 characters and redacted the same way. No other `CLAUDE.md` text

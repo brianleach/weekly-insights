@@ -1,0 +1,21 @@
+Gap: friction:wrong_approach
+Kind: friction
+Label: wrong_approach
+Events: 4
+Sessions: 10
+Substantive sessions: 12
+Window: 2099-02-08
+Example: Took the wrong approach: rewrote <path> wholesale when a one-line fix was asked for
+Example: Wrong approach to the cache layer, see <url>
+Example: Started a schema migration before agreeing the approach
+Rejected earlier draft (the user rejected these; do not repeat them): - Ask which approach the user wants before writing any code.
+
+Gap: failure:hook_blocked:guard.sh
+Kind: failure
+Class: hook_blocked
+Key: guard.sh
+Events: 3
+Sessions: 3
+Substantive sessions: 12
+Window: 2099-02-08
+Signature: PreToolUse:Bash hook error: [hooks/guard.sh]: Blocked: config files are read-only here
