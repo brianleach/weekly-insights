@@ -56,7 +56,11 @@ each uncovered gap (at most 3, at most 16 KiB): its key, the friction label or t
 failure class and key, the event count, the sessions, the substantive sessions and
 the window label; for friction at most 3 friction descriptions, each at most 300
 characters with URLs, paths and hashes replaced; for failures the normalized
-signature. It never sends `CLAUDE.md`, `settings.json`, transcripts, correction
+signature; and the earlier model-drafted fixes for the same gap from
+`applied.jsonl`, at most 3 the user rejected (reverted, removed or regressed) and
+at most 1 that stuck, each one line this tool itself wrote into `CLAUDE.md`,
+truncated to 300 characters and redacted the same way. No other `CLAUDE.md` text
+is sent: it never sends the rest of `CLAUDE.md`, `settings.json`, transcripts, correction
 quotes, session ids, project names or paths. `coach` without `--draft` makes no
 model call. A drafted fix is only proposed: it passes the same validator as every
 proposal and is applied only by `coach apply <id> --write`.

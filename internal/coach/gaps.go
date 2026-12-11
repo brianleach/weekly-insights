@@ -56,6 +56,12 @@ type Gap struct {
 	// failure group's most common normalized signature.
 	Details   []string `json:"details,omitempty"`
 	Signature string   `json:"signature,omitempty"`
+	// Rejected are up to MaxRejectedDrafts earlier drafted fixes for this gap
+	// that the user reverted or removed, or that regressed; Worked is one
+	// that stuck. Both are the tool's own lines from applied.jsonl, set by
+	// WithDraftHistory, redacted and truncated like Details.
+	Rejected []string `json:"rejected,omitempty"`
+	Worked   string   `json:"worked,omitempty"`
 }
 
 // Gaps finds what the rules measure but no rule proposal in covered answers,
@@ -124,22 +130,28 @@ func coveredKeys(r Result) map[string]bool {
 // MCP errors by server, the residue by signature.
 func failureGaps(fs []failures.Failure) []failureGroup {
 	return groupFailures(fs, func(f failures.Failure) string {
-		var k string
-		switch f.Class {
-		case failures.ClassHookBlocked:
-			if d := strings.TrimRight(f.Detail, "/"); d != "" {
-				k = path.Base(d)
-			}
-		case failures.ClassMCPError:
-			k = f.Detail
-		case failures.ClassOther:
-			k = f.Signature
-		}
+		k := gapFailureKey(f)
 		if k == "" {
 			return ""
 		}
 		return f.Class + "\x00" + k
 	})
+}
+
+// gapFailureKey is a failure's group key within its class, the Key of a
+// failure gap's Metric, or "" for a class no gap reads.
+func gapFailureKey(f failures.Failure) string {
+	switch f.Class {
+	case failures.ClassHookBlocked:
+		if d := strings.TrimRight(f.Detail, "/"); d != "" {
+			return path.Base(d)
+		}
+	case failures.ClassMCPError:
+		return f.Detail
+	case failures.ClassOther:
+		return f.Signature
+	}
+	return ""
 }
 
 // topSignature is the most common signature among items, ties by text.

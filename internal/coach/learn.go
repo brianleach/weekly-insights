@@ -101,8 +101,7 @@ func factorPct(k KindTally) (int, bool) {
 func learn(h *History, id, kind string, base int) (Learning, bool) {
 	l := Learning{Base: base, Kind: kind}
 	if k, ok := h.ByKind(kind); ok {
-		l.KindTally = KindTally{Stuck: k.Stuck, Holding: k.Holding, Regressed: k.Regressed,
-			Removed: k.Removed, Reverted: k.Reverted, Decided: k.Decided}
+		l.KindTally = tally(k)
 	}
 	if f, ok := h.ByID(id); ok {
 		l.FixTally = FixTally{Episodes: len(f.Episodes), Rejections: f.Outcomes[OutcomeReverted] + f.Outcomes[OutcomeRemoved]}
@@ -133,7 +132,10 @@ func learn(h *History, id, kind string, base int) (Learning, bool) {
 		l.Reasons = append(l.Reasons, fmt.Sprintf("this fix was removed or reverted %s; %d stand it down",
 			plural(r, "time", "times"), RejectLimit))
 	}
-	if k.Decided >= SuppressKindDecided && k.Stuck == 0 && 4*k.rejections() >= 3*k.Decided {
+	if strings.HasPrefix(kind, RuleDrafted+":") {
+		l.Reasons = append(l.Reasons, h.DraftedLine())
+	}
+	if kindSuppressed(k) {
 		suppressed = true
 		l.Reasons = append(l.Reasons, fmt.Sprintf("suppressed: kind %s has %d of %d decided fixes regressed, removed or reverted and none stuck, apply it by ID to override",
 			kind, k.rejections(), k.Decided))
@@ -142,6 +144,19 @@ func learn(h *History, id, kind string, base int) (Learning, bool) {
 		l.State = StateSuppressed
 	}
 	return l, suppressed
+}
+
+// kindSuppressed is the kind rule: at least SuppressKindDecided decided
+// fixes, none stuck, and at least three quarters of them regressed, removed
+// or reverted.
+func kindSuppressed(k KindTally) bool {
+	return k.Decided >= SuppressKindDecided && k.Stuck == 0 && 4*k.rejections() >= 3*k.Decided
+}
+
+// tally is a kind's decided counts as a KindTally.
+func tally(k KindHistory) KindTally {
+	return KindTally{Stuck: k.Stuck, Holding: k.Holding, Regressed: k.Regressed,
+		Removed: k.Removed, Reverted: k.Reverted, Decided: k.Decided}
 }
 
 // tallyText is the non-zero decided counts, for example "stuck 1, holding 1

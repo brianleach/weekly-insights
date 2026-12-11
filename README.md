@@ -175,7 +175,9 @@ the weekly facets, `aggregate` (snapshot saved, failures included), the weekly p
 against the previous snapshot, the trend page, the `failures` summary, the
 `coach` proposals, and `coach check`, whose verdicts head `coach.html` above the new
 proposals (see below). The trend page marks each applied fix at its week, labelled
-with the proposal title, on the chart of the metric it targets. It writes
+with the proposal title, on the chart of the metric it targets (a model-drafted fix
+as `applied (model-drafted): <title>`, on the friction rate chart for a friction gap
+and on failures per session for a failure gap). It writes
 them into one directory, `<out>/week-<days>d-<end>/` (`--out` defaults to
 `~/claude-weekly-insights`, where the insights report itself also lands), with an
 `index.html` linking each file and showing each step's status, and a `bundle.json`
@@ -520,7 +522,7 @@ weekly-insights coach check --json --claude-dir /path/to/claude-config
 saved after it, using the same measurement the rule that proposed it used: R1 the
 sessions repeating the correction, R2 the rate, R3 and R5 the signature count, R4 the
 classifier-denied count for that command (an applied allow rule should drive it to
-zero). It compares the baseline recorded at apply time with the latest complete
+zero), M1 the gap the draft was made for (see the table below). It compares the baseline recorded at apply time with the latest complete
 window, one that started after the fix was applied, and prints one verdict per fix:
 
 | Outcome | Meaning |
@@ -530,7 +532,15 @@ window, one that started after the fix was applied, and prints one verdict per f
 | `regressed` | still in the file, and the metric got worse beyond the noise floor |
 | `removed` | the managed comment or its block is gone from `CLAUDE.md`, or the allow entry from `settings.json` |
 | `not_yet` | no complete window since it was applied |
-| `unmeasurable` | the facet source changed between the compared windows, or one has fewer than 10 substantive sessions; the reason is printed |
+| `unmeasurable` | the facet source changed between the compared windows, or one has fewer than 10 substantive sessions, or a model-drafted fix carries no metric; the reason is printed |
+
+A model-drafted fix (M1) has no fixed text to match, so it is measured by the gap
+recorded with it when it was applied:
+
+| M1 gap | Measured as |
+|---|---|
+| friction (`friction:<label>`) | that label's events per session with facets in the window, rounded to 2 places, the denominator the snapshot uses for its friction rates; compared as a rate, like R2 |
+| failure (`failure:<class>:<key>`) | the window's failures of that class and key (`hook_blocked` by hook base name, `mcp_error` by server, `other` by signature), like R3 to R5 |
 
 The noise floor (`NoiseEvents` and `NoiseFraction` in `internal/coach/check.go`): a
 change of 2 events or fewer, or of less than 25 percent of the baseline, is noise,
@@ -579,6 +589,19 @@ regressed, removed, reverted); `OTHER` counts `not_yet`, `unmeasurable` and
 `unchecked`. `WEEKS IGNORED` is the number of weeks a fix was proposed while it was
 not applied. It is shown, never scored: a proposal must not fade because you were
 busy. `coach history` writes nothing anywhere.
+
+Model-drafted fixes learn at their gap, `M1:<gap key>`, because their text changes
+from week to week. Below the kinds, one more line sums every model-drafted fix
+across gaps, for example `model drafts overall: 1 stuck, 3 rejected of 4 decided`
+(rejected counts regressed, removed and reverted); the same line appears in the
+`learned:` line of every drafted proposal, and `--json` carries it as `drafted`.
+
+That history also shapes the next `coach --draft`. A gap whose kind has at least 4
+decided drafts, none stuck and three quarters or more rejected is not drafted again,
+with a note naming it. Other gaps carry their earlier drafts (below). When model
+drafts as a whole have at least 4 decided and none stuck, `coach --draft` prints
+`model-drafted fixes have not stuck yet (0 of N); drafting anyway because --draft
+was given` first and still makes the call.
 
 ## What it reads and writes
 
@@ -647,8 +670,13 @@ friction label or the failure class and key, the event count, the sessions, the
 window's substantive sessions and the window label; for a friction gap at most 3
 of the window's friction descriptions, each truncated to 300 characters with URLs,
 paths and hashes replaced by `<url>`, `<path>` and `<hash>`; for a failure gap
-its normalized signature (already path-free, at most 100 characters). It never
-sends `CLAUDE.md`, `settings.json`, transcripts, correction quotes, session ids,
+its normalized signature (already path-free, at most 100 characters); and the
+earlier model-drafted fixes for the same gap, read from `applied.jsonl`: at most 3
+whose latest apply was reverted, removed or regressed, labelled "the user rejected
+these; do not repeat them", and at most 1 that stuck, labelled "this worked before",
+each a line this tool wrote into `CLAUDE.md` from an earlier draft, joined to one
+line, truncated to 300 characters and redacted the same way. No other `CLAUDE.md`
+text is sent. It never sends the rest of `CLAUDE.md`, `settings.json`, transcripts, correction quotes, session ids,
 project names or paths; duplicates against `CLAUDE.md` are found locally. The
 drafting prompt is `weekly-insights prompt coach-draft`, and `--dry-run` prints
 the exact bytes without sending them. `coach` without `--draft`, `week` without
