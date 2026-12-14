@@ -49,7 +49,8 @@ func TestLineChartGolden(t *testing.T) {
 
 func TestLineChartIsByteIdentical(t *testing.T) {
 	ss, o := sixWeeks()
-	if lineChart(ss, o) != lineChart(ss, o) {
+	first, second := lineChart(ss, o), lineChart(ss, o)
+	if first != second {
 		t.Error("two renders of the same input differ")
 	}
 }
