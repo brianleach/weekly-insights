@@ -317,6 +317,7 @@ func runInsights(ctx context.Context, p store.Paths, o window.Options, opt insig
 
 // withSetupHelp explains the one-time token setup a staged run needs.
 func withSetupHelp(err error) error {
+	//lint:ignore ST1005 multi-line setup help printed to the user as written
 	return fmt.Errorf(`%w
 
 A staged config directory cannot see the login stored for the real one, so the

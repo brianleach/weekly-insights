@@ -185,7 +185,7 @@ func Select(ps []Proposal, ids []string) ([]Proposal, error) {
 // the next one starts, so a failure leaves every earlier one complete.
 func Apply(ps []Proposal, opt Options) ([]Outcome, error) {
 	if opt.ClaudeDir == "" {
-		return nil, errors.New("Claude config directory is empty")
+		return nil, errors.New("the Claude config directory is empty")
 	}
 	if opt.ReportsDir == "" {
 		return nil, errors.New("reports directory is empty")
