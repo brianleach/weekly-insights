@@ -464,3 +464,30 @@ func TestCmdCoachDispatchesHistory(t *testing.T) {
 		t.Errorf("proposals files after history = %v, want only the one coach wrote", files)
 	}
 }
+
+// TestCmdCoachReturnsProposalsMkdirError points the reports directory at a
+// dangling symlink: every read the coach does sees a missing path and
+// succeeds, so only the final MkdirAll for <reports>/coach fails and cmdCoach
+// must hand that error back instead of printing a report.
+func TestCmdCoachReturnsProposalsMkdirError(t *testing.T) {
+	home, args := coachFixture(t)
+	reports := filepath.Join(home, "claude-weekly-insights")
+	if err := os.Symlink(filepath.Join(home, "missing"), reports); err != nil {
+		t.Fatal(err)
+	}
+	out, err := captureStdout(t, func() error {
+		return cmdCoach(append(args, "--claude-dir", filepath.Join(home, ".claude")))
+	})
+	if err == nil {
+		t.Fatalf("expected an error creating %s, printed:\n%s", filepath.Join(reports, "coach"), out)
+	}
+	if !strings.Contains(err.Error(), filepath.Join(reports, "coach")) {
+		t.Errorf("error = %v, want it to name the coach directory", err)
+	}
+	if out != "" {
+		t.Errorf("printed a report despite the write error:\n%s", out)
+	}
+	if _, statErr := os.Stat(filepath.Join(home, "missing")); statErr == nil {
+		t.Errorf("created the symlink target instead of failing")
+	}
+}
