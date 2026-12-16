@@ -239,3 +239,13 @@ func TestWindowStartFallsBackToLabel(t *testing.T) {
 		t.Fatalf("got %v %v, want zero false", got, ok)
 	}
 }
+
+func TestCheckBlockKeptButCommentGone(t *testing.T) {
+	h := harnessFixes["edit_before_read"].change
+	snaps := []snapshot.Snapshot{checkSnap("2026-11-29", 12, "canonical"), checkSnap("2026-12-08", 12, "canonical")}
+	rec := checkRec(RuleHarness, h, WeekCount{Count: 6})
+	v := Check(rec, snaps, failing(0, failures.Failure{}), Files{ClaudeMD: "# Mine\n\n" + ManagedHeading + "\n\n" + h + "\n"})
+	if v.Present || v.Outcome != OutcomeRemoved || v.Reason != "CLAUDE.md no longer has its managed comment" {
+		t.Fatalf("got present=%v %s (%s)", v.Present, v.Outcome, v.Reason)
+	}
+}
