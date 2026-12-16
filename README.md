@@ -50,10 +50,28 @@ tool runs your own `claude` binary and does nothing without it.
 go install github.com/brianleach/weekly-insights/cmd/weekly-insights@latest
 ```
 
+or, pinned to a release:
+
+```
+go install github.com/brianleach/weekly-insights/cmd/weekly-insights@v0.2.0
+```
+
 That puts the binary in `$(go env GOPATH)/bin`, usually `~/go/bin`. If
 `weekly-insights version` says "command not found", add that directory to your
 `PATH` or symlink the binary somewhere already on it, for example
 `ln -s ~/go/bin/weekly-insights ~/.local/bin/`.
+
+Check the install:
+
+```
+weekly-insights version                          # v0.2.0 for a go install build
+weekly-insights coach -h                         # lists -draft
+weekly-insights coach --days 7 --draft --dry-run # the gaps and the exact input; nothing sent
+weekly-insights schedule status
+```
+
+The [Coach quick start](#coach-quick-start) needs v0.2.0 or later; what changed in
+each release is in [CHANGELOG.md](CHANGELOG.md).
 
 **Without Go:** download the binary for your platform from the
 [releases page](https://github.com/brianleach/weekly-insights/releases), verify it
