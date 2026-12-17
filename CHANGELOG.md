@@ -1,0 +1,97 @@
+# Changelog
+
+## v0.2.0
+
+Everything since v0.1.0: one command for the week, a coach that proposes,
+applies, reverts and checks changes to your setup, and a coach that learns from
+what stuck. Numbers in parentheses are the pull requests that shipped each item.
+
+### Week
+
+- `week`: the whole week in one command and one owner-only bundle directory
+  (0700, files 0600): the insights report, `extract`, `validate --fix`, the
+  snapshot, `weekly.html`, `trend.html`, failures and the coach page, with a
+  `bundle.json` recording each step. A failed step is recorded and the others
+  still run (#13).
+- `extract`: canonical facets extracted headless through your own `claude -p`,
+  one session per call, bounded by `--limit`, `--concurrency`, `--timeout` and
+  `--budget`, and validated before anything is written; `--dry-run` lists the
+  worklist and writes nothing (#11, #12).
+- The trend page is drawn as deterministic inline SVG line charts, with no
+  scripts: failures per session, the self-inflicted share, facet-source
+  boundary marks and annotations (#16).
+
+### Coach
+
+- `coach`: ranked, evidence-backed fix proposals for your global `CLAUDE.md`
+  and the `settings.json` allow list, from five rules (recurring corrections,
+  friction rates that are not going down, repeated harness guardrails,
+  classifier-denied commands, recurring shell errors). Risky commands never get
+  an allow rule. `week` writes `coach.html` into the bundle (#17, #18).
+- `coach apply <id>` and `coach revert <id>`: dry run by default with the exact
+  unified diff; `--write` takes a backup, writes atomically and appends a dated
+  record to `applied.jsonl`. `settings.json` is round-tripped with key order
+  and formatting kept. Revert restores the backup only while the file still
+  matches what apply wrote (#23, #24).
+- `coach check`: a dated, computed verdict for every applied fix against the
+  weeks after it (stuck, holding, not_yet, regressed, removed or
+  unmeasurable), with named noise-floor constants. A stuck fix is not proposed again;
+  `week` runs it as a step and the trend page marks each applied fix (#25).
+- `schedule install`, `uninstall` and `status`: a weekly launchd agent on
+  macOS or systemd user timer on Linux that runs `week`. Install and uninstall
+  are dry runs unless `--write`; install refuses without a stored token unless
+  `--force` (#29).
+
+### Learns
+
+- `coach history`: the track record of every applied fix and every kind of
+  fix across weeks, read from the coach's own files; it writes nothing (#33).
+- Learned ranking: proposals are scored by what stuck before, fixes you
+  rejected twice stand down (listed with `--all`), and every score is
+  explained on a `learned:` line. `--no-learn` gives the plain ranking (#36).
+- `coach --draft`: your own `claude -p` drafts `CLAUDE.md` fixes for friction
+  no rule covers, labelled `[model-drafted]`. One validator checks every
+  proposal, drafted or rule-made. `--dry-run` prints the exact input and sends
+  nothing (#37).
+- Drafted fixes are measured by the gap they were drafted for, shown on the
+  trend chart and in `coach history`, and earlier drafts that were rejected or
+  that stuck are fed, capped and redacted, into the next draft (#39).
+- An end-to-end demo test plays the whole loop over a synthetic six-week
+  history and a recorded draft reply, with no model and no real data (#40).
+
+### Hardening and tests
+
+- Safer handling of the Claude config directory: atomic owner-only writes,
+  session ids validated before they reach a path, the setup token kept out of
+  argv, no harvest writes through a symlink, and interrupted runs still clean
+  up the stage (#8).
+- `staticcheck ./...` runs clean (#41).
+- The read-only write test skips under root, and the store and safeio failure
+  paths are covered (#9, #10).
+- Tests generated and accepted by covergen (#3, #4, #5, #6, #7, #14, #15, #19,
+  #20, #21, #22, #26, #27, #28, #30, #31, #32, #34, #35, #38, #42).
+
+### What leaves your machine
+
+Four commands call the model, all by running your installed Claude Code
+(`claude -p`) on your own subscription: the default report, `extract`,
+`progress` and `coach --draft`. `week` runs the insights report and `extract`
+unless skipped, `progress` only with `--progress`, and the coach draft only with
+`--coach-draft`; `coach --draft` and `week --coach-draft` are opt-in. The job
+that `schedule install --write` sets up is `week --days 7` once a week, so it
+sends what the report and `extract` send, never the `progress` memo or a coach
+draft. Every other command is local only. The README section "Network and what
+leaves your machine" is the full statement, including exactly what each
+model-calling command sends.
+
+### Upgrading
+
+- Existing snapshots stay readable (CONTRIBUTING.md, "Snapshot
+  compatibility": the format is only added to).
+- After an upgrade that moves the binary, run `weekly-insights schedule install`
+  again; `schedule status` says whether the installed schedule runs the binary
+  you are running now.
+
+## v0.1.0
+
+First release, 2026-09-14.
