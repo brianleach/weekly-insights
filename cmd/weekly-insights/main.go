@@ -74,7 +74,8 @@ Commands:
               (coach apply <id> shows the diff, --write applies it; coach revert <id>;
               coach check judges each applied fix against the weeks after it;
               coach history shows what stuck, per fix and per kind of fix;
-              coach --draft asks your own claude -p for fixes no rule covers)
+              coach --draft asks your own claude -p for fixes no rule covers;
+              coach --project DIR proposes fixes for DIR/CLAUDE.md from DIR's sessions)
   schedule    run week every week as a user timer (launchd or systemd):
               schedule install, uninstall (--write to act), status
   prepare     render the window's transcripts to text for facet extraction

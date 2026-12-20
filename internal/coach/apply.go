@@ -214,6 +214,8 @@ func applyOne(p Proposal, opt Options, now time.Time) (Outcome, error) {
 		name = "CLAUDE.md"
 	case TargetSettingsAllow:
 		name = "settings.json"
+	case TargetProjectClaudeMD:
+		return Outcome{}, errors.New("project proposals are not applied by this version")
 	default:
 		return Outcome{}, fmt.Errorf("unknown target %q", p.Target)
 	}

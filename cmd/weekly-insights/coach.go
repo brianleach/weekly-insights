@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -47,8 +49,12 @@ func cmdCoach(args []string) error {
 	dryRun := fs.Bool("dry-run", false, "with --draft: print the gaps and the exact input; make no model call and save nothing")
 	claudeBin := fs.String("claude", "claude", "path to the Claude Code binary, for --draft")
 	draftTimeout := fs.Duration("draft-timeout", coach.DefaultDraftTimeout, "limit for the --draft model call")
+	projectFlag := fs.String("project", "", "propose fixes for DIR/CLAUDE.md from the sessions under DIR only (read only; allow rules and drafts stay global)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *projectFlag != "" && *draft {
+		return errors.New("--draft does not take --project: model drafts target the global CLAUDE.md only")
 	}
 	if *dryRun && !*draft {
 		return errors.New("--dry-run needs --draft")
@@ -64,6 +70,10 @@ func cmdCoach(args []string) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
+	}
+	if *projectFlag != "" {
+		return coachProject(p, o, *projectFlag, resolveClaudeDir(*claudeDir, home),
+			filepath.Join(home, "claude-weekly-insights"), *asJSON, *all)
 	}
 	r, err := window.Select(p, o)
 	if err != nil {
@@ -338,6 +348,129 @@ func readClaudeFiles(claudeDir string) (coach.Files, []string, error) {
 		f.Allow = settings.Permissions.Allow
 	}
 	return f, notes, nil
+}
+
+// projectDir makes --project DIR absolute and cleaned, and refuses the
+// filesystem root and the Claude config directory, whose CLAUDE.md is the
+// global one.
+func projectDir(flagValue, claudeDir string) (string, error) {
+	dir, err := filepath.Abs(flagValue)
+	if err != nil {
+		return "", err
+	}
+	dir = filepath.Clean(dir)
+	if filepath.Dir(dir) == dir {
+		return "", fmt.Errorf("--project %s is the filesystem root", dir)
+	}
+	if cd, err := filepath.Abs(claudeDir); err == nil && filepath.Clean(cd) == dir {
+		return "", fmt.Errorf("--project %s is the Claude config directory: its CLAUDE.md is the global one", dir)
+	}
+	return dir, nil
+}
+
+// coachProject is coach --project: proposals for one project's CLAUDE.md
+// from that project's sessions only, over windows built in memory, saved
+// under coach/projects/<key>/. It reads DIR/CLAUDE.md and writes nothing to
+// DIR or to the snapshot directory.
+func coachProject(p store.Paths, o window.Options, flagValue, claudeDir, reportsDir string, asJSON, all bool) error {
+	dir, err := projectDir(flagValue, claudeDir)
+	if err != nil {
+		return err
+	}
+	o.Project = dir
+	r, err := window.Select(p, o)
+	if err != nil {
+		return err
+	}
+	res, err := coachProjectRun(p, o, r, claudeDir, reportsDir)
+	if err != nil {
+		return err
+	}
+	path, err := writeProjectProposals(reportsDir, dir, o.Days, r.End.Format("2006-01-02"), res)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		err = writeJSONTo(os.Stdout, res)
+	} else {
+		fmt.Print(coach.TextAll(res, fmt.Sprintf("coach  %s .. %s  (%dd)  project %s  %d sessions in project, %d in other projects",
+			r.Start.Format("2006-01-02"), r.End.Format("2006-01-02"), o.Days, dir, len(r.Kept), r.OtherProject), all))
+	}
+	fmt.Fprintf(os.Stderr, "proposals saved: %s\n", path)
+	return err
+}
+
+// coachProjectRun builds the project's window and the RisingWindows windows
+// before it in memory, each from the project's sessions only, and proposes.
+// No history ranks it yet; the latest verdicts still apply, and no project
+// ID matches a global one.
+func coachProjectRun(p store.Paths, o window.Options, r window.Result, claudeDir, reportsDir string) (coach.Result, error) {
+	if len(r.Substantive) == 0 {
+		return coach.Result{Proposals: []coach.Proposal{}, Project: o.Project,
+			Notes: []string{fmt.Sprintf("no substantive sessions under %s in this window", o.Project)}}, nil
+	}
+	fails := failures.Collect(p, r.Substantive)
+	cur := projectSnapshot(p, o.Days, r, fails)
+	var prev []snapshot.Snapshot
+	start := r.Start
+	for i := 0; i < coach.RisingWindows; i++ {
+		po := o
+		po.End = start.Add(-time.Second)
+		pr, err := window.Select(p, po)
+		if err != nil {
+			return coach.Result{}, err
+		}
+		prev = append(prev, projectSnapshot(p, o.Days, pr, failures.Collect(p, pr.Substantive)))
+		start = pr.Start
+	}
+	files, notes, err := readClaudeFiles(claudeDir)
+	if err != nil {
+		return coach.Result{}, err
+	}
+	md, err := os.ReadFile(filepath.Join(o.Project, "CLAUDE.md"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return coach.Result{}, err
+	}
+	in := coach.Input{Current: cur, Previous: prev, Failures: fails, ClaudeMD: string(md) + "\n" + files.ClaudeMD,
+		Project: o.Project}
+	if in.Verdicts, err = coach.LatestVerdicts(reportsDir); err != nil {
+		return coach.Result{}, err
+	}
+	res := coach.Propose(in)
+	res.Notes = append(res.Notes, "ranked by base score: no history is kept for project fixes yet")
+	res.Notes = append(res.Notes, notes...)
+	return res, nil
+}
+
+// projectSnapshot is a window's snapshot built in memory, as coachRun builds
+// one when none is saved.
+func projectSnapshot(p store.Paths, days int, r window.Result, fails []failures.Failure) snapshot.Snapshot {
+	s := snapshot.Build(r, days, nil)
+	s.Failures = failures.SnapshotSummary(failures.Summarize(fails, len(r.Substantive)))
+	return s
+}
+
+// projectKey names a project's proposals directory: the first 12 hex
+// characters of the sha256 of its cleaned path.
+func projectKey(dir string) string {
+	h := sha256.Sum256([]byte(filepath.Clean(dir)))
+	return hex.EncodeToString(h[:])[:12]
+}
+
+// writeProjectProposals writes
+// <dir>/coach/projects/<key>/proposals-<days>d-<end>.json owner-only, where
+// the global newest-proposals glob never looks.
+func writeProjectProposals(dir, project string, days int, end string, res coach.Result) (string, error) {
+	out := filepath.Join(dir, "coach", "projects", projectKey(project))
+	if err := os.MkdirAll(out, 0o700); err != nil {
+		return "", fmt.Errorf("creating %s: %w", out, err)
+	}
+	j, err := marshalIndent(res)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(out, fmt.Sprintf("proposals-%dd-%s.json", days, end))
+	return path, safeio.WriteFile(path, append(j, '\n'), 0o600)
 }
 
 // writeProposals writes <dir>/coach/proposals-<days>d-<end>.json owner-only.
