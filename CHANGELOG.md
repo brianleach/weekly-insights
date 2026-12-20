@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `coach --project DIR`: ranked fixes for one project's `CLAUDE.md` from that
+  project's own sessions, over windows built in memory, saved apart from the
+  global proposals; allow rules and drafts stay global, and nothing is written to
+  DIR.
+
 ## v0.2.0
 
 Everything since v0.1.0: one command for the week, a coach that proposes,

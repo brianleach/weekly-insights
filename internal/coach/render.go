@@ -3,6 +3,7 @@ package coach
 import (
 	"fmt"
 	"html"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 )
@@ -32,7 +33,7 @@ func TextAll(r Result, header string, all bool) string {
 	fmt.Fprintf(&b, "%s  %d proposal(s)\n", header, len(r.Proposals))
 	for i, p := range r.Proposals {
 		fmt.Fprintf(&b, "\n%d. [%s] %s%s %s  (score %d, risk %s, %s)\n", i+1, p.ID, p.Rule, draftedTag(p), p.Title, p.Score, p.Risk, p.Status)
-		fmt.Fprintf(&b, "   target:   %s\n   evidence: %s\n", p.Target, p.Evidence.Summary())
+		fmt.Fprintf(&b, "   target:   %s\n   evidence: %s\n", targetLine(p), p.Evidence.Summary())
 		if len(p.Evidence.SessionIDs) > 0 {
 			fmt.Fprintf(&b, "   sessions: %s\n", strings.Join(p.Evidence.SessionIDs, ", "))
 		}
@@ -63,6 +64,14 @@ func TextAll(r Result, header string, all bool) string {
 		fmt.Fprintf(&b, "\nnote: %s\n", n)
 	}
 	return b.String()
+}
+
+// targetLine is the target, with the file it names for a project proposal.
+func targetLine(p Proposal) string {
+	if p.Target == TargetProjectClaudeMD {
+		return fmt.Sprintf("%s (%s)", p.Target, filepath.Join(p.Project, "CLAUDE.md"))
+	}
+	return p.Target
 }
 
 // HTML is the coach page of the week bundle.

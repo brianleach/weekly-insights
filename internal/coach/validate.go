@@ -3,6 +3,7 @@ package coach
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -35,10 +36,22 @@ func Validate(p Proposal) error {
 	if _, ok := weights[p.Rule]; !ok {
 		return fmt.Errorf("unknown rule %q", p.Rule)
 	}
-	if p.Target != TargetClaudeMD && p.Target != TargetSettingsAllow {
+	switch p.Target {
+	case TargetClaudeMD, TargetSettingsAllow:
+		if p.Project != "" {
+			return fmt.Errorf("target %s does not take a project", p.Target)
+		}
+	case TargetProjectClaudeMD:
+		switch {
+		case p.Project == "":
+			return errors.New("a project proposal names no project")
+		case !filepath.IsAbs(p.Project) || filepath.Clean(p.Project) != p.Project:
+			return fmt.Errorf("project %q is not an absolute, cleaned path", p.Project)
+		}
+	default:
 		return fmt.Errorf("unknown target %q", p.Target)
 	}
-	if want := proposalID(p.Rule, p.Target, p.Change); p.ID != want {
+	if want := idOf(p); p.ID != want {
 		return fmt.Errorf("ID %q does not match its rule, target and change (want %q)", p.ID, want)
 	}
 	switch {

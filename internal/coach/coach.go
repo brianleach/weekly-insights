@@ -30,6 +30,9 @@ const (
 	TargetClaudeMD = "claude_md"
 	// TargetSettingsAllow is permissions.allow in the global settings.json.
 	TargetSettingsAllow = "settings_allow"
+	// TargetProjectClaudeMD is the CLAUDE.md at the root of one project,
+	// named by Proposal.Project.
+	TargetProjectClaudeMD = "project_claude_md"
 )
 
 // Statuses. Applied is reserved for the apply step.
@@ -75,6 +78,9 @@ type Proposal struct {
 	Rule   string `json:"rule"`
 	Title  string `json:"title"`
 	Target string `json:"target"`
+	// Project is the project directory a TargetProjectClaudeMD proposal is
+	// for, absolute and cleaned. It is empty for every other target.
+	Project string `json:"project,omitempty"`
 	// Change is the exact block to append to CLAUDE.md, or the exact allow
 	// rule string.
 	Change   string   `json:"change"`
@@ -158,6 +164,10 @@ type Input struct {
 	// Drafted are model-drafted proposals (Draft) to rank with the rules'
 	// output. Each passes the same validator.
 	Drafted []Proposal
+	// Project, when set, scopes the run to one project directory: CLAUDE.md
+	// proposals target that project's CLAUDE.md and allow rules are dropped,
+	// since they live in the global settings.json.
+	Project string
 }
 
 // Result is the ranked proposals plus the reasons any rule stood down.
@@ -167,6 +177,8 @@ type Result struct {
 	// Suppressed are proposals the history stands down, ranked the same way.
 	// They are still applyable by ID.
 	Suppressed []Proposal `json:"suppressed,omitempty"`
+	// Project is the project directory of a project run, empty otherwise.
+	Project string `json:"project,omitempty"`
 }
 
 // rule is one pure rule. It returns its proposals and any notes.
@@ -177,13 +189,16 @@ var rules = []rule{ruleCorrections, ruleFriction, ruleHarness, ruleDenied, ruleS
 // Propose runs every rule and returns the ranked result.
 func Propose(in Input) Result {
 	prev := earlier(in.Current, in.Previous)
-	res := Result{Proposals: []Proposal{}}
+	res := Result{Proposals: []Proposal{}, Project: in.Project}
 	for _, r := range rules {
 		ps, notes := r(in.Current, prev, in.Failures)
 		res.Proposals = append(res.Proposals, ps...)
 		res.Notes = append(res.Notes, notes...)
 	}
 	res.Proposals = append(res.Proposals, in.Drafted...)
+	if in.Project != "" {
+		res.Proposals, res.Notes = toProject(in.Project, res.Proposals, res.Notes)
+	}
 	allow := map[string]bool{}
 	for _, a := range in.Allow {
 		allow[strings.TrimSpace(a)] = true
@@ -192,7 +207,7 @@ func Propose(in Input) Result {
 	kept := res.Proposals[:0]
 	var suppressed []Proposal
 	for _, p := range res.Proposals {
-		p.ID = proposalID(p.Rule, p.Target, p.Change)
+		p.ID = idOf(p)
 		if err := Validate(p); err != nil {
 			res.Notes = append(res.Notes, fmt.Sprintf("%s proposal %q dropped: %v", p.Rule, p.Title, err))
 			continue
@@ -288,6 +303,49 @@ func group(p Proposal) int {
 		return 1
 	}
 	return 0
+}
+
+// projectAllowNote is the one note a project run leaves for the allow rules
+// it drops.
+const projectAllowNote = "R4 allow rules stay in the global settings.json; run coach without --project for them"
+
+// toProject retargets every CLAUDE.md proposal to the project's CLAUDE.md and
+// drops every allow rule with one note. A drafted proposal is retargeted too,
+// so the validator refuses it: drafts stay global. R2's stand-down note names
+// the project window it read.
+func toProject(project string, ps []Proposal, notes []string) ([]Proposal, []string) {
+	out := ps[:0]
+	dropped := false
+	for _, p := range ps {
+		switch p.Target {
+		case TargetSettingsAllow:
+			dropped = true
+			continue
+		case TargetClaudeMD:
+			p.Target, p.Project = TargetProjectClaudeMD, project
+		}
+		out = append(out, p)
+	}
+	for i, n := range notes {
+		if rest, ok := strings.CutPrefix(n, "R2 stood down: window "); ok {
+			label, tail, _ := strings.Cut(rest, " ")
+			notes[i] = "R2 stood down: project window " + label + " under " + project + " " + tail
+		}
+	}
+	if dropped {
+		notes = append(notes, projectAllowNote)
+	}
+	return out, notes
+}
+
+// idOf is a proposal's ID: a project proposal hashes its project too, so the
+// same fix for two projects carries two IDs, and a global ID is unchanged.
+func idOf(p Proposal) string {
+	if p.Project == "" {
+		return proposalID(p.Rule, p.Target, p.Change)
+	}
+	h := sha256.Sum256([]byte(p.Rule + "\x00" + p.Target + "\x00" + p.Project + "\x00" + fold(p.Change)))
+	return hex.EncodeToString(h[:6])
 }
 
 // proposalID is stable across runs and across cosmetic edits to the change.

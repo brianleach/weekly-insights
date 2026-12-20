@@ -383,6 +383,32 @@ Flags for `coach`: the window flags of `failures`, plus `--json`,
 the suppressed proposals with their reasons) and `--no-learn` (rank without the
 history of applied fixes, as before learning, for comparison).
 
+`--project DIR` scopes the coach to one project. DIR is made absolute and cleaned;
+the filesystem root and the Claude config directory itself are refused. Only the
+window's sessions whose project path is DIR or under it (by whole path segments,
+so `/work/app-other` is not under `/work/app`) are read, along with their failures,
+and the header prints how many sessions were in the project and how many in other
+projects. The current window and the 2 windows before it are built in memory from
+those sessions alone, so R1's previous window and R2's rising rates and
+10-session stand-down read the project's own numbers; saved snapshots are never
+read or written for a project run. Every `CLAUDE.md` proposal targets
+`project_claude_md`, `DIR/CLAUDE.md`, under an ID that also hashes DIR, so the same
+fix for two projects carries two IDs and global IDs do not change. R4 allow rules
+stay in the global `settings.json`: a project run drops them with one note.
+`--draft` with `--project` is refused, since model drafts target the global
+`CLAUDE.md` only. A fix already in `DIR/CLAUDE.md` or in the global `CLAUDE.md` is
+`already_present`. No history ranks project fixes yet, so they rank by base score.
+The proposals are saved to
+`~/claude-weekly-insights/coach/projects/<key>/proposals-<days>d-<end>.json`, where
+key is the first 12 hex characters of the sha256 of DIR (directories 0700, file
+0600); a global `coach apply` never picks that file, and `coach apply` refuses a
+project proposal named through `--proposals` in this version. `DIR/CLAUDE.md` is
+only read: nothing is written to DIR.
+
+```
+weekly-insights coach --days 7 --project /work/demo-app
+```
+
 | Rule | Fires when | Proposes |
 |---|---|---|
 | R1 | the same correction (case, spacing and punctuation folded) in 2 sessions this window, or in this window and the previous one | a `CLAUDE.md` line quoting it |

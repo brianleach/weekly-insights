@@ -31,6 +31,9 @@ type Options struct {
 	// IncludeScratch skips the config exclusions entirely. It exists for
 	// auditing what the exclusions are throwing away, not for reporting.
 	IncludeScratch bool
+	// Project, when set, keeps only the sessions whose project path is this
+	// directory or under it. The zero value keeps every project.
+	Project string
 }
 
 // Result is the selected population at three widths. Reports quote all three
@@ -46,6 +49,9 @@ type Result struct {
 	// as coverage: a high count means the builtin cache is far behind, not that
 	// anything went wrong.
 	Derived int
+	// OtherProject counts the in-window sessions left out because they ran
+	// outside Options.Project.
+	OtherProject int
 }
 
 // Select reads the session-meta cache and returns the sessions in the window.
@@ -67,6 +73,10 @@ func Select(p store.Paths, o Options) (Result, error) {
 	}
 	metas, derived := withUncached(p, metas)
 
+	project := ""
+	if o.Project != "" {
+		project = filepath.Clean(o.Project)
+	}
 	res := Result{Start: start, End: end}
 	for _, m := range metas {
 		ts, ok := parseStart(m.StartTime)
@@ -81,6 +91,10 @@ func Select(p store.Paths, o Options) (Result, error) {
 		}
 		if !o.IncludeScratch && o.Config.Excluded(m.ProjectPath) {
 			res.ExcludedScratch++
+			continue
+		}
+		if project != "" && !under(m.ProjectPath, project) {
+			res.OtherProject++
 			continue
 		}
 		res.Kept = append(res.Kept, m)
@@ -137,6 +151,19 @@ func withUncached(p store.Paths, metas []model.SessionMeta) ([]model.SessionMeta
 		metas = append(metas, m)
 	}
 	return metas, derived
+}
+
+// under reports whether path is dir or inside it, by whole path segments, so
+// /work/app-other is not under /work/app. Both are cleaned first.
+func under(path, dir string) bool {
+	path, dir = filepath.Clean(path), filepath.Clean(dir)
+	if path == dir {
+		return true
+	}
+	if !strings.HasSuffix(dir, string(filepath.Separator)) {
+		dir += string(filepath.Separator)
+	}
+	return strings.HasPrefix(path, dir)
 }
 
 // isSubstantive reports whether a session is worth analyzing. Same filter the
