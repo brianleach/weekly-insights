@@ -43,13 +43,16 @@ func TestCoachApplyProjectEndToEnd(t *testing.T) {
 	h.standard()
 	md := filepath.Join(h.project, "CLAUDE.md")
 	writeFile(t, md, "# Demo app\n\n- Use the make targets.\n")
+	// The temp dir may sit behind a symlink (macOS /var), so the target
+	// printed and recorded is the resolved path.
+	realMD := resolved(t, md)
 	id := h.projectFixID()
 	before := lstree(t, h.home)
 	out, err := h.apply("apply", id, "--project", h.project)
 	if err != nil {
 		t.Fatalf("dry run: %v\n%s", err, out)
 	}
-	for _, want := range []string{id + "  " + md + "\n", "+++ b/CLAUDE.md", "+" + coach.ManagedHeading,
+	for _, want := range []string{id + "  " + realMD + "\n", "+++ b/CLAUDE.md", "+" + coach.ManagedHeading,
 		"dry run: nothing was written; add --write to apply"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("dry run lacks %q:\n%s", want, out)
@@ -74,7 +77,7 @@ func TestCoachApplyProjectEndToEnd(t *testing.T) {
 	}
 	reports := filepath.Join(h.home, "claude-weekly-insights")
 	recs, err := coach.ProjectRecords(reports, h.project)
-	if err != nil || len(recs) != 1 || recs[0].Target != md || recs[0].Project != h.project ||
+	if err != nil || len(recs) != 1 || recs[0].Target != realMD || recs[0].Project != h.project ||
 		recs[0].Label != "2026-01-10" || recs[0].Days != 7 {
 		t.Fatalf("records %+v, %v", recs, err)
 	}
@@ -130,6 +133,44 @@ func lstree(t *testing.T, dir string) string {
 		t.Fatal(err)
 	}
 	return b.String()
+}
+
+// resolved is path with every symlink in it followed.
+func resolved(t *testing.T, path string) string {
+	t.Helper()
+	r, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// TestCoachProjectKeyFollowsTheSpelling proposes and applies through a DIR
+// that is a symlink: the same spelling finds the proposals, since both steps
+// key on DIR as given, and the resolved spelling is told to run coach for it.
+func TestCoachProjectKeyFollowsTheSpelling(t *testing.T) {
+	h := newProjectHome(t)
+	h.standard()
+	realDir := filepath.Join(h.home, "src", "demo-app")
+	if err := os.MkdirAll(filepath.Dir(realDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(h.project, realDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realDir, h.project); err != nil {
+		t.Fatal(err)
+	}
+	id := h.projectFixID()
+	out, err := h.apply("apply", id, "--project", h.project)
+	if err != nil || !strings.Contains(out, id+"  "+filepath.Join(resolved(t, realDir), "CLAUDE.md")+"\n") {
+		t.Fatalf("apply through the link: %v\n%s", err, out)
+	}
+	reports := filepath.Join(h.home, "claude-weekly-insights")
+	if _, err := h.apply("apply", id, "--project", realDir); err == nil ||
+		!strings.Contains(err.Error(), "no proposals for "+realDir+" in "+filepath.Join(reports, "coach", "projects", coach.ProjectKey(realDir))) {
+		t.Errorf("the resolved spelling: %v", err)
+	}
 }
 
 func readFile(t *testing.T, path string) string {
