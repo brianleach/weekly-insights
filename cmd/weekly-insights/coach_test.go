@@ -491,3 +491,84 @@ func TestCmdCoachReturnsProposalsMkdirError(t *testing.T) {
 		t.Errorf("created the symlink target instead of failing")
 	}
 }
+
+// TestCoachProjectReturnsWindowSelectError points --project at a directory
+// but --root at one whose name holds an unterminated character class, so
+// selecting the project's window fails and coach --project returns that
+// error instead of printing or saving project proposals.
+func TestCoachProjectReturnsWindowSelectError(t *testing.T) {
+	home, _ := coachFixture(t)
+	bad := filepath.Join(home, "usage[data")
+	for _, d := range []string{filepath.Join(bad, "session-meta"), filepath.Join(bad, "weekly")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := captureStdout(t, func() error {
+		return cmdCoach([]string{"--root", bad, "--days", "7", "--end", "2026-01-10",
+			"--claude-dir", filepath.Join(home, ".claude"), "--project", "/work/app"})
+	})
+	if err == nil {
+		t.Fatalf("expected an error selecting the project window, printed:\n%s", out)
+	}
+	if out != "" {
+		t.Errorf("printed a report despite the window error:\n%s", out)
+	}
+	if _, statErr := os.Stat(filepath.Join(home, "claude-weekly-insights")); statErr == nil {
+		t.Errorf("wrote project proposals despite the window error")
+	}
+}
+
+// TestCoachProjectReturnsRunError asks for the fixture project /work/app, so
+// the project window has the fixture's substantive session, and makes the
+// global CLAUDE.md a directory so reading it fails with something other than
+// "not exist". coach --project must hand that error back.
+func TestCoachProjectReturnsRunError(t *testing.T) {
+	home, args := coachFixture(t)
+	alt := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(alt, "CLAUDE.md"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out, err := captureStdout(t, func() error {
+		return cmdCoach(append(args, "--claude-dir", alt, "--project", "/work/app"))
+	})
+	if err == nil {
+		t.Fatalf("expected an error reading %s, printed:\n%s", filepath.Join(alt, "CLAUDE.md"), out)
+	}
+	if !strings.Contains(err.Error(), filepath.Join(alt, "CLAUDE.md")) {
+		t.Errorf("error = %v, want it to name the global CLAUDE.md", err)
+	}
+	if out != "" {
+		t.Errorf("printed a report despite the read error:\n%s", out)
+	}
+	if _, statErr := os.Stat(filepath.Join(home, "claude-weekly-insights")); statErr == nil {
+		t.Errorf("wrote project proposals despite the read error")
+	}
+}
+
+// TestCoachProjectReturnsWriteError points the reports directory at a
+// dangling symlink: every read the project run does sees a missing path and
+// succeeds, so only the final MkdirAll for <reports>/coach/projects/<key>
+// fails and coach --project must return that error rather than print.
+func TestCoachProjectReturnsWriteError(t *testing.T) {
+	home, args := coachFixture(t)
+	reports := filepath.Join(home, "claude-weekly-insights")
+	if err := os.Symlink(filepath.Join(home, "missing"), reports); err != nil {
+		t.Fatal(err)
+	}
+	out, err := captureStdout(t, func() error {
+		return cmdCoach(append(args, "--claude-dir", filepath.Join(home, ".claude"), "--project", "/work/app"))
+	})
+	if err == nil {
+		t.Fatalf("expected an error writing the project proposals, printed:\n%s", out)
+	}
+	if !strings.Contains(err.Error(), filepath.Join(reports, "coach", "projects")) {
+		t.Errorf("error = %v, want it to name the projects directory", err)
+	}
+	if out != "" {
+		t.Errorf("printed the project report despite the write error:\n%s", out)
+	}
+	if _, statErr := os.Stat(filepath.Join(home, "missing")); statErr == nil {
+		t.Errorf("created the symlink target instead of failing")
+	}
+}
