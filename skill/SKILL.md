@@ -39,11 +39,15 @@ weekly-insights coach apply <id>        # dry run: prints the exact diff
 weekly-insights coach check             # verdicts on fixes already applied
 weekly-insights coach history           # what stuck, per fix and per kind; reads only
 weekly-insights coach --project DIR     # proposals for DIR/CLAUDE.md from DIR's sessions; reads only
+weekly-insights coach apply --project DIR <id>    # dry run of a project fix
+weekly-insights coach revert --project DIR <id>   # dry run of its undo
 ```
 
 Show the user the dry-run diff. **Never run `coach apply <id> --write` (or
-`coach revert <id> --write`) unless the user has said yes to that specific ID in
-this conversation.** It edits their global CLAUDE.md or settings.json. A yes to one
+`coach revert <id> --write`, `coach apply --project DIR <id> --write` or
+`coach revert --project DIR <id> --write`) unless the user has said yes to that
+specific ID in this conversation.** It edits their global CLAUDE.md or
+settings.json, or the project's DIR/CLAUDE.md. A yes to one
 ID is not a yes to others.
 
 **Do not pass `--draft` to `coach` (or `--coach-draft` to `week`) unless the user

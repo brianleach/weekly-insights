@@ -185,7 +185,7 @@ func TestApplyRefusesProjectProposals(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := Apply([]Proposal{projectProposal()}, Options{ClaudeDir: claude, ReportsDir: reports, Write: true})
-	if err == nil || !strings.Contains(err.Error(), "project proposals are not applied by this version") || len(out) != 0 {
+	if err == nil || err.Error() != projectProposal().ID+": project proposals need --project "+demoProject || len(out) != 0 {
 		t.Fatalf("out %v, err %v", out, err)
 	}
 	if b, _ := os.ReadFile(md); string(b) != "# Mine\n" {

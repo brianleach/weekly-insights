@@ -6,6 +6,10 @@
   project's own sessions, over windows built in memory, saved apart from the
   global proposals; allow rules and drafts stay global, and nothing is written to
   DIR.
+- `coach apply --project DIR <id>` and `coach revert --project DIR <id>`: apply and
+  undo a project fix in `DIR/CLAUDE.md`, dry run first, with a backup and a
+  project line in `applied.jsonl` that global readers skip; DIR and the target are
+  resolved before any write.
 
 ## v0.2.0
 

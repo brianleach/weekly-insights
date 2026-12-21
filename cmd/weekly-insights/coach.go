@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -104,7 +102,8 @@ func cmdCoachApply(w io.Writer, verb string, args []string) error {
 	fs := flag.NewFlagSet("coach "+verb, flag.ContinueOnError)
 	write := fs.Bool("write", false, "apply the change; without it nothing is written")
 	claudeDir := fs.String("claude-dir", "", "Claude config directory holding CLAUDE.md and settings.json (default $CLAUDE_CONFIG_DIR or ~/.claude)")
-	proposals := fs.String("proposals", "", "proposals file (default the newest under ~/claude-weekly-insights/coach)")
+	proposals := fs.String("proposals", "", "proposals file (default the newest under ~/claude-weekly-insights/coach, or under coach/projects/<key> with --project)")
+	projectFlag := fs.String("project", "", "apply or revert a fix for DIR/CLAUDE.md, from coach --project DIR (writes only DIR/CLAUDE.md and the reports directory)")
 	var ids []string
 	for {
 		if err := fs.Parse(args); err != nil {
@@ -125,10 +124,15 @@ func cmdCoachApply(w io.Writer, verb string, args []string) error {
 		ReportsDir: filepath.Join(home, "claude-weekly-insights"),
 		Write:      *write,
 	}
+	if *projectFlag != "" {
+		if opt.Project, err = projectDir(*projectFlag, opt.ClaudeDir); err != nil {
+			return err
+		}
+	}
 	var out []coach.Outcome
 	if verb == "revert" {
 		if len(ids) != 1 {
-			return errors.New("usage: weekly-insights coach revert <id> [--write]")
+			return errors.New("usage: weekly-insights coach revert <id> [--project DIR] [--write]")
 		}
 		var o coach.Outcome
 		o, err = coach.Revert(ids[0], opt)
@@ -137,9 +141,15 @@ func cmdCoachApply(w io.Writer, verb string, args []string) error {
 		}
 	} else {
 		if len(ids) == 0 {
-			return errors.New("usage: weekly-insights coach apply <id>... [--proposals FILE] [--claude-dir DIR] [--write]")
+			return errors.New("usage: weekly-insights coach apply <id>... [--project DIR] [--proposals FILE] [--claude-dir DIR] [--write]")
 		}
-		res, path, err := coach.LoadProposals(opt.ReportsDir, *proposals)
+		var res coach.Result
+		var path string
+		if opt.Project != "" {
+			res, path, err = coach.LoadProjectProposals(opt.ReportsDir, opt.Project, *proposals)
+		} else {
+			res, path, err = coach.LoadProposals(opt.ReportsDir, *proposals)
+		}
 		if err != nil {
 			return err
 		}
@@ -450,18 +460,11 @@ func projectSnapshot(p store.Paths, days int, r window.Result, fails []failures.
 	return s
 }
 
-// projectKey names a project's proposals directory: the first 12 hex
-// characters of the sha256 of its cleaned path.
-func projectKey(dir string) string {
-	h := sha256.Sum256([]byte(filepath.Clean(dir)))
-	return hex.EncodeToString(h[:])[:12]
-}
-
 // writeProjectProposals writes
 // <dir>/coach/projects/<key>/proposals-<days>d-<end>.json owner-only, where
 // the global newest-proposals glob never looks.
 func writeProjectProposals(dir, project string, days int, end string, res coach.Result) (string, error) {
-	out := filepath.Join(dir, "coach", "projects", projectKey(project))
+	out := filepath.Join(dir, "coach", "projects", coach.ProjectKey(project))
 	if err := os.MkdirAll(out, 0o700); err != nil {
 		return "", fmt.Errorf("creating %s: %w", out, err)
 	}
