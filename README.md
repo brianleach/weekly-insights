@@ -401,12 +401,24 @@ stay in the global `settings.json`: a project run drops them with one note.
 The proposals are saved to
 `~/claude-weekly-insights/coach/projects/<key>/proposals-<days>d-<end>.json`, where
 key is the first 12 hex characters of the sha256 of DIR (directories 0700, file
-0600); a global `coach apply` never picks that file, and `coach apply` refuses a
-project proposal named through `--proposals` in this version. `DIR/CLAUDE.md` is
-only read: nothing is written to DIR.
+0600); a global `coach apply` never picks that file. A project run itself only
+reads `DIR/CLAUDE.md` and writes nothing to DIR.
+
+`coach apply --project DIR <id>` and `coach revert --project DIR <id>` then work
+like the global ones (see Applying and reverting a proposal below): a dry run
+unless `--write`, a backup, a record and a hash-checked revert. They load the
+newest proposals file for DIR (or the one `--proposals` names, which must be for
+DIR), and write only `DIR/CLAUDE.md` and the reports directory. DIR is resolved
+first, and the write is refused before any diff when DIR is missing, not a
+directory, or resolves to the Claude config directory; when `DIR/CLAUDE.md` is a
+symlink that leaves the resolved DIR; or when it is the global `CLAUDE.md` under
+another name (a symlink or a hard link). A project proposal is refused without
+`--project`, and a global one with it.
 
 ```
 weekly-insights coach --days 7 --project /work/demo-app
+weekly-insights coach apply --project /work/demo-app 9d41e07c2b3a           # dry run
+weekly-insights coach apply --project /work/demo-app 9d41e07c2b3a --write   # applies it
 ```
 
 | Rule | Fires when | Proposes |
@@ -523,6 +535,8 @@ weekly-insights coach apply 3f9c2a7b1d04            # dry run: prints the diff, 
 weekly-insights coach apply 3f9c2a7b1d04 --write    # applies it
 weekly-insights coach revert 3f9c2a7b1d04           # dry run of the undo
 weekly-insights coach revert 3f9c2a7b1d04 --write   # undoes it
+weekly-insights coach apply --project /work/demo-app 9d41e07c2b3a --write    # a project fix
+weekly-insights coach revert --project /work/demo-app 9d41e07c2b3a --write   # undoes it
 ```
 
 `coach apply <id>...` without `--write` changes nothing anywhere: it prints, per
@@ -556,6 +570,12 @@ backup path, and the SHA-256 of the file after the write.
 created it) only while the file still has the recorded hash. If you edited it since,
 revert refuses and prints your edits, so nothing of yours is lost; it then appends a
 `reverted` line to `applied.jsonl`.
+
+A project fix's lines in `applied.jsonl` also carry `project`, the DIR its
+proposal names, and their `target` is the resolved path of `DIR/CLAUDE.md`. `coach
+check`, `coach history`, learned ranking, drafts and the week bundle read only the
+global lines, so a project fix never changes their output; `coach revert` without
+`--project` refuses a project fix and names the command that reverts it.
 
 #### Did it stick?
 
@@ -706,7 +726,8 @@ go test ./cmd/weekly-insights -run TestLearnsDemo -v
 | `~/claude-weekly-insights/` | this tool | weekly reports, the `progress` memo, `week` bundles and `coach/` proposals |
 | `~/claude-weekly-insights/logs/` | this tool | the scheduled run's `week.log` |
 | `~/Library/LaunchAgents/io.github.brianleach.weekly-insights.plist`, `~/.config/systemd/user/weekly-insights.{service,timer}` | this tool; written only by `schedule install --write` | the weekly schedule |
-| `~/claude-weekly-insights/coach/` | this tool | proposals, `backups/`, the `applied.jsonl` record of every apply and revert, the `checks.jsonl` verdict history, and the raw `drafts-*.txt` replies of `coach --draft` |
+| `~/claude-weekly-insights/coach/` | this tool | proposals (project ones under `projects/<key>/`), `backups/`, the `applied.jsonl` record of every apply and revert, global and project, the `checks.jsonl` verdict history, and the raw `drafts-*.txt` replies of `coach --draft` |
+| `DIR/CLAUDE.md` | you; written only by `coach apply --project DIR --write` | a project's instructions; read by `coach --project DIR`, written by `coach apply --project DIR --write` and its revert |
 
 Sensitive outputs are written with restrictive permissions: staged transcripts,
 prepared transcripts, reports, snapshots and the progress memo are files of mode
