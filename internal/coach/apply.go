@@ -38,6 +38,10 @@ type Options struct {
 	// the record.
 	Label string
 	Days  int
+	// Project, when set, is the cleaned absolute project directory whose
+	// CLAUDE.md a project proposal changes. With it only proposals for this
+	// project are applied and only its records reverted; without it, none.
+	Project string
 	// Write applies the change. Without it nothing is written anywhere.
 	Write bool
 	// Now is the clock; zero means time.Now.
@@ -90,6 +94,9 @@ type Record struct {
 	// against the gap it answers.
 	Source string  `json:"source,omitempty"`
 	Metric *Metric `json:"metric,omitempty"`
+	// Project is the project directory of a project fix, as its proposal
+	// names it; empty for a global fix. Global readers never see these.
+	Project string `json:"project,omitempty"`
 }
 
 // LoadProposals reads the named proposals file, or the newest one under
@@ -99,9 +106,13 @@ func LoadProposals(reportsDir, file string) (Result, string, error) {
 		if reportsDir == "" {
 			return Result{}, "", errors.New("reports directory is empty")
 		}
+		dir := filepath.Join(reportsDir, "coach")
 		var err error
-		if file, err = newestProposals(filepath.Join(reportsDir, "coach")); err != nil {
+		if file, err = newestProposals(dir); err != nil {
 			return Result{}, "", err
+		}
+		if file == "" {
+			return Result{}, "", fmt.Errorf("no proposals in %s; run weekly-insights coach first", dir)
 		}
 	}
 	b, err := os.ReadFile(file)
@@ -130,10 +141,49 @@ func newestProposals(dir string) (string, error) {
 			best, bestTime = n, fi.ModTime()
 		}
 	}
-	if best == "" {
-		return "", fmt.Errorf("no proposals in %s; run weekly-insights coach first", dir)
-	}
 	return best, nil
+}
+
+// ProjectKey names a project's proposals directory under coach/projects: the
+// first 12 hex characters of the sha256 of its cleaned path.
+func ProjectKey(dir string) string {
+	h := sha256.Sum256([]byte(filepath.Clean(dir)))
+	return hex.EncodeToString(h[:])[:12]
+}
+
+// LoadProjectProposals is LoadProposals for one project: the named file, or
+// the newest under <reportsDir>/coach/projects/<ProjectKey(project)> when file
+// is empty. A file whose proposals are for another project, or for none, is
+// refused either way.
+func LoadProjectProposals(reportsDir, project, file string) (Result, string, error) {
+	if project == "" {
+		return Result{}, "", errors.New("project is empty")
+	}
+	if file == "" {
+		if reportsDir == "" {
+			return Result{}, "", errors.New("reports directory is empty")
+		}
+		dir := filepath.Join(reportsDir, "coach", "projects", ProjectKey(project))
+		var err error
+		if file, err = newestProposals(dir); err != nil {
+			return Result{}, "", err
+		}
+		if file == "" {
+			return Result{}, "", fmt.Errorf("no proposals for %s in %s; run weekly-insights coach --project %s first", project, dir, project)
+		}
+	}
+	r, path, err := LoadProposals(reportsDir, file)
+	if err != nil {
+		return Result{}, "", err
+	}
+	if r.Project != project {
+		owner := r.Project
+		if owner == "" {
+			owner = "no project (global proposals)"
+		}
+		return Result{}, "", fmt.Errorf("%s holds proposals for %s, not %s", path, owner, project)
+	}
+	return r, path, nil
 }
 
 // LabelOf is the snapshot label in a proposals file name
@@ -208,18 +258,31 @@ func applyOne(p Proposal, opt Options, now time.Time) (Outcome, error) {
 	if err := Validate(p); err != nil {
 		return Outcome{}, fmt.Errorf("refusing an invalid proposal: %w", err)
 	}
-	var name string
+	var name, path string
+	var err error
 	switch p.Target {
-	case TargetClaudeMD:
+	case TargetClaudeMD, TargetSettingsAllow:
 		name = "CLAUDE.md"
-	case TargetSettingsAllow:
-		name = "settings.json"
+		if p.Target == TargetSettingsAllow {
+			name = "settings.json"
+		}
+		if opt.Project != "" {
+			return Outcome{}, fmt.Errorf("%s targets the global %s; run coach apply without --project", p.ID, name)
+		}
+		path, err = resolveTarget(opt.ClaudeDir, name)
 	case TargetProjectClaudeMD:
-		return Outcome{}, errors.New("project proposals are not applied by this version")
+		name = "CLAUDE.md"
+		switch {
+		case opt.Project == "":
+			return Outcome{}, fmt.Errorf("project proposals need --project %s", p.Project)
+		case p.Project != opt.Project:
+			return Outcome{}, fmt.Errorf("%s is a proposal for %s, not %s", p.ID, p.Project, opt.Project)
+		}
+		// Resolved before any read or diff, so a refused target shows nothing.
+		path, err = resolveProjectTarget(opt.Project, opt.ClaudeDir)
 	default:
 		return Outcome{}, fmt.Errorf("unknown target %q", p.Target)
 	}
-	path, err := resolveTarget(opt.ClaudeDir, name)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -229,7 +292,7 @@ func applyOne(p Proposal, opt Options, now time.Time) (Outcome, error) {
 	}
 	var next []byte
 	var note string
-	if p.Target == TargetClaudeMD {
+	if p.Target != TargetSettingsAllow {
 		next, note = appendClaudeMD(string(cur), p, now.Format("2006-01-02"))
 	} else if next, note, err = addAllow(cur, p.Change); err != nil {
 		return Outcome{}, fmt.Errorf("%s: %w", path, err)
@@ -273,29 +336,49 @@ func applyOne(p Proposal, opt Options, now time.Time) (Outcome, error) {
 	return o, appendRecord(opt.ReportsDir, Record{
 		Action: ActionApplied, ID: p.ID, Rule: p.Rule, Target: path, AppliedAt: &now,
 		Label: opt.Label, Days: opt.Days, Title: p.Title, Change: p.Change, Baseline: &base, Backup: o.Backup, AppliedCopy: copyPath, SHA256: o.SHA256,
-		Source: p.Source, Metric: p.Metric,
+		Source: p.Source, Metric: p.Metric, Project: p.Project,
 	})
 }
 
 // Revert undoes the last apply of id. It restores the backup (or removes a
 // file apply created) only while the target still hashes to what apply
-// wrote; after any other edit it refuses and shows that edit.
+// wrote; after any other edit it refuses and shows that edit. With
+// opt.Project it reverts only that project's fixes, and only while the
+// project's CLAUDE.md still resolves to the file the record names.
 func Revert(id string, opt Options) (Outcome, error) {
-	recs, err := Records(opt.ReportsDir)
+	recs, err := allRecords(opt.ReportsDir)
 	if err != nil {
 		return Outcome{}, err
 	}
-	var last *Record
+	var last, elsewhere *Record
 	for i := range recs {
-		if recs[i].ID == id {
+		switch {
+		case recs[i].ID != id:
+		case recs[i].Project == opt.Project:
 			last = &recs[i]
+		default:
+			elsewhere = &recs[i]
 		}
 	}
 	if last == nil {
+		if opt.Project == "" && elsewhere != nil {
+			return Outcome{}, fmt.Errorf("%s is a fix for project %s; run coach revert --project %s %s",
+				id, elsewhere.Project, elsewhere.Project, id)
+		}
 		return Outcome{}, fmt.Errorf("no applied record for %s", id)
 	}
 	if last.Action != ActionApplied {
 		return Outcome{}, fmt.Errorf("%s is already reverted", id)
+	}
+	if opt.Project != "" {
+		target, err := resolveProjectTarget(opt.Project, opt.ClaudeDir)
+		if err != nil {
+			return Outcome{ID: id, Path: last.Target}, fmt.Errorf("refusing to revert %s: %w", id, err)
+		}
+		if target != last.Target {
+			return Outcome{ID: id, Path: last.Target}, fmt.Errorf("refusing to revert %s: %s/CLAUDE.md now resolves to %s, not %s",
+				id, opt.Project, target, last.Target)
+		}
 	}
 	o := Outcome{ID: id, Path: last.Target}
 	cur, mode, exists, err := readTarget(last.Target)
@@ -330,12 +413,42 @@ func Revert(id string, opt Options) (Outcome, error) {
 	now := opt.now()
 	return o, appendRecord(opt.ReportsDir, Record{
 		Action: ActionReverted, ID: id, Rule: last.Rule, Target: last.Target, RevertedAt: &now,
-		Label: last.Label, Days: last.Days, Backup: last.Backup, SHA256: o.SHA256,
+		Label: last.Label, Days: last.Days, Backup: last.Backup, SHA256: o.SHA256, Project: last.Project,
 	})
 }
 
-// Records reads applied.jsonl in order. A missing file is no records.
+// Records reads the global fixes in applied.jsonl, in order: every line that
+// names no project. A missing file is no records. Check, history, learned
+// ranking, drafts and the week bundle all read this, so project fixes never
+// reach them.
 func Records(reportsDir string) ([]Record, error) {
+	return filterRecords(reportsDir, "")
+}
+
+// ProjectRecords reads the lines of applied.jsonl for one project, in order.
+func ProjectRecords(reportsDir, project string) ([]Record, error) {
+	if project == "" {
+		return nil, errors.New("project is empty")
+	}
+	return filterRecords(reportsDir, project)
+}
+
+func filterRecords(reportsDir, project string) ([]Record, error) {
+	all, err := allRecords(reportsDir)
+	if err != nil {
+		return nil, err
+	}
+	var out []Record
+	for _, r := range all {
+		if r.Project == project {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// allRecords reads every line of applied.jsonl, global and project alike.
+func allRecords(reportsDir string) ([]Record, error) {
 	if reportsDir == "" {
 		return nil, errors.New("reports directory is empty")
 	}
@@ -419,6 +532,48 @@ func resolveTarget(dir, name string) (string, error) {
 		return "", fmt.Errorf("refusing %s: it is a symlink to %s, outside %s", p, real, dir)
 	}
 	return real, nil
+}
+
+// resolveProjectTarget is the real path of project's CLAUDE.md, the file a
+// project fix reads and writes. The project is resolved first, so a symlink
+// to the Claude config directory is caught; then the file is resolved as the
+// global one is, within the real project; and a file that is the global
+// CLAUDE.md under another name, a hard link included, is refused.
+func resolveProjectTarget(project, claudeDir string) (string, error) {
+	if claudeDir == "" {
+		return "", errors.New("the Claude config directory is empty")
+	}
+	real, err := filepath.EvalSymlinks(project)
+	if err != nil {
+		return "", fmt.Errorf("resolving --project %s: %w", project, err)
+	}
+	fi, err := os.Stat(real)
+	if err != nil {
+		return "", err
+	}
+	if !fi.IsDir() {
+		return "", fmt.Errorf("--project %s is not a directory", project)
+	}
+	if realClaude, err := filepath.EvalSymlinks(claudeDir); err == nil {
+		if ci, err := os.Stat(realClaude); err == nil && os.SameFile(fi, ci) {
+			return "", fmt.Errorf("--project %s resolves to the Claude config directory %s: its CLAUDE.md is the global one", project, realClaude)
+		}
+	}
+	target, err := resolveTarget(real, "CLAUDE.md")
+	if err != nil {
+		return "", err
+	}
+	ti, err := os.Stat(target)
+	if errors.Is(err, fs.ErrNotExist) {
+		return target, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if gi, err := os.Stat(filepath.Join(claudeDir, "CLAUDE.md")); err == nil && os.SameFile(ti, gi) {
+		return "", fmt.Errorf("refusing %s: it is the global CLAUDE.md", target)
+	}
+	return target, nil
 }
 
 // readTarget returns the file, its mode (0600 for a file not there yet) and

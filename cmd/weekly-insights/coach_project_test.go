@@ -364,7 +364,7 @@ func TestCoachProjectSavedApart(t *testing.T) {
 	p := byRule(proj, coach.RuleHarness)[0]
 	out.Reset()
 	err = cmdCoachApply(&out, "apply", []string{p.ID, "--proposals", file, "--claude-dir", h.claude, "--write"})
-	if err == nil || err.Error() != p.ID+": project proposals are not applied by this version" {
+	if err == nil || err.Error() != p.ID+": project proposals need --project "+h.project {
 		t.Errorf("err %v", err)
 	}
 	if strings.Contains(out.String(), "+++") || strings.Contains(out.String(), "written") {
