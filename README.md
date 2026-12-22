@@ -381,7 +381,8 @@ weekly-insights coach --days 7 --json --claude-dir /path/to/claude-config
 Flags for `coach`: the window flags of `failures`, plus `--json`,
 `--claude-dir DIR` (default `$CLAUDE_CONFIG_DIR`, else `~/.claude`), `--all` (list
 the suppressed proposals with their reasons) and `--no-learn` (rank without the
-history of applied fixes, as before learning, for comparison).
+history of applied fixes, as before learning, for comparison; it works with
+`--project` too).
 
 `--project DIR` scopes the coach to one project. DIR is made absolute and cleaned;
 the filesystem root and the Claude config directory itself are refused. Only the
@@ -397,7 +398,8 @@ fix for two projects carries two IDs and global IDs do not change. R4 allow rule
 stay in the global `settings.json`: a project run drops them with one note.
 `--draft` with `--project` is refused, since model drafts target the global
 `CLAUDE.md` only. A fix already in `DIR/CLAUDE.md` or in the global `CLAUDE.md` is
-`already_present`. No history ranks project fixes yet, so they rank by base score.
+`already_present`. Project fixes are ranked by the project's own history (see What the
+coach has learned below), never by the global one or another project's.
 The proposals are saved to
 `~/claude-weekly-insights/coach/projects/<key>/proposals-<days>d-<end>.json`, where
 key is the first 12 hex characters of the sha256 of DIR (directories 0700, file
@@ -423,6 +425,7 @@ weekly-insights coach --days 7 --project /work/demo-app
 weekly-insights coach apply --project /work/demo-app 9d41e07c2b3a           # dry run
 weekly-insights coach apply --project /work/demo-app 9d41e07c2b3a --write   # applies it
 weekly-insights coach check --project /work/demo-app                        # did it stick there?
+weekly-insights coach history --project /work/demo-app                      # what stuck there, per fix and per kind
 ```
 
 | Rule | Fires when | Proposes |
@@ -577,9 +580,10 @@ revert refuses and prints your edits, so nothing of yours is lost; it then appen
 
 A project fix's lines in `applied.jsonl` also carry `project`, the DIR its
 proposal names, and their `target` is the resolved path of `DIR/CLAUDE.md`. `coach
-check`, `coach history`, learned ranking, drafts and the week bundle read only the
-global lines, so a project fix never changes their output; `coach revert` without
-`--project` refuses a project fix and names the command that reverts it.
+check` and `coach history` without `--project`, the global learned ranking, drafts and
+the week bundle read only the global lines, so a project fix never changes their
+output; `coach revert` without `--project` refuses a project fix and names the
+command that reverts it.
 
 #### Did it stick?
 
@@ -636,7 +640,9 @@ place is read from the target file recorded when it was applied; the global
 `~/claude-weekly-insights/coach/projects/<key>/checks.jsonl` (0600), never to the
 global `checks.jsonl`, and the next `coach --project DIR` marks a regressed or removed
 fix `reapply_suggested` and leaves out a stuck one. A plain `coach check` judges no
-project fix.
+project fix. In a project run a verdict counts only while the fix it judged is still
+applied: once you apply the fix again or revert it, the older verdict no longer marks
+or hides it, though the history still counts it.
 
 Snapshots record per-session rates (so a busy week is not penalised), the three
 friction types that generic extractors miss (`unverified_claim`,
@@ -648,6 +654,7 @@ user typed, verbatim.
 ```
 weekly-insights coach history
 weekly-insights coach history --json
+weekly-insights coach history --project /work/demo-app
 ```
 
 `coach history` reads the three files the coach keeps under
@@ -672,6 +679,14 @@ regressed, removed, reverted); `OTHER` counts `not_yet`, `unmeasurable` and
 `unchecked`. `WEEKS IGNORED` is the number of weeks a fix was proposed while it was
 not applied. It is shown, never scored: a proposal must not fade because you were
 busy. `coach history` writes nothing anywhere.
+
+`coach history --project DIR` prints the same tables for the fixes applied to
+`DIR/CLAUDE.md`. It reads DIR's lines of `applied.jsonl` and DIR's own
+`checks.jsonl` and `proposals-*.json` under `coach/projects/<key>/`, and its kinds
+end in `project_claude_md`, for example `R3:project_claude_md`. This is the history
+that ranks, demotes and suppresses in `coach --project DIR`. Each project learns
+only from its own fixes: global fixes and other projects' never count there, and a
+project's never count in the global ranking.
 
 Model-drafted fixes learn at their gap, `M1:<gap key>`, because their text changes
 from week to week. Below the kinds, one more line sums every model-drafted fix

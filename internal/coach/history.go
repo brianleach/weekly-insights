@@ -66,8 +66,20 @@ func readVerdicts(path string) ([]Verdict, error) {
 // labels whose proposals file listed it with a status other than
 // already_present. Files whose name carries no label are skipped.
 func ProposedWeeks(reportsDir string) (map[string][]string, error) {
+	return proposedWeeks(filepath.Join(reportsDir, "coach"))
+}
+
+// ProjectProposedWeeks is ProposedWeeks for one project's proposals files.
+func ProjectProposedWeeks(reportsDir, project string) (map[string][]string, error) {
+	if project == "" {
+		return nil, errors.New("project is empty")
+	}
+	return proposedWeeks(filepath.Join(reportsDir, "coach", "projects", ProjectKey(project)))
+}
+
+func proposedWeeks(dir string) (map[string][]string, error) {
 	out := map[string][]string{}
-	names, err := filepath.Glob(filepath.Join(reportsDir, "coach", "proposals-*.json"))
+	names, err := filepath.Glob(filepath.Join(dir, "proposals-*.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +89,7 @@ func ProposedWeeks(reportsDir string) (map[string][]string, error) {
 		if label == "" {
 			continue
 		}
-		res, _, err := LoadProposals(reportsDir, n)
+		res, _, err := LoadProposals("", n)
 		if err != nil {
 			return nil, err
 		}
@@ -209,8 +221,12 @@ func recordTime(r Record) time.Time {
 	return time.Time{}
 }
 
-// targetOf is the proposal target a record wrote, read from its path.
+// targetOf is the proposal target a record wrote. A project's CLAUDE.md has
+// the global one's file name, so the project field is what tells them apart.
 func targetOf(r Record) string {
+	if r.Project != "" {
+		return TargetProjectClaudeMD
+	}
 	if filepath.Base(r.Target) == "settings.json" {
 		return TargetSettingsAllow
 	}

@@ -14,7 +14,9 @@
   --write` and its `coach revert --project DIR --write`, which resolve DIR first and
   refuse a target that is or reaches the global `CLAUDE.md` or leaves DIR.
   `coach check --project DIR` opens no `CLAUDE.md` but the target file recorded at
-  apply time, judges from that project's sessions only, and sends nothing. Nothing from a project's `CLAUDE.md`
+  apply time, judges from that project's sessions only, and sends nothing. If that
+  target was later replaced by a symlink, the check reads the file it points to, the
+  global `CLAUDE.md` included, and still writes nothing to it. Nothing from a project's `CLAUDE.md`
   is sent anywhere: a project run makes no model call (`--draft` with
   `--project` is refused).
 - **Your account file** (`~/.claude.json`) and, where present, `.credentials.json`.
