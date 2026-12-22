@@ -13,6 +13,11 @@
 - `coach check --project DIR`: judge each fix applied to `DIR/CLAUDE.md` against
   windows of DIR's own sessions; the verdicts are kept with the project, and the
   next `coach --project DIR` marks a regressed or removed fix `reapply_suggested`.
+- `coach history --project DIR`: that project's track record, and `coach --project
+  DIR` now ranks, demotes and suppresses by it and by nothing else (`--no-learn`
+  gives the base order). A verdict no longer speaks for a fix re-applied or
+  reverted since, and an empty `--project` is an error in every `coach` command
+  instead of running the global one.
 
 ## v0.2.0
 

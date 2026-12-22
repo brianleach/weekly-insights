@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"time"
@@ -52,6 +51,9 @@ func cmdCoach(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if err := checkProjectFlag(fs); err != nil {
+		return err
+	}
 	if *projectFlag != "" && *draft {
 		return errors.New("--draft does not take --project: model drafts target the global CLAUDE.md only")
 	}
@@ -72,7 +74,7 @@ func cmdCoach(args []string) error {
 	}
 	if *projectFlag != "" {
 		return coachProject(p, o, *projectFlag, resolveClaudeDir(*claudeDir, home),
-			filepath.Join(home, "claude-weekly-insights"), *asJSON, *all)
+			filepath.Join(home, "claude-weekly-insights"), *asJSON, *all, !*noLearn)
 	}
 	r, err := window.Select(p, o)
 	if err != nil {
@@ -115,6 +117,9 @@ func cmdCoachApply(w io.Writer, verb string, args []string) error {
 		}
 		ids = append(ids, fs.Arg(0))
 		args = fs.Args()[1:]
+	}
+	if err := checkProjectFlag(fs); err != nil {
+		return err
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -361,6 +366,18 @@ func readClaudeFiles(claudeDir string) (coach.Files, []string, error) {
 	return f, notes, nil
 }
 
+// checkProjectFlag refuses a --project given with an empty value, such as an
+// unset shell variable, which would otherwise run the global command.
+func checkProjectFlag(fs *flag.FlagSet) error {
+	var err error
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "project" && f.Value.String() == "" {
+			err = errors.New("--project needs a directory")
+		}
+	})
+	return err
+}
+
 // projectDir makes --project DIR absolute and cleaned, and refuses the
 // filesystem root and the Claude config directory, whose CLAUDE.md is the
 // global one.
@@ -383,7 +400,7 @@ func projectDir(flagValue, claudeDir string) (string, error) {
 // from that project's sessions only, over windows built in memory, saved
 // under coach/projects/<key>/. It reads DIR/CLAUDE.md and writes nothing to
 // DIR or to the snapshot directory.
-func coachProject(p store.Paths, o window.Options, flagValue, claudeDir, reportsDir string, asJSON, all bool) error {
+func coachProject(p store.Paths, o window.Options, flagValue, claudeDir, reportsDir string, asJSON, all, learn bool) error {
 	dir, err := projectDir(flagValue, claudeDir)
 	if err != nil {
 		return err
@@ -393,7 +410,7 @@ func coachProject(p store.Paths, o window.Options, flagValue, claudeDir, reports
 	if err != nil {
 		return err
 	}
-	res, err := coachProjectRun(p, o, r, claudeDir, reportsDir)
+	res, err := coachProjectRun(p, o, r, claudeDir, reportsDir, learn)
 	if err != nil {
 		return err
 	}
@@ -413,9 +430,10 @@ func coachProject(p store.Paths, o window.Options, flagValue, claudeDir, reports
 
 // coachProjectRun builds the project's window and the RisingWindows windows
 // before it in memory, each from the project's sessions only, and proposes.
-// No history ranks it yet; the latest verdicts still apply, the project's own
-// over the global ones, and no project ID matches a global one.
-func coachProjectRun(p store.Paths, o window.Options, r window.Result, claudeDir, reportsDir string) (coach.Result, error) {
+// With learn, the history of the project's own fixes ranks the proposals. The
+// latest verdicts apply either way, the project's own over the global ones,
+// and no project ID matches a global one.
+func coachProjectRun(p store.Paths, o window.Options, r window.Result, claudeDir, reportsDir string, learn bool) (coach.Result, error) {
 	if len(r.Substantive) == 0 {
 		return coach.Result{Proposals: []coach.Proposal{}, Project: o.Project,
 			Notes: []string{fmt.Sprintf("no substantive sessions under %s in this window", o.Project)}}, nil
@@ -451,9 +469,25 @@ func coachProjectRun(p store.Paths, o window.Options, r window.Result, claudeDir
 	if err != nil {
 		return coach.Result{}, err
 	}
-	maps.Copy(in.Verdicts, own)
+	recs, err := coach.ProjectRecords(reportsDir, o.Project)
+	if err != nil {
+		return coach.Result{}, err
+	}
+	// A verdict from before a revert or a later apply says nothing about the
+	// fix as it stands now.
+	for _, rec := range coach.Active(recs) {
+		if v, ok := own[rec.ID]; ok && !v.CheckedAt.Before(*rec.AppliedAt) {
+			in.Verdicts[rec.ID] = v
+		}
+	}
+	if learn {
+		h, err := loadProjectHistory(reportsDir, o.Project)
+		if err != nil {
+			return coach.Result{}, err
+		}
+		in.History = &h
+	}
 	res := coach.Propose(in)
-	res.Notes = append(res.Notes, "ranked by base score: no history is kept for project fixes yet")
 	res.Notes = append(res.Notes, notes...)
 	return res, nil
 }

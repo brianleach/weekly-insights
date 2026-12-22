@@ -185,7 +185,6 @@ func TestCoachProjectProposes(t *testing.T) {
 	}
 	for _, want := range []string{
 		"R4 allow rules stay in the global settings.json; run coach without --project for them",
-		"ranked by base score: no history is kept for project fixes yet",
 		"R2 stood down: project window 2025-12-27 under " + h.project,
 	} {
 		if !noted(res, want) {

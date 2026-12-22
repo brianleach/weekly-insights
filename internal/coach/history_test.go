@@ -430,3 +430,58 @@ func TestHistoryKindFromRevertOnlyRecord(t *testing.T) {
 		t.Fatalf("ByKind %+v %v", k, ok)
 	}
 }
+
+// TestHistoryProjectKind files a project's CLAUDE.md under the target its
+// proposals carry, not under the global file of the same name.
+func TestHistoryProjectKind(t *testing.T) {
+	inProject := func(r Record) Record {
+		r.Project = "/work/demo-app"
+		return r
+	}
+	h := BuildHistory([]Record{
+		inProject(applyRec("aaaaaaaaaaaa", RuleHarness, TargetClaudeMD, "2026-11-01", "2026-11-02")),
+		inProject(revertRec("bbbbbbbbbbbb", RuleHarness, "2026-11-05")),
+		applyRec("cccccccccccc", RuleHarness, TargetClaudeMD, "2026-11-01", "2026-11-02"),
+	}, nil, nil)
+	for id, want := range map[string]string{
+		"aaaaaaaaaaaa": "R3:project_claude_md",
+		"bbbbbbbbbbbb": "R3:project_claude_md",
+		"cccccccccccc": "R3:claude_md",
+	} {
+		if f, _ := h.ByID(id); f.Kind != want {
+			t.Errorf("%s: kind %q, want %q", id, f.Kind, want)
+		}
+	}
+}
+
+// TestProjectProposedWeeks reads one project's files: neither the global ones
+// nor another project's, and the global reader does not see them.
+func TestProjectProposedWeeks(t *testing.T) {
+	dir := t.TempDir()
+	const project = "/work/demo-app"
+	put := func(sub, label, id string) {
+		t.Helper()
+		b, _ := json.Marshal(Result{Proposals: []Proposal{{ID: id, Status: StatusNew}}})
+		path := filepath.Join(dir, "coach", sub)
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "proposals-7d-"+label+".json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(filepath.Join("projects", ProjectKey(project)), "2026-11-08", "a")
+	put(filepath.Join("projects", ProjectKey("/work/other")), "2026-11-08", "b")
+	put("", "2026-11-01", "c")
+	got, err := ProjectProposedWeeks(dir, project)
+	if want := map[string][]string{"a": {"2026-11-08"}}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("project weeks %v, %v, want %v", got, err, want)
+	}
+	got, err = ProposedWeeks(dir)
+	if want := map[string][]string{"c": {"2026-11-01"}}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("global weeks %v, %v, want %v", got, err, want)
+	}
+	if _, err := ProjectProposedWeeks(dir, ""); err == nil || err.Error() != "project is empty" {
+		t.Errorf("no project: %v", err)
+	}
+}

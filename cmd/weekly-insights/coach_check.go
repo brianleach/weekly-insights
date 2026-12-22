@@ -32,6 +32,9 @@ func cmdCoachCheck(w io.Writer, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if err := checkProjectFlag(fs); err != nil {
+		return err
+	}
 	p, o, err := cf.resolve()
 	if err != nil {
 		return err

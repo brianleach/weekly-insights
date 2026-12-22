@@ -153,6 +153,10 @@ func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) 
 	return v
 }
 
+// maxWindowDays bounds a recorded window length, so a hand-edited one cannot
+// overflow the date arithmetic below and never reach now.
+const maxWindowDays = 3660
+
 // ProjectWindowEnds is where the windows a project fix is judged on end: base,
 // the end of the day its label names (what --end means), and after, one end
 // per whole window length later whose window starts at or after the apply and
@@ -169,6 +173,9 @@ func ProjectWindowEnds(rec Record, now time.Time) (base time.Time, after []time.
 	}
 	if days < 0 {
 		return time.Time{}, nil, fmt.Errorf("the record's window length is %d days", days)
+	}
+	if days > maxWindowDays {
+		return time.Time{}, nil, fmt.Errorf("the record's window length is %d days, more than %d", days, maxWindowDays)
 	}
 	base = day.Add(24*time.Hour - time.Second)
 	for start := base; ; {

@@ -36,6 +36,8 @@ func TestProjectWindowEnds(t *testing.T) {
 			[]string{"2026-01-17T23:59:59Z"}},
 		{"days 14", "2026-01-10", 14, "2026-01-12T00:00:00Z", "2026-02-08T00:00:00Z",
 			[]string{"2026-02-07T23:59:59Z"}},
+		{"the longest length", "2026-01-10", 3660, "2026-01-10T12:00:00Z", "2036-01-18T23:59:59Z",
+			[]string{"2036-01-18T23:59:59Z"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			applied := at(c.applied)
@@ -60,6 +62,7 @@ func TestProjectWindowEnds(t *testing.T) {
 		{Record{AppliedAt: &applied}, `label "" is not a date`},
 		{Record{Label: "last week", AppliedAt: &applied}, `label "last week" is not a date`},
 		{Record{Label: "2026-01-10", Days: -7, AppliedAt: &applied}, "window length is -7 days"},
+		{Record{Label: "2026-01-10", Days: 3661, AppliedAt: &applied}, "window length is 3661 days, more than 3660"},
 	} {
 		if _, _, err := ProjectWindowEnds(c.rec, at("2026-03-01T00:00:00Z")); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%+v: %v, want %q", c.rec, err, c.want)

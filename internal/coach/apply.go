@@ -418,9 +418,9 @@ func Revert(id string, opt Options) (Outcome, error) {
 }
 
 // Records reads the global fixes in applied.jsonl, in order: every line that
-// names no project. A missing file is no records. Check, history, learned
-// ranking, drafts and the week bundle all read this, so project fixes never
-// reach them.
+// names no project. A missing file is no records. Global check, history and
+// learned ranking, drafts and the week bundle all read this, so project fixes
+// never reach them.
 func Records(reportsDir string) ([]Record, error) {
 	return filterRecords(reportsDir, "")
 }
