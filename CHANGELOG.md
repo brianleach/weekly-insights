@@ -10,6 +10,9 @@
   undo a project fix in `DIR/CLAUDE.md`, dry run first, with a backup and a
   project line in `applied.jsonl` that global readers skip; DIR and the target are
   resolved before any write.
+- `coach check --project DIR`: judge each fix applied to `DIR/CLAUDE.md` against
+  windows of DIR's own sessions; the verdicts are kept with the project, and the
+  next `coach --project DIR` marks a regressed or removed fix `reapply_suggested`.
 
 ## v0.2.0
 

@@ -25,7 +25,20 @@ const (
 // AllVerdicts reads every line of checks.jsonl in file order. A missing file
 // is no verdicts.
 func AllVerdicts(reportsDir string) ([]Verdict, error) {
-	f, err := os.Open(filepath.Join(reportsDir, "coach", "checks.jsonl"))
+	return readVerdicts(filepath.Join(reportsDir, "coach", "checks.jsonl"))
+}
+
+// AllProjectVerdicts is AllVerdicts for one project's checks.jsonl.
+func AllProjectVerdicts(reportsDir, project string) ([]Verdict, error) {
+	name, err := projectChecks(project)
+	if err != nil {
+		return nil, err
+	}
+	return readVerdicts(filepath.Join(reportsDir, "coach", name))
+}
+
+func readVerdicts(path string) ([]Verdict, error) {
+	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
