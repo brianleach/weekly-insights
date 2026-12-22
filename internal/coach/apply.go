@@ -482,11 +482,10 @@ func appendRecord(reportsDir string, r Record) error {
 
 // appendJSONL appends v as one line to <reportsDir>/coach/<name>, owner-only.
 func appendJSONL(reportsDir, name string, v any) error {
-	dir := filepath.Join(reportsDir, "coach")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	path := filepath.Join(reportsDir, "coach", name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	path := filepath.Join(dir, name)
 	if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
 		return fmt.Errorf("refusing to append to %s: it is a symlink", path)
 	}

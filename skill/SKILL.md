@@ -41,6 +41,7 @@ weekly-insights coach history           # what stuck, per fix and per kind; read
 weekly-insights coach --project DIR     # proposals for DIR/CLAUDE.md from DIR's sessions; reads only
 weekly-insights coach apply --project DIR <id>    # dry run of a project fix
 weekly-insights coach revert --project DIR <id>   # dry run of its undo
+weekly-insights coach check --project DIR         # verdicts on DIR's applied fixes, from DIR's sessions
 ```
 
 Show the user the dry-run diff. **Never run `coach apply <id> --write` (or

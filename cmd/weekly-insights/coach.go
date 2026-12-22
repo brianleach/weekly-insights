@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"time"
@@ -412,8 +413,8 @@ func coachProject(p store.Paths, o window.Options, flagValue, claudeDir, reports
 
 // coachProjectRun builds the project's window and the RisingWindows windows
 // before it in memory, each from the project's sessions only, and proposes.
-// No history ranks it yet; the latest verdicts still apply, and no project
-// ID matches a global one.
+// No history ranks it yet; the latest verdicts still apply, the project's own
+// over the global ones, and no project ID matches a global one.
 func coachProjectRun(p store.Paths, o window.Options, r window.Result, claudeDir, reportsDir string) (coach.Result, error) {
 	if len(r.Substantive) == 0 {
 		return coach.Result{Proposals: []coach.Proposal{}, Project: o.Project,
@@ -446,6 +447,11 @@ func coachProjectRun(p store.Paths, o window.Options, r window.Result, claudeDir
 	if in.Verdicts, err = coach.LatestVerdicts(reportsDir); err != nil {
 		return coach.Result{}, err
 	}
+	own, err := coach.LatestProjectVerdicts(reportsDir, o.Project)
+	if err != nil {
+		return coach.Result{}, err
+	}
+	maps.Copy(in.Verdicts, own)
 	res := coach.Propose(in)
 	res.Notes = append(res.Notes, "ranked by base score: no history is kept for project fixes yet")
 	res.Notes = append(res.Notes, notes...)

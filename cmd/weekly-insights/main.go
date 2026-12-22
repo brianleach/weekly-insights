@@ -77,7 +77,8 @@ Commands:
               coach --draft asks your own claude -p for fixes no rule covers;
               coach --project DIR proposes fixes for DIR/CLAUDE.md from DIR's sessions;
               coach apply --project DIR <id> and coach revert --project DIR <id>
-              apply and undo them in DIR/CLAUDE.md, --write to act)
+              apply and undo them in DIR/CLAUDE.md, --write to act;
+              coach check --project DIR judges them against DIR's own later windows)
   schedule    run week every week as a user timer (launchd or systemd):
               schedule install, uninstall (--write to act), status
   prepare     render the window's transcripts to text for facet extraction

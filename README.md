@@ -415,10 +415,14 @@ symlink that leaves the resolved DIR; or when it is the global `CLAUDE.md` under
 another name (a symlink or a hard link). A project proposal is refused without
 `--project`, and a global one with it.
 
+`coach check --project DIR` then judges the fixes applied to `DIR/CLAUDE.md` against
+DIR's own later windows (see Did it stick? below).
+
 ```
 weekly-insights coach --days 7 --project /work/demo-app
 weekly-insights coach apply --project /work/demo-app 9d41e07c2b3a           # dry run
 weekly-insights coach apply --project /work/demo-app 9d41e07c2b3a --write   # applies it
+weekly-insights coach check --project /work/demo-app                        # did it stick there?
 ```
 
 | Rule | Fires when | Proposes |
@@ -582,6 +586,7 @@ global lines, so a project fix never changes their output; `coach revert` withou
 ```
 weekly-insights coach check
 weekly-insights coach check --json --claude-dir /path/to/claude-config
+weekly-insights coach check --project /work/demo-app
 ```
 
 `coach check` judges every applied fix that was not reverted against the snapshots
@@ -620,6 +625,18 @@ directory and never reapplies or reverts anything. The next `coach` run reads th
 latest verdicts: a stuck fix is not proposed again, and a regressed or removed fix
 that a rule still proposes comes back with status `reapply_suggested` and the verdict
 as its evidence.
+
+`coach check --project DIR` judges only the fixes applied with `coach apply --project
+DIR`, by the same rules. A project has no saved snapshots, so its windows are built in
+memory from DIR's sessions only: the baseline window ends on the date of the proposals
+file the fix came from, and the later ones end whole window lengths after it, counted
+only when they start after the apply and are complete. Whether the fix is still in
+place is read from the target file recorded when it was applied; the global
+`CLAUDE.md` is not read. Verdicts go to
+`~/claude-weekly-insights/coach/projects/<key>/checks.jsonl` (0600), never to the
+global `checks.jsonl`, and the next `coach --project DIR` marks a regressed or removed
+fix `reapply_suggested` and leaves out a stuck one. A plain `coach check` judges no
+project fix.
 
 Snapshots record per-session rates (so a busy week is not penalised), the three
 friction types that generic extractors miss (`unverified_claim`,
@@ -726,7 +743,7 @@ go test ./cmd/weekly-insights -run TestLearnsDemo -v
 | `~/claude-weekly-insights/` | this tool | weekly reports, the `progress` memo, `week` bundles and `coach/` proposals |
 | `~/claude-weekly-insights/logs/` | this tool | the scheduled run's `week.log` |
 | `~/Library/LaunchAgents/io.github.brianleach.weekly-insights.plist`, `~/.config/systemd/user/weekly-insights.{service,timer}` | this tool; written only by `schedule install --write` | the weekly schedule |
-| `~/claude-weekly-insights/coach/` | this tool | proposals (project ones under `projects/<key>/`), `backups/`, the `applied.jsonl` record of every apply and revert, global and project, the `checks.jsonl` verdict history, and the raw `drafts-*.txt` replies of `coach --draft` |
+| `~/claude-weekly-insights/coach/` | this tool | proposals (project ones under `projects/<key>/`), `backups/`, the `applied.jsonl` record of every apply and revert, global and project, the `checks.jsonl` verdict history (a project's own under `projects/<key>/`), and the raw `drafts-*.txt` replies of `coach --draft` |
 | `DIR/CLAUDE.md` | you; written only by `coach apply --project DIR --write` | a project's instructions; read by `coach --project DIR`, written by `coach apply --project DIR --write` and its revert |
 
 Sensitive outputs are written with restrictive permissions: staged transcripts,

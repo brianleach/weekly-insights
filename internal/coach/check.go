@@ -55,6 +55,9 @@ type Verdict struct {
 	Reason    string      `json:"reason"`
 	// Metric is the gap a model-drafted fix (M1) was measured against.
 	Metric *Metric `json:"metric,omitempty"`
+	// Project is the project directory of a project fix, as its record names
+	// it; empty for a global fix.
+	Project string `json:"project,omitempty"`
 }
 
 // Active is the latest applied record of every ID not reverted since, in
@@ -148,6 +151,36 @@ func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) 
 		v.Outcome, v.Reason = judge(comparesRates(rec.Rule, rec.Metric), *v.Before, v.After[len(v.After)-1])
 	}
 	return v
+}
+
+// ProjectWindowEnds is where the windows a project fix is judged on end: base,
+// the end of the day its label names (what --end means), and after, one end
+// per whole window length later whose window starts at or after the apply and
+// is complete at now, oldest first. Project windows have no saved snapshots,
+// so the caller builds them from these.
+func ProjectWindowEnds(rec Record, now time.Time) (base time.Time, after []time.Time, err error) {
+	day, err := time.Parse("2006-01-02", rec.Label)
+	if err != nil {
+		return time.Time{}, nil, fmt.Errorf("the record's label %q is not a date", rec.Label)
+	}
+	days := rec.Days
+	if days == 0 {
+		days = 7
+	}
+	if days < 0 {
+		return time.Time{}, nil, fmt.Errorf("the record's window length is %d days", days)
+	}
+	base = day.Add(24*time.Hour - time.Second)
+	for start := base; ; {
+		end := start.AddDate(0, 0, days)
+		if end.After(now) {
+			return base, after, nil
+		}
+		if !start.Before(*rec.AppliedAt) {
+			after = append(after, end)
+		}
+		start = end
+	}
 }
 
 // comparesRates says whether a fix is judged on a per-session rate: R2, and a
@@ -334,10 +367,42 @@ func AppendChecks(reportsDir string, vs []Verdict) error {
 	return nil
 }
 
+// projectChecks is one project's verdict file, relative to <reportsDir>/coach.
+// Global readers never open it.
+func projectChecks(project string) (string, error) {
+	if project == "" {
+		return "", errors.New("project is empty")
+	}
+	return filepath.Join("projects", ProjectKey(project), "checks.jsonl"), nil
+}
+
+// AppendProjectChecks is AppendChecks for one project's fixes, to
+// <reportsDir>/coach/projects/<ProjectKey(project)>/checks.jsonl.
+func AppendProjectChecks(reportsDir, project string, vs []Verdict) error {
+	name, err := projectChecks(project)
+	if err != nil {
+		return err
+	}
+	for _, v := range vs {
+		if err := appendJSONL(reportsDir, name, v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // LatestVerdicts reads checks.jsonl and returns the newest verdict per ID. A
 // missing file is no verdicts.
 func LatestVerdicts(reportsDir string) (map[string]Verdict, error) {
-	vs, err := AllVerdicts(reportsDir)
+	return latest(AllVerdicts(reportsDir))
+}
+
+// LatestProjectVerdicts is LatestVerdicts for one project's fixes.
+func LatestProjectVerdicts(reportsDir, project string) (map[string]Verdict, error) {
+	return latest(AllProjectVerdicts(reportsDir, project))
+}
+
+func latest(vs []Verdict, err error) (map[string]Verdict, error) {
 	if err != nil {
 		return nil, err
 	}

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -17,7 +19,8 @@ import (
 
 // cmdCoachCheck is `coach check`: every applied fix not reverted, judged
 // against the snapshots saved after it. It reads the Claude config directory
-// and appends the verdicts to coach/checks.jsonl.
+// and appends the verdicts to coach/checks.jsonl. With --project it judges
+// that project's fixes against the project's own windows instead.
 func cmdCoachCheck(w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("coach check", flag.ContinueOnError)
 	var cf commonFlags
@@ -25,6 +28,7 @@ func cmdCoachCheck(w io.Writer, args []string) error {
 	fs.StringVar(&cf.root, "root", "", "override the usage-data directory (for testing)")
 	asJSON := fs.Bool("json", false, "print the verdicts as JSON")
 	claudeDir := fs.String("claude-dir", "", "Claude config directory to read CLAUDE.md and settings.json from (default $CLAUDE_CONFIG_DIR or ~/.claude)")
+	projectFlag := fs.String("project", "", "judge the fixes applied to DIR/CLAUDE.md against windows of DIR's sessions only (reads only the recorded target file)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -37,7 +41,17 @@ func cmdCoachCheck(w io.Writer, args []string) error {
 		return err
 	}
 	reports := filepath.Join(home, "claude-weekly-insights")
-	vs, err := runCoachCheck(p, o.Config, reports, resolveClaudeDir(*claudeDir, home), time.Now().UTC())
+	cd, now := resolveClaudeDir(*claudeDir, home), time.Now().UTC()
+	var project string
+	var vs []coach.Verdict
+	if *projectFlag != "" {
+		if project, err = projectDir(*projectFlag, cd); err != nil {
+			return err
+		}
+		vs, err = runCoachCheckProject(p, o.Config, reports, project, now)
+	} else {
+		vs, err = runCoachCheck(p, o.Config, reports, cd, now)
+	}
 	if err != nil {
 		return err
 	}
@@ -49,7 +63,14 @@ func cmdCoachCheck(w io.Writer, args []string) error {
 		_, err = w.Write(append(b, '\n'))
 		return err
 	}
-	_, err = io.WriteString(w, coach.CheckText(vs))
+	text := coach.CheckText(vs)
+	if project != "" {
+		text = "project " + project + "\n" + text
+		if len(vs) == 0 {
+			text = "no applied fixes for project " + project + "\n"
+		}
+	}
+	_, err = io.WriteString(w, text)
 	return err
 }
 
@@ -97,6 +118,77 @@ func runCoachCheck(p store.Paths, cfg store.Config, reports, claudeDir string, n
 		vs = append(vs, v)
 	}
 	return vs, coach.AppendChecks(reports, vs)
+}
+
+// runCoachCheckProject judges every active fix applied to one project against
+// that project's own windows, built in memory from its sessions only, and
+// appends the verdicts to the project's checks.jsonl. The file read is the
+// target each record names; DIR is not resolved again, and nothing global is
+// read or written.
+func runCoachCheckProject(p store.Paths, cfg store.Config, reports, project string, now time.Time) ([]coach.Verdict, error) {
+	recs, err := coach.ProjectRecords(reports, project)
+	if err != nil {
+		return nil, err
+	}
+	type built struct {
+		snap  snapshot.Snapshot
+		fails []failures.Failure
+	}
+	cache := map[string]built{}
+	key := func(label string, days int) string { return fmt.Sprintf("%s/%d", label, days) }
+	fails := func(s snapshot.Snapshot) []failures.Failure {
+		return cache[key(s.Window.Label, s.Window.Days)].fails
+	}
+	vs := []coach.Verdict{}
+	for _, rec := range coach.Active(recs) {
+		v, err := checkProjectFix(rec, now, fails, func(days int, end time.Time) (snapshot.Snapshot, error) {
+			k := key(end.Format("2006-01-02"), days)
+			if b, ok := cache[k]; ok {
+				return b.snap, nil
+			}
+			r, err := window.Select(p, window.Options{Days: days, End: end, Config: cfg, Project: rec.Project})
+			if err != nil {
+				return snapshot.Snapshot{}, err
+			}
+			fs := failures.Collect(p, r.Substantive)
+			cache[k] = built{projectSnapshot(p, days, r, fs), fs}
+			return cache[k].snap, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		v.CheckedAt, v.Project = now, rec.Project
+		vs = append(vs, v)
+	}
+	return vs, coach.AppendProjectChecks(reports, project, vs)
+}
+
+// checkProjectFix judges one project record. snap builds the project's window
+// of a length ending at a time, and fails returns the failures of one it built.
+func checkProjectFix(rec coach.Record, now time.Time, fails func(snapshot.Snapshot) []failures.Failure,
+	snap func(days int, end time.Time) (snapshot.Snapshot, error)) (coach.Verdict, error) {
+	base, after, err := coach.ProjectWindowEnds(rec, now)
+	if err != nil {
+		return coach.Verdict{ID: rec.ID, Rule: rec.Rule, Title: rec.Title, AppliedAt: *rec.AppliedAt,
+			Outcome: coach.OutcomeUnmeasurable, Reason: err.Error()}, nil
+	}
+	days := rec.Days
+	if days == 0 {
+		days = window.DefaultDays
+	}
+	var snaps []snapshot.Snapshot
+	for _, end := range append([]time.Time{base}, after...) {
+		s, err := snap(days, end)
+		if err != nil {
+			return coach.Verdict{}, err
+		}
+		snaps = append(snaps, s)
+	}
+	md, err := os.ReadFile(rec.Target)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return coach.Verdict{}, err
+	}
+	return coach.Check(rec, snaps, fails, coach.Files{ClaudeMD: string(md)}), nil
 }
 
 // fillChanges completes records written before apply kept the change text,

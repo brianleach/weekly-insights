@@ -12,8 +12,10 @@
 - **A project's `CLAUDE.md`.** `coach --project DIR` reads `DIR/CLAUDE.md` locally
   to mark fixes already present. It is written only by `coach apply --project DIR
   --write` and its `coach revert --project DIR --write`, which resolve DIR first and
-  refuse a target that is or reaches the global `CLAUDE.md` or leaves DIR. Nothing
-  from it is sent anywhere: a project run makes no model call (`--draft` with
+  refuse a target that is or reaches the global `CLAUDE.md` or leaves DIR.
+  `coach check --project DIR` opens no `CLAUDE.md` but the target file recorded at
+  apply time, judges from that project's sessions only, and sends nothing. Nothing from a project's `CLAUDE.md`
+  is sent anywhere: a project run makes no model call (`--draft` with
   `--project` is refused).
 - **Your account file** (`~/.claude.json`) and, where present, `.credentials.json`.
   `insights` copies these into the staging directory so the child process is logged
