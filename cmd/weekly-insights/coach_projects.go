@@ -296,9 +296,11 @@ func printable(s string) string {
 
 // shellQuote quotes s as one shell word. A value printable would change is
 // written in the $'...' form, which bash, zsh and ksh read back exactly.
+// Its quotes are octal escapes too: a shell without that form then reads a
+// wrong path, but still one word, and runs nothing from it.
 func shellQuote(s string) string {
 	if printable(s) == s {
 		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 	}
-	return "$'" + printable(strings.NewReplacer(`\`, `\\`, "'", `\'`).Replace(s)) + "'"
+	return "$'" + printable(strings.NewReplacer(`\`, `\\`, "'", `\047`).Replace(s)) + "'"
 }

@@ -402,3 +402,31 @@ func TestCoachProjectsExclusions(t *testing.T) {
 		t.Errorf("%+v, %v", rep, err)
 	}
 }
+
+// TestCoachProjectsCommandNeverEscapesQuoting pastes the command for a
+// directory that tries to end the quoting. Every shell must read one word and
+// run nothing else; bash also reads the exact path back.
+func TestCoachProjectsCommandNeverEscapesQuoting(t *testing.T) {
+	for _, dir := range []string{"/work/c\x01'; touch PWNED; #", "/work/c\n'; touch PWNED; #",
+		"/work/c\x01'; touch PWNED; '", "/work/c\n'; touch PWNED; '", "/work/c\x01\\'; touch PWNED; '"} {
+		line := `weekly_insights() { printf '%s\0' "$@"; }; weekly_insights ` + shellQuote(dir)
+		for _, shell := range []string{"sh", "dash", "bash"} {
+			sh, err := exec.LookPath(shell)
+			if err != nil {
+				continue
+			}
+			cmd := exec.Command(sh, "-c", line)
+			cmd.Dir = t.TempDir()
+			out, err := cmd.Output()
+			if err != nil || strings.Count(string(out), "\x00") != 1 {
+				t.Errorf("%s: %s gives %q, %v", shell, line, out, err)
+			}
+			if _, err := os.Lstat(filepath.Join(cmd.Dir, "PWNED")); err == nil {
+				t.Errorf("%s: %s ran the directory name", shell, line)
+			}
+			if shell == "bash" && string(out) != dir+"\x00" {
+				t.Errorf("bash reads %q, want %q", out, dir)
+			}
+		}
+	}
+}
