@@ -1,10 +1,14 @@
 package main
 
 import (
+	"errors"
 	"flag"
+	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
 )
@@ -12,13 +16,18 @@ import (
 // cmdCoachHistory is `coach history`: the track record of every applied fix
 // and every kind of fix, read from coach/applied.jsonl, coach/checks.jsonl
 // and the proposals files. With --project it reads that project's lines and
-// files instead. It writes nothing anywhere.
+// files instead, and with --projects those of every project. It writes
+// nothing anywhere.
 func cmdCoachHistory(w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("coach history", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "print the history as JSON")
 	projectFlag := fs.String("project", "", "show the fixes applied to DIR/CLAUDE.md instead of the global ones")
+	projects := fs.Bool("projects", false, "show the fixes applied to any project, and each kind of fix summed over them")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *projects {
+		return projectsHistory(w, fs, *asJSON)
 	}
 	if err := checkProjectFlag(fs); err != nil {
 		return err
@@ -58,6 +67,70 @@ func cmdCoachHistory(w io.Writer, args []string) error {
 	}
 	_, err = io.WriteString(w, text)
 	return err
+}
+
+// projectsHistory is coach history --projects. A project whose files cannot
+// be read is printed with its error, and the command then fails at the end.
+func projectsHistory(w io.Writer, flags *flag.FlagSet, asJSON bool) error {
+	var err error
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "project" {
+			err = errors.New("--projects shows every project: leave out --project")
+		}
+	})
+	if err != nil {
+		return err
+	}
+	// Parsing stops at the first argument, so a --project after it was not seen.
+	if flags.NArg() > 0 {
+		return errors.New("--projects takes no directory: use --project DIR for one project")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	reports := filepath.Join(home, "claude-weekly-insights")
+	dirs, err := coach.RecordedProjects(reports)
+	if err != nil {
+		return err
+	}
+	unread := 0
+	var list []coach.ProjectHistory
+	for _, dir := range dirs {
+		p := coach.ProjectHistory{Project: dir, Found: dirExists(dir)}
+		if h, err := loadProjectHistory(reports, dir); err != nil {
+			unread++
+			p.Error = err.Error()
+		} else {
+			p.History = &h
+		}
+		list = append(list, p)
+	}
+	all := coach.BuildProjectsHistory(list)
+	out := []byte(coach.ProjectsHistoryText(all))
+	if asJSON {
+		if out, err = marshalIndent(all); err != nil {
+			return err
+		}
+		out = append(out, '\n')
+	}
+	if _, err := w.Write(out); err != nil {
+		return err
+	}
+	if unread > 0 {
+		return fmt.Errorf("the history of %d of %d projects could not be read", unread, len(dirs))
+	}
+	return nil
+}
+
+// dirExists is false only when dir is known to be gone or not a directory. An
+// error such as a denied permission says nothing either way.
+func dirExists(dir string) bool {
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR)
+	}
+	return fi.IsDir()
 }
 
 // loadHistory reads the three coach files under reports and builds the

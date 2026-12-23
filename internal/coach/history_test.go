@@ -485,3 +485,132 @@ func TestProjectProposedWeeks(t *testing.T) {
 		t.Errorf("no project: %v", err)
 	}
 }
+
+// TestRecordedProjects names each project once, a reverted one included, and
+// no global fix.
+func TestRecordedProjects(t *testing.T) {
+	dir := t.TempDir()
+	if got, err := RecordedProjects(dir); err != nil || len(got) != 0 {
+		t.Errorf("no file: %v, %v", got, err)
+	}
+	in := func(project string, r Record) Record {
+		r.Project = project
+		return r
+	}
+	const id = "aaaaaaaaaaaa"
+	for _, r := range []Record{
+		in("/work/b", applyRec(id, RuleHarness, TargetClaudeMD, "2026-11-01", "2026-11-02")),
+		in("/work/b", revertRec(id, RuleHarness, "2026-11-03")),
+		applyRec(id, RuleHarness, TargetClaudeMD, "2026-11-01", "2026-11-02"),
+		in("/work/a", applyRec(id, RuleHarness, TargetClaudeMD, "2026-11-01", "2026-11-02")),
+	} {
+		if err := appendRecord(dir, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := RecordedProjects(dir); err != nil || !reflect.DeepEqual(got, []string{"/work/a", "/work/b"}) {
+		t.Errorf("projects %v, %v", got, err)
+	}
+	if _, err := RecordedProjects(""); err == nil {
+		t.Error("no reports directory was read as no projects")
+	}
+}
+
+// projectHistoryOf is a project with one fix per kind and outcome list.
+func projectHistoryOf(project string, kinds map[string][]string) ProjectHistory {
+	h := History{}
+	for _, kind := range sortedKeys(kinds) {
+		f := FixHistory{ID: "id-" + kind, Kind: kind, Title: "title", Outcomes: map[string]int{}}
+		for _, o := range kinds[kind] {
+			f.Episodes = append(f.Episodes, Episode{Outcome: o})
+			f.Outcomes[o]++
+		}
+		k := KindHistory{Kind: kind}
+		k.add(f)
+		h.Fixes, h.Kinds = append(h.Fixes, f), append(h.Kinds, k)
+	}
+	return ProjectHistory{Project: project, Found: true, History: &h}
+}
+
+// TestBuildProjectsHistory orders projects by whether a fix is rejected now,
+// then by path, and kinds by decided outcomes, then by name.
+func TestBuildProjectsHistory(t *testing.T) {
+	in := []ProjectHistory{
+		projectHistoryOf("/f", map[string][]string{"b": {OutcomeRemoved}}),
+		projectHistoryOf("/c", map[string][]string{"b": {OutcomeRegressed, OutcomeStuck}}),
+		projectHistoryOf("/e", map[string][]string{"a": {OutcomeRegressed}}),
+		{Project: "/b", Error: "broken"},
+		projectHistoryOf("/d", map[string][]string{"a": {OutcomeReverted}}),
+		projectHistoryOf("/a", map[string][]string{"z": {OutcomeHolding, OutcomeHolding, OutcomeHolding, OutcomeHolding},
+			"a": {OutcomeNotYet, OutcomeUnmeasurable, OutcomeUnchecked, OutcomeStuck}}),
+	}
+	h := BuildProjectsHistory(in)
+	var projects, kinds []string
+	for _, p := range h.Projects {
+		projects = append(projects, p.Project)
+	}
+	for _, k := range h.Kinds {
+		kinds = append(kinds, k.Kind)
+	}
+	if got := strings.Join(projects, " "); got != "/d /e /f /a /b /c" {
+		t.Errorf("projects %s", got)
+	}
+	if got := strings.Join(kinds, " "); got != "z a b" {
+		t.Errorf("kinds %s", got)
+	}
+	want := KindAcross{KindHistory: KindHistory{Kind: "a", Fixes: 3, Stuck: 1, Regressed: 1, Reverted: 1,
+		Unmeasurable: 1, NotYet: 1, Unchecked: 1, Decided: 3}, Projects: 3, decidedIn: 3}
+	if h.Kinds[1] != want {
+		t.Errorf("sum %+v, want %+v", h.Kinds[1], want)
+	}
+	if in[0].Project != "/f" {
+		t.Error("the input was reordered")
+	}
+}
+
+// TestProjectsHistoryText pins the whole layout, and says a sentence only
+// from 3 decided outcomes in 2 projects that have one.
+func TestProjectsHistoryText(t *testing.T) {
+	a := projectHistoryOf("/work/a", map[string][]string{
+		"enough":      {OutcomeStuck, OutcomeRegressed},
+		"one project": {OutcomeStuck, OutcomeHolding, OutcomeStuck},
+		"too few":     {OutcomeStuck},
+	})
+	a.History.Fixes[1].Title = "tab\there\u202e"
+	a.History.Fixes[2].Title = ""
+	b := projectHistoryOf("/work/b", map[string][]string{
+		"enough": {OutcomeHolding}, "one project": {OutcomeNotYet}, "too few": {OutcomeRemoved}})
+	b.Found = false
+	c := ProjectHistory{Project: "/work/c", Found: true, Error: "broken\nfile"}
+	got := ProjectsHistoryText(BuildProjectsHistory([]ProjectHistory{a, b, c}))
+	want := `/work/a
+  id-enough       title                    regressed  applied 2 times
+  id-one project  tab\011here\342\200\256  stuck      applied 3 times
+  id-too few      -                        stuck      applied 1 time
+
+/work/b  (directory not found)
+  id-enough       title  holding  applied 1 time
+  id-one project  title  not_yet  applied 1 time
+  id-too few      title  removed  applied 1 time
+
+/work/c
+  error: broken\012file
+
+KIND         FIXES  DECIDED  STUCK  HOLDING  REGRESSED  REMOVED  REVERTED  OTHER  PROJECTS
+enough       2      3        1      1        1          0        0         0      2
+one project  2      3        2      1        0          0        0         1      2
+too few      2      2        1      0        0          1        0         0      2
+
+enough: 2 of 3 decided held or stuck, in 2 projects
+
+OTHER counts not_yet, unmeasurable and unchecked.
+For reading only: each project still learns only from its own fixes.
+`
+	if got != want {
+		t.Errorf("text:\n%s\nwant:\n%s", got, want)
+	}
+	got = ProjectsHistoryText(BuildProjectsHistory([]ProjectHistory{c}))
+	if want := "/work/c\n  error: broken\\012file\n\nFor reading only: each project still learns only from its own fixes.\n"; got != want {
+		t.Errorf("nothing readable:\n%s", got)
+	}
+}
