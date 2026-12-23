@@ -12,6 +12,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode"
 )
 
 // OutcomeReverted and OutcomeUnchecked are episode outcomes that no check
@@ -420,6 +421,22 @@ func openAt(es []Episode, l string) bool {
 	return false
 }
 
+// lastOutcome is the outcome of the newest apply, or - when none is known.
+func (f FixHistory) lastOutcome() string {
+	if n := len(f.Episodes); n > 0 {
+		return f.Episodes[n-1].Outcome
+	}
+	return "-"
+}
+
+const kindColumns = "KIND\tFIXES\tDECIDED\tSTUCK\tHOLDING\tREGRESSED\tREMOVED\tREVERTED\tOTHER"
+
+// counts is the kind's cells under kindColumns, after its name.
+func (k KindHistory) counts() string {
+	return fmt.Sprintf("%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d", k.Fixes, k.Decided, k.Stuck, k.Holding,
+		k.Regressed, k.Removed, k.Reverted, k.NotYet+k.Unmeasurable+k.Unchecked)
+}
+
 // HistoryText is the two tables coach history prints: one row per kind,
 // then one row per fix.
 func HistoryText(h History) string {
@@ -428,10 +445,9 @@ func HistoryText(h History) string {
 	}
 	var b strings.Builder
 	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "KIND\tFIXES\tDECIDED\tSTUCK\tHOLDING\tREGRESSED\tREMOVED\tREVERTED\tOTHER")
+	fmt.Fprintln(tw, kindColumns)
 	for _, k := range h.Kinds {
-		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", k.Kind, k.Fixes, k.Decided, k.Stuck, k.Holding,
-			k.Regressed, k.Removed, k.Reverted, k.NotYet+k.Unmeasurable+k.Unchecked)
+		fmt.Fprintf(tw, "%s\t%s\n", k.Kind, k.counts())
 	}
 	tw.Flush()
 	if h.Drafted.Fixes > 0 {
@@ -441,17 +457,194 @@ func HistoryText(h History) string {
 	tw = tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "ID\tRULE\tTITLE\tEPISODES\tLAST OUTCOME\tWEEKS PROPOSED\tWEEKS IGNORED")
 	for _, f := range h.Fixes {
-		title, last := f.Title, "-"
+		title := f.Title
 		if title == "" {
 			title = "-"
 		}
-		if n := len(f.Episodes); n > 0 {
-			last = f.Episodes[n-1].Outcome
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%d\t%d\n", f.ID, f.Rule, title, len(f.Episodes), last,
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%d\t%d\n", f.ID, f.Rule, title, len(f.Episodes), f.lastOutcome(),
 			len(f.WeeksProposed), f.WeeksIgnored)
 	}
 	tw.Flush()
 	b.WriteString("\nOTHER counts not_yet, unmeasurable and unchecked. WEEKS IGNORED is shown, never scored.\n")
+	return b.String()
+}
+
+// RecordedProjects is every project directory named in applied.jsonl, once,
+// sorted. Unlike AppliedProjects it keeps a project whose every fix was
+// reverted: that is the clearest sign a kind of fix does not work.
+func RecordedProjects(reportsDir string) ([]string, error) {
+	recs, err := allRecords(reportsDir)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, r := range recs {
+		if r.Project != "" {
+			seen[r.Project] = true
+		}
+	}
+	return sortedKeys(seen), nil
+}
+
+// ProjectHistory is one project's track record, or why it could not be read.
+type ProjectHistory struct {
+	Project string `json:"project"`
+	// Found says whether the directory still exists.
+	Found   bool     `json:"found"`
+	History *History `json:"history,omitempty"`
+	Error   string   `json:"error,omitempty"`
+}
+
+// rejected says whether the newest apply of any fix regressed, was removed or
+// was reverted.
+func (p ProjectHistory) rejected() bool {
+	if p.History == nil {
+		return false
+	}
+	for _, f := range p.History.Fixes {
+		switch f.lastOutcome() {
+		case OutcomeRegressed, OutcomeRemoved, OutcomeReverted:
+			return true
+		}
+	}
+	return false
+}
+
+// KindAcross sums one kind of fix over every project that tried it.
+type KindAcross struct {
+	KindHistory
+	Projects int `json:"projects"`
+	// decidedIn is how many of them have a decided outcome.
+	decidedIn int
+}
+
+// ProjectsHistory is every project's track record and the kinds summed over
+// them. It is for reading only: ranking never sees it.
+type ProjectsHistory struct {
+	Projects []ProjectHistory `json:"projects"`
+	Kinds    []KindAcross     `json:"kinds"`
+}
+
+// BuildProjectsHistory puts projects with a rejected fix first, then orders
+// by path, and sums the kinds, the most decided first, then by name. A
+// project that could not be read is listed and adds nothing to the sums.
+func BuildProjectsHistory(projects []ProjectHistory) ProjectsHistory {
+	out := ProjectsHistory{Projects: append([]ProjectHistory{}, projects...), Kinds: []KindAcross{}}
+	sort.SliceStable(out.Projects, func(i, j int) bool {
+		a, b := out.Projects[i], out.Projects[j]
+		if a.rejected() != b.rejected() {
+			return a.rejected()
+		}
+		return a.Project < b.Project
+	})
+	byKind := map[string]*KindAcross{}
+	for _, p := range out.Projects {
+		if p.History == nil {
+			continue
+		}
+		for _, k := range p.History.Kinds {
+			sum := byKind[k.Kind]
+			if sum == nil {
+				sum = &KindAcross{KindHistory: KindHistory{Kind: k.Kind}}
+				byKind[k.Kind] = sum
+			}
+			sum.Projects++
+			if k.Decided > 0 {
+				sum.decidedIn++
+			}
+			sum.Fixes += k.Fixes
+			sum.Stuck += k.Stuck
+			sum.Holding += k.Holding
+			sum.Regressed += k.Regressed
+			sum.Removed += k.Removed
+			sum.Reverted += k.Reverted
+			sum.Unmeasurable += k.Unmeasurable
+			sum.NotYet += k.NotYet
+			sum.Unchecked += k.Unchecked
+			sum.Decided += k.Decided
+		}
+	}
+	for _, kind := range sortedKeys(byKind) {
+		out.Kinds = append(out.Kinds, *byKind[kind])
+	}
+	sort.SliceStable(out.Kinds, func(i, j int) bool { return out.Kinds[i].Decided > out.Kinds[j].Decided })
+	return out
+}
+
+// A kind gets a sentence only from this many decided outcomes in this many
+// projects: fewer say more about one project than about the kind.
+const (
+	minAcrossDecided  = 3
+	minAcrossProjects = 2
+)
+
+// ProjectsHistoryText is what coach history --projects prints: the fixes of
+// each project, the kinds summed over them, and one sentence per kind with
+// enough outcomes.
+func ProjectsHistoryText(h ProjectsHistory) string {
+	if len(h.Projects) == 0 {
+		return "no applied fixes for any project\n"
+	}
+	var b strings.Builder
+	for _, p := range h.Projects {
+		b.WriteString(printable(p.Project))
+		if !p.Found {
+			b.WriteString("  (directory not found)")
+		}
+		b.WriteString("\n")
+		if p.History == nil {
+			fmt.Fprintf(&b, "  error: %s\n\n", printable(p.Error))
+			continue
+		}
+		tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+		for _, f := range p.History.Fixes {
+			title := f.Title
+			if title == "" {
+				title = "-"
+			}
+			fmt.Fprintf(tw, "  %s\t%s\t%s\tapplied %s\n", printable(f.ID), printable(title), printable(f.lastOutcome()),
+				plural(len(f.Episodes), "time", "times"))
+		}
+		tw.Flush()
+		b.WriteString("\n")
+	}
+	if len(h.Kinds) > 0 {
+		tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, kindColumns+"\tPROJECTS")
+		for _, k := range h.Kinds {
+			fmt.Fprintf(tw, "%s\t%s\t%d\n", printable(k.Kind), k.counts(), k.Projects)
+		}
+		tw.Flush()
+		b.WriteString("\n")
+		said := false
+		for _, k := range h.Kinds {
+			if k.Decided >= minAcrossDecided && k.decidedIn >= minAcrossProjects {
+				said = true
+				fmt.Fprintf(&b, "%s: %d of %d decided held or stuck, in %d projects\n",
+					printable(k.Kind), k.Holding+k.Stuck, k.Decided, k.decidedIn)
+			}
+		}
+		if said {
+			b.WriteString("\n")
+		}
+		b.WriteString("OTHER counts not_yet, unmeasurable and unchecked.\n")
+	}
+	b.WriteString("For reading only: each project still learns only from its own fixes.\n")
+	return b.String()
+}
+
+// printable is s with every character that does not print as \ooo escapes of
+// its bytes, so a path or title cannot move the cursor or break a column.
+func printable(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if unicode.IsPrint(r) {
+			b.WriteRune(r)
+			continue
+		}
+		for _, c := range []byte(string(r)) {
+			fmt.Fprintf(&b, `\%03o`, c)
+		}
+	}
 	return b.String()
 }
