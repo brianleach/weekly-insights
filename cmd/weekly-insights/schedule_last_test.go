@@ -162,6 +162,27 @@ func TestScheduleStatusLastRunStates(t *testing.T) {
 			absent:  []string{laterRun},
 			wantErr: "a weekly run was missed: the last 7 day run was 10 days ago",
 		},
+		"old reports, reinstalled": {
+			setup: func(t *testing.T, goos, home, reports string) {
+				putBundle(t, reports, name, 7, 30*day, good...)
+				dateInstall(t, goos, home, 8*day)
+			},
+			state: runOK, steps: good, finished: 30 * day,
+			absent: []string{"missed"},
+		},
+		"dated in the future": {
+			setup: func(t *testing.T, _, _, reports string) {
+				putBundle(t, reports, name, 7, -clockGrace-time.Second, good...)
+			},
+			state: runFailed, steps: good, finished: -clockGrace - time.Second,
+			want:    []string{"that finish time is in the future"},
+			wantErr: "the last 7 day run is dated in the future",
+		},
+		"a little ahead of the clock": {
+			setup: func(t *testing.T, _, _, reports string) { putBundle(t, reports, name, 7, -clockGrace, good...) },
+			state: runOK, steps: good, finished: -clockGrace,
+			absent: []string{"future"},
+		},
 		"missed, never finished": {
 			setup: func(*testing.T, string, string, string) {},
 			state: runMissed,

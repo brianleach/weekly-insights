@@ -21,13 +21,16 @@ const (
 	missedAfter = 8 * 24 * time.Hour
 	// logGrace covers the lines a run logs after it writes its bundle.
 	logGrace = time.Hour
+	// clockGrace is how far ahead of the clock a finish time may be.
+	clockGrace = 5 * time.Minute
 	// logTailBytes and logTailLines bound what status reads and shows of the log.
 	logTailBytes = 64 << 10
 	logTailLines = 5
 )
 
 // The states of the last run. When several hold, the first of stopped early,
-// missed and failed is the state; the exit reason names them all.
+// missed and failed is the state; the exit reason names them all. A finish time
+// in the future counts as failed.
 const (
 	runOK           = "ok"
 	runFailed       = "failed"
@@ -50,6 +53,7 @@ type lastRun struct {
 	finished     time.Time
 	stoppedEarly bool
 	missed       string // why a run counts as missed, "" when none was
+	inFuture     bool   // the finish time is ahead of the clock, so it proves nothing
 }
 
 // bundleName matches the finished bundles of scheduled runs. A bundle being
@@ -89,17 +93,20 @@ func readLastRun(notes io.Writer, out, unit string, now time.Time) (lastRun, []s
 		r.stoppedEarly = r.finished.IsZero() || fi.ModTime().Sub(r.finished) > logGrace
 	}
 
-	if r.finished.IsZero() {
-		fi, err := os.Stat(unit)
-		if err != nil {
-			return r, nil, err
-		}
-		if age := now.Sub(fi.ModTime()); age > missedAfter {
-			r.missed = fmt.Sprintf("the schedule was installed %d days ago", wholeDays(age))
-		}
-	} else if age := now.Sub(r.finished); age > missedAfter {
-		r.missed = fmt.Sprintf("the last 7 day run was %d days ago", wholeDays(age))
+	// A schedule installed since then has not had its first turn yet, however
+	// old the reports it found are.
+	fi, err := os.Stat(unit)
+	if err != nil {
+		return r, nil, err
 	}
+	if installed := now.Sub(fi.ModTime()); installed > missedAfter {
+		if r.finished.IsZero() {
+			r.missed = fmt.Sprintf("the schedule was installed %d days ago", wholeDays(installed))
+		} else if age := now.Sub(r.finished); age > missedAfter {
+			r.missed = fmt.Sprintf("the last 7 day run was %d days ago", wholeDays(age))
+		}
+	}
+	r.inFuture = r.finished.Sub(now) > clockGrace
 
 	var problems []string
 	if !r.finished.IsZero() {
@@ -112,6 +119,10 @@ func readLastRun(notes io.Writer, out, unit string, now time.Time) (lastRun, []s
 			names[i] = visible(s.Name)
 		}
 		problems = append(problems, fmt.Sprintf("%d step(s) of the last 7 day run failed: %s", len(names), strings.Join(names, ", ")))
+	}
+	if r.inFuture {
+		r.State = runFailed
+		problems = append(problems, "the last 7 day run is dated in the future")
 	}
 	if r.missed != "" {
 		r.State = runMissed
@@ -179,6 +190,9 @@ func (r lastRun) print(w io.Writer) {
 			fmt.Fprintf(w, "  %s: %s\n", visible(s.Name), visible(s.Reason))
 		}
 		fmt.Fprintf(w, "report: %s\n", visible(r.Index))
+	}
+	if r.inFuture {
+		fmt.Fprintln(w, "that finish time is in the future: check this computer's clock and the date of bundle.json")
 	}
 	if r.Log != "" {
 		fmt.Fprintf(w, "log: %s\n", visible(r.Log))
