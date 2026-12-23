@@ -197,15 +197,26 @@ func Recognize(content string) bool {
 	return strings.Contains(content, "<key>Label</key>\n\t<string>"+Label+"</string>\n")
 }
 
+// An argument in each unit file, still escaped. The --out patterns step over
+// whole arguments, so text inside a path is never taken for the flag.
 var (
 	plistBinary   = regexp.MustCompile(`<key>ProgramArguments</key>\s*<array>\s*<string>([^<]*)</string>`)
+	plistOut      = regexp.MustCompile(`<key>ProgramArguments</key>\s*<array>(?:\s*<string>[^<]*</string>)*?\s*<string>--out</string>\s*<string>([^<]*)</string>`)
 	serviceBinary = regexp.MustCompile(`(?m)^ExecStart="((?:[^"\\]|\\.)*)"`)
+	serviceOut    = regexp.MustCompile(`(?m)^ExecStart=(?:"(?:[^"\\]|\\.)*" )*?"--out" "((?:[^"\\]|\\.)*)"`)
 )
 
 // Binary returns the binary path a unit file runs, or "" when it names none
 // (a timer file, or something this package did not write).
-func Binary(content string) string {
-	if m := plistBinary.FindStringSubmatch(content); m != nil {
+func Binary(content string) string { return argument(content, plistBinary, serviceBinary) }
+
+// Out returns the reports directory a unit file passes as --out, exactly as
+// Files was given it, or "" when it names none.
+func Out(content string) string { return argument(content, plistOut, serviceOut) }
+
+// argument is the first match of either pattern with its escaping undone.
+func argument(content string, plist, service *regexp.Regexp) string {
+	if m := plist.FindStringSubmatch(content); m != nil {
 		var b strings.Builder
 		d := xml.NewDecoder(strings.NewReader("<s>" + m[1] + "</s>"))
 		for {
@@ -219,7 +230,7 @@ func Binary(content string) string {
 		}
 		return b.String()
 	}
-	if m := serviceBinary.FindStringSubmatch(content); m != nil {
+	if m := service.FindStringSubmatch(content); m != nil {
 		r := strings.NewReplacer(`\\`, `\`, `\"`, `"`, "%%", "%", "$$", "$")
 		return r.Replace(m[1])
 	}

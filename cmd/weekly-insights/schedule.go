@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/brianleach/weekly-insights/internal/auth"
 	"github.com/brianleach/weekly-insights/internal/safeio"
@@ -18,10 +19,12 @@ import (
 )
 
 // Seams for tests: the platform, the running binary and the user id decide
-// what is rendered and which commands run.
+// what is rendered and which commands run, and the clock decides whether a
+// run was missed.
 var (
 	scheduleGOOS       = runtime.GOOS
 	scheduleUID        = os.Getuid
+	scheduleNow        = time.Now
 	scheduleExecutable = func() (string, error) {
 		p, err := os.Executable()
 		if err != nil {
@@ -33,7 +36,7 @@ var (
 
 const scheduleUsage = "usage: weekly-insights schedule install [--weekday mon] [--time 07:30] [--out DIR] [--write] [--force]\n" +
 	"       weekly-insights schedule uninstall [--write]\n" +
-	"       weekly-insights schedule status"
+	"       weekly-insights schedule status [--json]"
 
 // authNote is printed by every install: a scheduled job cannot log in.
 const authNote = "the scheduled run has no interactive login, so it needs the stored token " +
@@ -236,8 +239,11 @@ func scheduleUninstall(w io.Writer, home string, args []string) error {
 	return nil
 }
 
-func scheduleStatus(w io.Writer, home string, args []string) error {
+// scheduleStatus reports what is installed and how the last run went. It
+// only reads. With --json the last run's record is all it prints.
+func scheduleStatus(stdout io.Writer, home string, args []string) error {
 	fs := flag.NewFlagSet("schedule status", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print the last run as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -245,7 +251,12 @@ func scheduleStatus(w io.Writer, home string, args []string) error {
 	if err != nil {
 		return fmt.Errorf("locating this binary: %w", err)
 	}
+	w, notes := stdout, stdout
+	if *asJSON {
+		w, notes = io.Discard, os.Stderr
+	}
 	installed, stale := false, false
+	reports, unit := "", ""
 	for _, p := range schedule.UnitPaths(scheduleGOOS, home) {
 		content, exists, err := schedule.ReadUnit(p)
 		switch {
@@ -259,6 +270,9 @@ func scheduleStatus(w io.Writer, home string, args []string) error {
 			continue
 		}
 		installed = true
+		if out := schedule.Out(content); out != "" {
+			reports, unit = out, p
+		}
 		switch got := schedule.Binary(content); {
 		case got == "":
 			fmt.Fprintf(w, "%s: installed\n", p)
@@ -269,24 +283,44 @@ func scheduleStatus(w io.Writer, home string, args []string) error {
 			fmt.Fprintf(w, "%s: installed, but runs %s, not the current binary %s; run \"weekly-insights schedule install --write\" again\n", p, got, bin)
 		}
 	}
-	if !installed {
-		return nil
-	}
-	c := schedule.StatusCommand(scheduleGOOS, scheduleUID())
-	outb, err := exec.Command(c[0], c[1:]...).CombinedOutput()
-	if scheduleGOOS == "darwin" {
-		state := "loaded"
-		if err != nil {
-			state = "not loaded"
+	if installed && !*asJSON {
+		c := schedule.StatusCommand(scheduleGOOS, scheduleUID())
+		outb, err := exec.Command(c[0], c[1:]...).CombinedOutput()
+		if scheduleGOOS == "darwin" {
+			state := "loaded"
+			if err != nil {
+				state = "not loaded"
+			}
+			fmt.Fprintf(w, "launchd: %s; launchd reports no next run for a weekly calendar interval\n", state)
+		} else if err != nil {
+			fmt.Fprintf(w, "%s: %v\n", showArgv(c), err)
+		} else {
+			fmt.Fprintf(w, "next run (%s):\n%s", showArgv(c), outb)
 		}
-		fmt.Fprintf(w, "launchd: %s; launchd reports no next run for a weekly calendar interval\n", state)
-	} else if err != nil {
-		fmt.Fprintf(w, "%s: %v\n", showArgv(c), err)
-	} else {
-		fmt.Fprintf(w, "next run (%s):\n%s", showArgv(c), outb)
+	}
+
+	run := lastRun{Installed: installed, State: runNone, Steps: []weekStep{}}
+	var problems []string
+	if reports != "" {
+		if run, problems, err = readLastRun(notes, reports, unit, scheduleNow()); err != nil {
+			return err
+		}
+		run.print(w)
+	}
+	if *asJSON {
+		b, err := marshalIndent(run)
+		if err != nil {
+			return err
+		}
+		if _, err := stdout.Write(append(b, '\n')); err != nil {
+			return err
+		}
 	}
 	if stale {
-		return errors.New("the schedule runs a binary other than this one")
+		problems = append([]string{"the schedule runs a binary other than this one"}, problems...)
+	}
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
 	}
 	return nil
 }
