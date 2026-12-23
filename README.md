@@ -193,8 +193,9 @@ weekly-insights week --days 7 --coach-draft # and model-drafted coach fixes
 `--limit`, `--all`, `--concurrency`, `--timeout`, `--budget`), `validate --fix` on
 the weekly facets, `aggregate` (snapshot saved, failures included), the weekly page
 against the previous snapshot, the trend page, the `failures` summary, the
-`coach` proposals, and `coach check`, whose verdicts head `coach.html` above the new
-proposals (see below). The trend page marks each applied fix at its week, labelled
+`coach` proposals, `coach check`, whose verdicts head `coach.html` above the new
+proposals (see below), and `project-check`, which judges the fixes still applied to
+every project's `CLAUDE.md`. The trend page marks each applied fix at its week, labelled
 with the proposal title, on the chart of the metric it targets (a model-drafted fix
 as `applied (model-drafted): <title>`, on the friction rate chart for a friction gap
 and on failures per session for a failure gap). It writes
@@ -206,10 +207,19 @@ the file names and the tool version. The directory is 0700 and every file in it
 0600. A rerun for the same window builds the new bundle beside the old one and
 renames it into place, so a reader never sees half a week.
 
+`project-check` runs `coach check --project` for each project with a fix still applied
+and writes `projects.html`: one section per project with each fix and its verdict.
+Projects with a regressed or removed fix come first, with the `coach --project` command
+that shows what to do about it. Project fixes and their verdicts are always read from and
+written to `~/claude-weekly-insights`, where `coach apply` records them; `--out` moves
+only the page. With no project fix applied the step is `skipped` and there is no page.
+
 A failed step does not hide the others: a failed insights run still aggregates, and
-a failed extract still aggregates the facets already on disk and says so. The
-command exits nonzero if any step failed, and its last line of output is always the
-index path. `--skip-insights --skip-extract` runs offline. `--progress` is off by
+a failed extract still aggregates the facets already on disk and says so. A project
+that cannot be read fails `project-check`, but the other projects are still judged and
+the page is still written, with the error in that project's section. The command
+exits nonzero if any step failed, and its last line of output is always the index
+path. `--skip-insights --skip-extract` runs offline. `--progress` is off by
 default because the memo sends your global `CLAUDE.md` to the model (see below); it
 runs only once two or more weekly reports exist. `--coach-draft` is off by default
 too, because it sends the window's uncovered friction counts to the model; without
@@ -580,10 +590,11 @@ revert refuses and prints your edits, so nothing of yours is lost; it then appen
 
 A project fix's lines in `applied.jsonl` also carry `project`, the DIR its
 proposal names, and their `target` is the resolved path of `DIR/CLAUDE.md`. `coach
-check` and `coach history` without `--project`, the global learned ranking, drafts and
-the week bundle read only the global lines, so a project fix never changes their
-output; `coach revert` without `--project` refuses a project fix and names the
-command that reverts it.
+check` and `coach history` without `--project`, the global learned ranking and drafts
+read only the global lines, so a project fix never changes their output. In the week
+bundle only `project-check` and its `projects.html` read the project lines;
+`coach.html`, the trend page and the `coach-check` step do not. `coach revert`
+without `--project` refuses a project fix and names the command that reverts it.
 
 #### Did it stick?
 
@@ -642,7 +653,9 @@ global `checks.jsonl`, and the next `coach --project DIR` marks a regressed or r
 fix `reapply_suggested` and leaves out a stuck one. A plain `coach check` judges no
 project fix. In a project run a verdict counts only while the fix it judged is still
 applied: once you apply the fix again or revert it, the older verdict no longer marks
-or hides it, though the history still counts it.
+or hides it, though the history still counts it. `week` makes this check for every
+project with a fix still applied; a project whose directory does not exist, on an
+unmounted disk for example, is not judged there and gets no verdict line.
 
 Snapshots record per-session rates (so a busy week is not penalised), the three
 friction types that generic extractors miss (`unverified_claim`,

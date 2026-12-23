@@ -152,6 +152,7 @@ func cmdWeek(args []string) error {
 	// Aggregate reads the window again: insights harvests and extract writes
 	// facets, and both should count.
 	snap, fails, err := weekAggregate(p, o)
+	now := time.Now().UTC()
 	if err != nil {
 		step("aggregate", "", err, "aggregate")
 		step("weekly", "", nil, "skipped: aggregate failed")
@@ -198,12 +199,26 @@ func cmdWeek(args []string) error {
 		default:
 			step("coach-draft", "", nil, d.Summary)
 		}
-		vs, cerr := runCoachCheck(p, o.Config, *outDir, resolveClaudeDir("", home), time.Now().UTC())
+		vs, cerr := runCoachCheck(p, o.Config, *outDir, resolveClaudeDir("", home), now)
 		step("coach-check", "", cerr, fmt.Sprintf("%d applied fixes checked", len(vs)))
 		if err == nil {
 			files[name] = []byte(coach.HTMLWith(res, vs, fmt.Sprintf("Coach %s .. %s (%dd)", m.Window.Start, m.Window.End, o.Days)))
 		}
 	}
+
+	// Project windows are built from the sessions, so this needs no snapshot.
+	// coach apply records project fixes under the home directory only,
+	// whatever --out is.
+	sections, reason, err := weekProjectCheck(p, o.Config, filepath.Join(home, "claude-weekly-insights"), now)
+	projectsPage := ""
+	if len(sections) > 0 {
+		projectsPage = "projects.html"
+		files[projectsPage] = []byte(coach.ProjectsHTML(sections,
+			fmt.Sprintf("Project fixes %s .. %s (%dd)", m.Window.Start, m.Window.End, o.Days)))
+	}
+	step("project-check", projectsPage, err, reason)
+	// step drops the file of a failed step; this page is still worth reading.
+	m.Steps[len(m.Steps)-1].File = projectsPage
 
 	if !*withProgress {
 		step("progress", "", nil, "skipped: off by default; --progress sends the global CLAUDE.md to the model")

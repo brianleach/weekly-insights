@@ -81,29 +81,11 @@ func HTML(r Result, title string) string { return HTMLWith(r, nil, title) }
 // proposals.
 func HTMLWith(r Result, verdicts []Verdict, title string) string {
 	var b strings.Builder
-	t := html.EscapeString(title)
-	fmt.Fprintf(&b, `<!doctype html><html><head><meta charset="utf-8"><title>%s</title>
-<style>body{font:15px/1.5 system-ui,sans-serif;max-width:52rem;margin:2rem auto;padding:0 1rem}
-pre{background:#f2f4f7;padding:.5rem;white-space:pre-wrap}td,th{padding:.2rem .6rem .2rem 0;text-align:left;vertical-align:top}.muted{color:#667085}
-.badge{background:#fef0c7;color:#93370d;border-radius:.3rem;padding:0 .4rem;font-size:13px}</style>
-</head><body><h1>%s</h1>
-`, t, t)
+	writePageHead(&b, title)
 	if len(verdicts) > 0 {
-		b.WriteString("<h2>Applied fixes</h2><table><tr><th>Fix</th><th>Applied</th><th>Before</th><th>After</th><th>Verdict</th><th>Why</th></tr>\n")
-		for _, v := range verdicts {
-			name := v.Title
-			if name == "" {
-				name = v.ID
-			}
-			badge := ""
-			if v.Rule == RuleDrafted {
-				badge = ` <span class="badge">model-drafted</span>`
-			}
-			fmt.Fprintf(&b, "<tr><td>%s <span class=\"muted\">%s %s</span>%s</td><td>%s</td><td>%s</td><td>%s</td><td class=\"verdict\">%s</td><td>%s</td></tr>\n",
-				html.EscapeString(name), v.ID, v.Rule, badge, v.AppliedAt.Format("2006-01-02"), v.beforeText(), v.afterText(),
-				v.Outcome, html.EscapeString(v.Reason))
-		}
-		b.WriteString("</table><h2>Proposals</h2>\n")
+		b.WriteString("<h2>Applied fixes</h2>")
+		writeVerdictTable(&b, verdicts)
+		b.WriteString("<h2>Proposals</h2>\n")
 	}
 	if len(r.Proposals) == 0 {
 		b.WriteString("<p class=\"muted\">No proposals this window.</p>\n")
@@ -138,6 +120,36 @@ pre{background:#f2f4f7;padding:.5rem;white-space:pre-wrap}td,th{padding:.2rem .6
 	}
 	b.WriteString("</body></html>\n")
 	return b.String()
+}
+
+// writePageHead opens a coach page: the document head, its style and the title.
+func writePageHead(b *strings.Builder, title string) {
+	t := html.EscapeString(title)
+	fmt.Fprintf(b, `<!doctype html><html><head><meta charset="utf-8"><title>%s</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:52rem;margin:2rem auto;padding:0 1rem}
+pre{background:#f2f4f7;padding:.5rem;white-space:pre-wrap}td,th{padding:.2rem .6rem .2rem 0;text-align:left;vertical-align:top}.muted{color:#667085}
+.badge{background:#fef0c7;color:#93370d;border-radius:.3rem;padding:0 .4rem;font-size:13px}</style>
+</head><body><h1>%s</h1>
+`, t, t)
+}
+
+// writeVerdictTable is the applied fixes and their verdicts, one row each.
+func writeVerdictTable(b *strings.Builder, verdicts []Verdict) {
+	b.WriteString("<table><tr><th>Fix</th><th>Applied</th><th>Before</th><th>After</th><th>Verdict</th><th>Why</th></tr>\n")
+	for _, v := range verdicts {
+		name := v.Title
+		if name == "" {
+			name = v.ID
+		}
+		badge := ""
+		if v.Rule == RuleDrafted {
+			badge = ` <span class="badge">model-drafted</span>`
+		}
+		fmt.Fprintf(b, "<tr><td>%s <span class=\"muted\">%s %s</span>%s</td><td>%s</td><td>%s</td><td>%s</td><td class=\"verdict\">%s</td><td>%s</td></tr>\n",
+			html.EscapeString(name), html.EscapeString(v.ID), html.EscapeString(v.Rule), badge, v.AppliedAt.Format("2006-01-02"), v.beforeText(), v.afterText(),
+			v.Outcome, html.EscapeString(v.Reason))
+	}
+	b.WriteString("</table>")
 }
 
 // DraftedLine is what the coach page says beside a drafted proposal.
