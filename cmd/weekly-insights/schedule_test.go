@@ -496,3 +496,20 @@ func TestScheduleInstallFailsWhenTheOutPathCannotBeResolved(t *testing.T) {
 		t.Errorf("unit written despite the failure: %v", err)
 	}
 }
+
+func TestScheduleStatusJSONReportsAWriteFailure(t *testing.T) {
+	scheduleFixture(t, "linux", true)
+	// A closed file fails every write, so the JSON cannot be delivered.
+	f, err := os.Create(filepath.Join(t.TempDir(), "status.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cmdSchedule(f, []string{"status", "--json"}); err == nil ||
+		!strings.Contains(err.Error(), os.ErrClosed.Error()) {
+		t.Fatalf("want the write failure, got %v", err)
+	}
+}
