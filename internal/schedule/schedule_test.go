@@ -120,6 +120,39 @@ func TestEscaping(t *testing.T) {
 	}
 }
 
+func TestOutRoundTrip(t *testing.T) {
+	outs := map[string][]string{
+		"linux": {fixed().Out, `/r/a"b`, `/r/100%h`, `/r/$HOME`, `/r/a\b`, `/r/a&b`, `/r/a'b`, `/r/$$%%\\"&amp;<c>`},
+	}
+	outs["darwin"] = append([]string{"/r/My Reports", `/r/x --out y`, `/r/a" "--out" "b`}, outs["linux"]...)
+	for goos, list := range outs {
+		for _, out := range list {
+			s := fixed()
+			s.Out = out
+			// Text that looks like the flag inside the binary path is not the flag.
+			s.Binary = `/opt/x" "--out" "/decoy/weekly-insights"--out`
+			files, err := Files(goos, "/home/someone", s)
+			if err != nil {
+				t.Fatalf("%s %q: %v", goos, out, err)
+			}
+			if got := Out(files[0].Content); got != out {
+				t.Errorf("%s: Out = %q, want %q", goos, got, out)
+			}
+			if got := Binary(files[0].Content); got != s.Binary {
+				t.Errorf("%s: Binary = %q, want %q", goos, got, s.Binary)
+			}
+			if goos == "linux" {
+				if got := Out(files[1].Content); got != "" {
+					t.Errorf("Out(timer) = %q, want none", got)
+				}
+			}
+		}
+	}
+	if got := Out("--out /somewhere"); got != "" {
+		t.Errorf("Out of a foreign file = %q, want none", got)
+	}
+}
+
 func TestWeekdayAndTimeValidation(t *testing.T) {
 	for in, want := range map[string]int{"sun": 0, "Mon": 1, "TUE": 2, "wednesday": 3, "Thursday": 4, "fri": 5, "sat": 6} {
 		if got, err := ParseWeekday(in); err != nil || got != want {
