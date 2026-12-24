@@ -72,7 +72,7 @@ func (h *projectHome) applyProjectAt() (id, target string) {
 
 func (h *projectHome) check(now time.Time) []coach.Verdict {
 	h.t.Helper()
-	vs, err := runCoachCheckProject(h.paths(), store.Config{}, h.reports(), h.project, now)
+	vs, err := runCoachCheckProject(h.paths(), store.Config{}, loadedOnce(h.paths()), h.reports(), h.project, now)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestCoachCheckProjectReadsRecordedTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := readFile(t, h.projectChecks())
-	if vs, err := runCoachCheckProject(h.paths(), store.Config{}, h.reports(), h.project, projectNow); err == nil {
+	if vs, err := runCoachCheckProject(h.paths(), store.Config{}, loadedOnce(h.paths()), h.reports(), h.project, projectNow); err == nil {
 		t.Errorf("an unreadable target was judged: %+v", vs)
 	}
 	if readFile(t, h.projectChecks()) != before {

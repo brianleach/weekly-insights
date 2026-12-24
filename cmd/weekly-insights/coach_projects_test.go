@@ -201,6 +201,9 @@ func TestCoachProjectsText(t *testing.T) {
 	h.week(h.project, baseWeek, 3, 1)
 	h.add(filepath.Join(h.project, "web"), baseWeek, nil, deniedStatus)
 	h.add(h.work("notes"), baseWeek, nil)
+	if err := os.MkdirAll(h.work("notes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	h.add(h.home, baseWeek, nil)
 	h.add(h.work(""), baseWeek, nil)
 	h.add("", baseWeek, nil)
@@ -233,6 +236,41 @@ nothing was written: a project's command above saves its proposals for coach app
 	}
 	if lstree(t, h.home) != before {
 		t.Error("coach --projects changed the home")
+	}
+}
+
+// TestCoachProjectsDirectoryGone proposes nothing for a project whose
+// directory is gone, not even the fix that was removed with it.
+func TestCoachProjectsDirectoryGone(t *testing.T) {
+	h := newProjectHome(t)
+	h.week(h.project, baseWeek, 10, 2)
+	h.week(h.project, afterWeek, 10, 4)
+	h.applyProjectAt()
+	h.check(projectNow)
+	top := func() (coach.ProjectRow, string) {
+		t.Helper()
+		rep, err := h.projectsJSON(afterEnd...)
+		if err != nil || len(rep.Projects) != 1 {
+			t.Fatalf("%+v, %v", rep, err)
+		}
+		out, err := h.projectsText(afterEnd...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rep.Projects[0], out
+	}
+	if row, _ := top(); !row.Found || row.Top == nil || row.Top.Status != coach.StatusReapplySuggested {
+		t.Fatalf("with the directory: %+v", row)
+	}
+	if err := os.RemoveAll(h.project); err != nil {
+		t.Fatal(err)
+	}
+	row, out := top()
+	if row.Found || row.Top != nil || row.Proposals != 0 || row.Avoidable != 12 {
+		t.Errorf("without it: %+v", row)
+	}
+	if !strings.Contains(out, "0 to propose\n   directory not found, nothing proposed\n") || strings.Contains(out, "weekly-insights coach") {
+		t.Errorf("output:\n%s", out)
 	}
 }
 
@@ -291,9 +329,9 @@ func TestCoachProjectsPrintedCommand(t *testing.T) {
 				t.Skip(err)
 			}
 			dir := "/work/" + c.dir
-			rep := projectsReport{Projects: []projectRow{{Project: dir, Error: "open " + dir}}}
+			rep := projectsReport{Projects: []coach.ProjectRow{{Project: dir, Found: true, Error: "open " + dir}}}
 			rep.Window.Start = "2026-01-03T00:00:00Z"
-			out := projectsText(rep, " --root "+shellQuote(dir))
+			out := projectsText(rep, " --root "+coach.ShellQuote(dir))
 			if !strings.Contains(out, "/work/"+c.printed+"  0 session(s)") || !strings.Contains(out, "error: open /work/"+c.printed+"\n") {
 				t.Errorf("output:\n%s", out)
 			}
@@ -360,6 +398,9 @@ func TestCoachProjectsOneBadProject(t *testing.T) {
 			h := newProjectHome(t)
 			h.week(h.project, baseWeek, 3, 1)
 			h.week(h.work("other"), baseWeek, 3, 3)
+			if err := os.MkdirAll(h.work("other"), 0o700); err != nil {
+				t.Fatal(err)
+			}
 			// A directory in the file's place cannot be read, as root too.
 			if err := os.MkdirAll(c.path(h, h.work("other")), 0o700); err != nil {
 				t.Fatal(err)
@@ -409,7 +450,7 @@ func TestCoachProjectsExclusions(t *testing.T) {
 func TestCoachProjectsCommandNeverEscapesQuoting(t *testing.T) {
 	for _, dir := range []string{"/work/c\x01'; touch PWNED; #", "/work/c\n'; touch PWNED; #",
 		"/work/c\x01'; touch PWNED; '", "/work/c\n'; touch PWNED; '", "/work/c\x01\\'; touch PWNED; '"} {
-		line := `weekly_insights() { printf '%s\0' "$@"; }; weekly_insights ` + shellQuote(dir)
+		line := `weekly_insights() { printf '%s\0' "$@"; }; weekly_insights ` + coach.ShellQuote(dir)
 		for _, shell := range []string{"sh", "dash", "bash"} {
 			sh, err := exec.LookPath(shell)
 			if err != nil {

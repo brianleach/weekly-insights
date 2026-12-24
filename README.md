@@ -194,8 +194,9 @@ weekly-insights week --days 7 --coach-draft # and model-drafted coach fixes
 the weekly facets, `aggregate` (snapshot saved, failures included), the weekly page
 against the previous snapshot, the trend page, the `failures` summary, the
 `coach` proposals, `coach check`, whose verdicts head `coach.html` above the new
-proposals (see below), and `project-check`, which judges the fixes still applied to
-every project's `CLAUDE.md`. The trend page marks each applied fix at its week, labelled
+proposals (see below), `project-check`, which judges the fixes still applied to
+every project's `CLAUDE.md`, and `projects`, which ranks the window's projects and
+finds what to change in each. The trend page marks each applied fix at its week, labelled
 with the proposal title, on the chart of the metric it targets (a model-drafted fix
 as `applied (model-drafted): <title>`, on the friction rate chart for a friction gap
 and on failures per session for a failure gap). It writes
@@ -207,17 +208,28 @@ the file names and the tool version. The directory is 0700 and every file in it
 0600. A rerun for the same window builds the new bundle beside the old one and
 renames it into place, so a reader never sees half a week.
 
-`project-check` runs `coach check --project` for each project with a fix still applied
-and writes `projects.html`: one section per project with each fix and its verdict.
-Projects with a regressed or removed fix come first, with the `coach --project` command
-that shows what to do about it. Project fixes and their verdicts are always read from and
-written to `~/claude-weekly-insights`, where `coach apply` records them; `--out` moves
-only the page. With no project fix applied the step is `skipped` and there is no page.
+`projects.html` is the page of the last two. It has one section per project worked on in
+the window, in the order of `coach --projects` (see
+[Coach](#coach-proposed-changes-to-your-setup)): its numbers, the first proposal with its
+change and evidence, how many more there are, the verdict on each fix applied to it or to
+a directory inside it, and its `coach --project` command. Projects with too few sessions to
+rank follow, then fixes applied in other directories, then the sessions that belong to no
+project. `project-check` runs first, so a fix that just regressed is already suggested
+again. The page saves no proposals: run a project's command, which does, then `coach apply
+--project`. The command names the window's end as a date, and a date covers that whole
+day, so for a `week` run without `--end` it starts its window later on the first day than
+the page did.
+
+Project fixes and their verdicts are always read from and written to
+`~/claude-weekly-insights`, where `coach apply` records them; `--out` moves only the page.
+With no project fix applied `project-check` is `skipped`, and with no session in the window
+`projects` is; with neither there is no page.
 
 A failed step does not hide the others: a failed insights run still aggregates, and
 a failed extract still aggregates the facets already on disk and says so. A project
-that cannot be read fails `project-check`, but the other projects are still judged and
-the page is still written, with the error in that project's section. The command
+that cannot be read fails `project-check` or `projects`, but the others are still judged
+and ranked, with the error in that project's section. If one of the two steps fails
+altogether the page shows the other's half and says why; if both do there is no page. The command
 exits nonzero if any step failed, and its last line of output is always the index
 path. `--skip-insights --skip-extract` runs offline. `--progress` is off by
 default because the memo sends your global `CLAUDE.md` to the model (see below); it
@@ -393,6 +405,33 @@ Flags for `coach`: the window flags of `failures`, plus `--json`,
 the suppressed proposals with their reasons) and `--no-learn` (rank without the
 history of applied fixes, as before learning, for comparison; it works with
 `--project` too).
+
+`--projects` ranks every project worked on in the window, the most avoidable failures per
+session first, each with its first proposal and the command that shows and saves the rest:
+
+```
+$ weekly-insights coach --projects --days 7 --end 2026-01-10
+coach  2026-01-03 .. 2026-01-10  (7d)  2 project(s), most avoidable failures per session first
+
+1. /work/demo-app  4 session(s), 6 failed call(s), 3 avoidable (0.75 per session), 1 to propose
+   R3 Read before editing (new)
+   weekly-insights coach --project '/work/demo-app' --days 7 --end '2026-01-10'
+
+too few sessions to rank (fewer than 3):
+
+2. /work/notes  1 session(s), 0 failed call(s), 0 avoidable (0.00 per session), 0 to propose
+   nothing new to propose
+   weekly-insights coach --project '/work/notes' --days 7 --end '2026-01-10'
+```
+
+Sessions are grouped by the directory they ran in. The outermost directory at or above it
+that holds a `.git` entry is the project, so a subdirectory counts toward its repository.
+A directory outside any repository counts toward the shortest recorded directory that
+contains it, unless that one holds repositories. The filesystem root, your home and
+everything above it, and the Claude config directory are never projects; their sessions
+are counted on a last line. A project whose directory no longer exists keeps its numbers
+and gets no proposal. `--projects` writes nothing, takes `--json`, `--no-learn` and
+`--claude-dir`, and refuses `--project`, `--draft`, `--dry-run` and `--all`.
 
 `--project DIR` scopes the coach to one project. DIR is made absolute and cleaned;
 the filesystem root and the Claude config directory itself are refused. Only the
@@ -592,7 +631,7 @@ A project fix's lines in `applied.jsonl` also carry `project`, the DIR its
 proposal names, and their `target` is the resolved path of `DIR/CLAUDE.md`. `coach
 check` and `coach history` without `--project`, the global learned ranking and drafts
 read only the global lines, so a project fix never changes their output. In the week
-bundle only `project-check` and its `projects.html` read the project lines;
+bundle only `project-check`, `projects` and their `projects.html` read the project lines;
 `coach.html`, the trend page and the `coach-check` step do not. `coach revert`
 without `--project` refuses a project fix and names the command that reverts it.
 

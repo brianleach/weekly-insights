@@ -1,15 +1,14 @@
 package main
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
 	"github.com/brianleach/weekly-insights/internal/store"
+	"github.com/brianleach/weekly-insights/internal/window"
 )
 
 // outcomesWorstFirst is the order the project-check reason counts them in.
@@ -22,7 +21,7 @@ var outcomesWorstFirst = []string{coach.OutcomeRegressed, coach.OutcomeRemoved, 
 // project whose directory is gone is not judged and gets no verdict line: an
 // unmounted disk is not a removed fix, and a removed verdict counts against
 // the kind of fix from then on.
-func weekProjectCheck(p store.Paths, cfg store.Config, reports string, now time.Time) ([]coach.ProjectSection, string, error) {
+func weekProjectCheck(p store.Paths, cfg store.Config, sel selectFunc, reports string, now time.Time) ([]coach.ProjectSection, string, error) {
 	dirs, err := coach.AppliedProjects(reports)
 	if err != nil {
 		return nil, "listing applied project fixes", err
@@ -35,12 +34,12 @@ func weekProjectCheck(p store.Paths, cfg store.Config, reports string, now time.
 	checked, gone, fixes := 0, 0, 0
 	outcomes := map[string]int{}
 	for _, dir := range dirs {
-		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		if !dirExists(dir) {
 			gone++
 			sections = append(sections, coach.ProjectSection{Dir: dir, NotJudged: "directory not found, not judged"})
 			continue
 		}
-		vs, err := runCoachCheckProject(p, cfg, reports, dir, now)
+		vs, err := runCoachCheckProject(p, cfg, sel, reports, dir, now)
 		if err != nil {
 			if firstErr == nil {
 				firstErr = fmt.Errorf("%s: %w", dir, err)
@@ -73,6 +72,69 @@ func weekProjectCheck(p store.Paths, cfg store.Config, reports string, now time.
 	}
 	return sections, fmt.Sprintf("%s in %s: %s%s", plural(fixes, "fix", "fixes"),
 		plural(checked, "project", "projects"), strings.Join(counts, ", "), notFound), nil
+}
+
+// projectsSteps is the project-check and projects steps and the page they
+// share.
+type projectsSteps struct {
+	checked     []coach.ProjectSection
+	checkReason string
+	checkErr    error
+	rankReason  string
+	rankErr     error
+	// page is empty when there is nothing to show.
+	page string
+}
+
+// runWeekProjects judges every applied project fix, then ranks the window's
+// projects as coach --projects does, so a fix that just regressed is already
+// suggested again. Either half can fail and leave the other's on the page.
+// All session metadata comes through sel. o.End is the window's end.
+//
+// Project fixes and their history are under the home directory, where coach
+// apply records them, whatever --out is.
+func runWeekProjects(p store.Paths, o window.Options, sel selectFunc, home, title, flags string, now time.Time) projectsSteps {
+	reports := filepath.Join(home, "claude-weekly-insights")
+	var w projectsSteps
+	w.checked, w.checkReason, w.checkErr = weekProjectCheck(p, o.Config, sel, reports, now)
+
+	rep, err := coachProjectsRun(p, o, sel, home, resolveClaudeDir("", home), reports, true)
+	empty := len(rep.Projects) == 0 && len(rep.Outside) == 0
+	page := coach.ProjectsPage{Title: title, Projects: rep.Projects, MinRanked: minRankedSessions, Checked: w.checked, Flags: flags}
+	judged := false
+	for _, s := range w.checked {
+		judged = judged || len(s.Verdicts) > 0
+	}
+	show := !empty || len(w.checked) > 0
+	switch {
+	case err != nil:
+		w.rankReason, w.rankErr, page.NotRanked = "ranking projects", err, err.Error()
+		show = judged || (w.checkErr == nil && len(w.checked) > 0)
+	case empty && show:
+		w.rankReason = "no sessions in this window, applied fixes only"
+	case empty:
+		w.rankReason = "skipped: no sessions in this window"
+	default:
+		change := 0
+		for _, r := range rep.Projects {
+			if r.Proposals > 0 {
+				change++
+			}
+		}
+		w.rankReason = fmt.Sprintf("%s, %d with something to change", plural(len(rep.Projects), "project", "projects"), change)
+		w.rankErr = rep.unread()
+	}
+	if w.checkErr != nil && len(w.checked) == 0 {
+		page.NotChecked = w.checkErr.Error()
+	}
+	if len(rep.Outside) > 0 {
+		n, dirs := rep.outsideText()
+		page.Outside = plural(n, "session", "sessions") + ": " + dirs
+	}
+	if show {
+		w.page = coach.ProjectsHTML(page)
+	}
+	return w
 }
 
 func plural(n int, one, many string) string {

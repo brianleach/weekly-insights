@@ -2,14 +2,20 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"html"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
 	"github.com/brianleach/weekly-insights/internal/store"
+	"github.com/brianleach/weekly-insights/internal/window"
 )
 
 // week reads the real clock, so these fixes are proposed from the window
@@ -69,6 +75,12 @@ func (w *weekProjects) run(extra ...string) (weekBundle, string, error) {
 	return readBundle(w.t, dir), dir, err
 }
 
+// weekArgs are the arguments that make coach --projects cover the same
+// window with the same exclusions.
+func (w *weekProjects) weekArgs() []string {
+	return []string{"--root", w.root, "--config", filepath.Join(w.home, "config.json"), "--days", "7", "--end", w.end()}
+}
+
 func (w *weekProjects) checkLines(dir string) []string {
 	w.t.Helper()
 	b, err := os.ReadFile(filepath.Join(w.reports(), "coach", "projects", coach.ProjectKey(dir), "checks.jsonl"))
@@ -90,6 +102,309 @@ func stepNamed(t *testing.T, m weekBundle, name string) weekStep {
 	}
 	t.Fatalf("no step %s in %+v", name, m.Steps)
 	return weekStep{}
+}
+
+// pageSection is the page from the one heading of dir to the next heading.
+func pageSection(t *testing.T, page, dir string) string {
+	t.Helper()
+	head := "<h2>" + html.EscapeString(dir) + "</h2>"
+	if n := strings.Count(page, head); n != 1 {
+		t.Fatalf("%d sections for %s, want one:\n%s", n, dir, page)
+	}
+	_, after, _ := strings.Cut(page, head)
+	s, _, _ := strings.Cut(after, "<h2")
+	return s
+}
+
+// TestWeekProjectsPageMatchesCoachProjects is the deciding test: the page has
+// the projects of coach --projects in its order, with its numbers and first
+// proposals, and every directory once.
+func TestWeekProjectsPageMatchesCoachProjects(t *testing.T) {
+	w := newWeekProjects(t)
+	after := w.base.AddDate(0, 0, 11).Add(10 * time.Hour)
+	beta := w.fix("beta", 5)
+	alpha := w.repo("alpha")
+	web := w.fix("alpha/web", 4)
+	old := w.fix("old", 0)
+	gamma, small := w.work("gamma"), w.work("small")
+	for _, d := range []string{gamma, small} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 4; i++ {
+		w.add(gamma, after, nil, missingPath, editBeforeRead)
+	}
+	w.week(small, after, 1, 1)
+	w.week(w.home, after, 2, 0)
+	// Nothing ran in old this week, so only its verdict is left.
+	metas, _ := filepath.Glob(filepath.Join(w.root, "session-meta", "*.json"))
+	for _, m := range metas {
+		b := readFile(t, m)
+		if strings.Contains(b, `"`+old+`"`) && strings.Contains(b, after.Format("2006-01-02")) {
+			if err := os.Remove(m); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	proposals := func() string {
+		names, _ := filepath.Glob(filepath.Join(w.reports(), "coach", "projects", "*", "*"))
+		var out strings.Builder
+		for _, n := range names {
+			if filepath.Base(n) != "checks.jsonl" {
+				fmt.Fprintf(&out, "%s\n%s\n", n, readFile(t, n))
+			}
+		}
+		return out.String()
+	}
+	before := proposals()
+
+	m, dir, err := w.run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if proposals() != before {
+		t.Error("the run changed a project's proposals")
+	}
+	want := weekStep{Name: "projects", Status: "ok", Reason: "4 projects, 4 with something to change", File: "projects.html"}
+	if got := stepNamed(t, m, "projects"); got != want {
+		t.Errorf("step %+v, want %+v", got, want)
+	}
+	if !strings.Contains(readFile(t, filepath.Join(dir, "index.html")), `<a href="projects.html">projects</a>`) {
+		t.Error("index.html does not link the page from the step")
+	}
+	page := readFile(t, filepath.Join(dir, "projects.html"))
+
+	out, err := captureStdout(t, func() error { return cmdCoach(append(w.weekArgs(), "--projects", "--json")) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rep projectsReport
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatal(err)
+	}
+	wantHeads := []string{}
+	for _, r := range rep.Projects {
+		if !r.Ranked {
+			wantHeads = append(wantHeads, "Too few sessions to rank (fewer than 3)")
+		}
+		wantHeads = append(wantHeads, r.Project)
+		s := pageSection(t, page, r.Project)
+		for _, x := range []string{
+			fmt.Sprintf("<b>%.2f avoidable failures per session</b> &middot; %s &middot; %d failed calls, %d avoidable",
+				r.AvoidablePerSession, plural(r.Sessions, "session", "sessions"), r.Failures, r.Avoidable),
+			"<h3>" + r.Top.Title + " <span class=\"muted\">" + r.Top.ID + " " + r.Top.Rule + " &middot; " + r.Top.Status + "</span></h3>",
+			"<p>" + r.Top.Evidence.Summary() + "</p><pre>" + html.EscapeString(r.Top.Change) + "</pre>",
+		} {
+			if !strings.Contains(s, x) {
+				t.Errorf("%s: no %q in\n%s", r.Project, x, s)
+			}
+		}
+		if more := fmt.Sprintf("<p class=\"muted\">%d more to propose</p>", r.Proposals-1); strings.Contains(s, more) != (r.Proposals > 1) {
+			t.Errorf("%s: %d proposals, section\n%s", r.Project, r.Proposals, s)
+		}
+	}
+	wantHeads = append(wantHeads, "Fixes applied in other directories", old, "Sessions in no project")
+	var heads []string
+	for _, h := range regexp.MustCompile(`<h2[^>]*>(.*?)</h2>`).FindAllStringSubmatch(page, -1) {
+		heads = append(heads, html.UnescapeString(h[1]))
+	}
+	if strings.Join(heads, "\n") != strings.Join(wantHeads, "\n") {
+		t.Errorf("sections:\n%s\nwant:\n%s", strings.Join(heads, "\n"), strings.Join(wantHeads, "\n"))
+	}
+	if rep.Projects[0].Project != gamma || rep.Projects[0].Proposals != 2 || rep.Projects[1].Project != beta ||
+		rep.Projects[1].Top.Status != coach.StatusReapplySuggested || rep.Projects[2].Project != alpha || rep.Projects[3].Project != small {
+		t.Fatalf("the fixture does not cover the cases: %+v", rep.Projects)
+	}
+	if s := pageSection(t, page, beta); !strings.Contains(s, "6 to 15") || strings.Contains(s, "<p>In ") {
+		t.Errorf("beta:\n%s", s)
+	}
+	if s := pageSection(t, page, alpha); !strings.Contains(s, "<p>In "+web+":</p>") || !strings.Contains(s, "6 to 12") ||
+		!strings.Contains(s, "coach --project &#39;"+web+"&#39; --days 7 ") {
+		t.Errorf("a fix in a subdirectory:\n%s", s)
+	}
+	if s := pageSection(t, page, old); !strings.Contains(s, "<table>") || strings.Contains(s, "<pre>") {
+		t.Errorf("a project with no sessions:\n%s", s)
+	}
+	if !strings.Contains(page, "<p>2 sessions: "+w.home+" (2)</p>") {
+		t.Error("the sessions in no project are not on the page")
+	}
+
+	// The printed command finds the proposal the page names, and saves it for
+	// coach apply.
+	line := html.UnescapeString(regexp.MustCompile(`<pre>weekly-insights (.*)</pre>`).FindStringSubmatch(pageSection(t, page, gamma))[1])
+	argv, err := exec.Command("sh", "-c", `printf '%s\n' `+line).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Split(strings.TrimSpace(string(argv)), "\n")
+	if _, err := captureStdout(t, func() error { return cmdCoach(args[1:]) }); err != nil {
+		t.Fatalf("%q: %v", args, err)
+	}
+	if out, err := w.apply("apply", rep.Projects[0].Top.ID, "--project", gamma); err != nil || !strings.Contains(out, "dry run") {
+		t.Errorf("coach apply after the printed command: %v\n%s", err, out)
+	}
+}
+
+// steps runs the two project steps directly, through sel.
+func (w *weekProjects) steps(sel selectFunc) projectsSteps {
+	o := window.Options{Days: 7, End: w.base.AddDate(0, 0, 15).Add(-time.Second)}
+	return runWeekProjects(w.paths(), o, sel, w.home, "t", " --days 7", time.Now().UTC())
+}
+
+// TestWeekProjectsLoadsMetadataOnce removes the metadata once it is read:
+// both steps must still see every window.
+func TestWeekProjectsLoadsMetadataOnce(t *testing.T) {
+	w := newWeekProjects(t)
+	beta := w.fix("beta", 5)
+	sel := loadedOnce(w.paths())
+	if _, err := sel(window.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(w.paths().SessionMeta()); err != nil {
+		t.Fatal(err)
+	}
+	got := w.steps(sel)
+	if got.checkErr != nil || got.rankErr != nil || got.checkReason != "1 fix in 1 project: 1 regressed" ||
+		got.rankReason != "1 project, 1 with something to change" || !strings.Contains(pageSection(t, got.page, beta), "6 to 15") {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestWeekProjectsHalvesFail(t *testing.T) {
+	rankFails := func(w *weekProjects) {
+		// The global checks.jsonl is read by the ranking only.
+		writeFile(w.t, filepath.Join(w.reports(), "coach", "checks.jsonl"), "{\n")
+	}
+	checkFails := func(w *weekProjects) {
+		if err := os.Remove(w.files["alpha/web"]); err != nil {
+			w.t.Fatal(err)
+		}
+		if err := os.Mkdir(w.files["alpha/web"], 0o700); err != nil {
+			w.t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name        string
+		breaks      []func(*weekProjects)
+		check, rank string // status of each step
+		has, hasNot string
+	}{
+		{"ranking", []func(*weekProjects){rankFails}, "ok", "failed", "6 to 12", "avoidable failures per session"},
+		{"check", []func(*weekProjects){checkFails}, "failed", "ok", "check failed: ", "6 to 12"},
+		{"both", []func(*weekProjects){rankFails, checkFails}, "failed", "failed", "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWeekProjects(t)
+			w.repo("alpha")
+			web := w.fix("alpha/web", 4)
+			for _, b := range c.breaks {
+				b(w)
+			}
+			m, dir, err := w.run()
+			if err == nil {
+				t.Error("week passed")
+			}
+			file := "projects.html"
+			if c.has == "" {
+				file = ""
+			}
+			check, rank := stepNamed(t, m, "project-check"), stepNamed(t, m, "projects")
+			if check.Status != c.check || rank.Status != c.rank || check.File != file || rank.File != file {
+				t.Errorf("steps %+v, %+v", check, rank)
+			}
+			if c.rank == "failed" && !strings.HasPrefix(rank.Reason, "ranking projects: ") {
+				t.Errorf("reason %q", rank.Reason)
+			}
+			b, err := os.ReadFile(filepath.Join(dir, "projects.html"))
+			if file == "" {
+				if !os.IsNotExist(err) || strings.Contains(readFile(t, filepath.Join(dir, "index.html")), "projects.html") {
+					t.Errorf("a page or a link with nothing to show: %v", err)
+				}
+				return
+			}
+			page := string(b)
+			if err != nil || !strings.Contains(page, c.has) || strings.Contains(page, c.hasNot) {
+				t.Errorf("%v, page:\n%s", err, page)
+			}
+			if c.rank == "failed" && (!strings.Contains(page, "The projects could not be ranked") ||
+				!strings.Contains(pageSection(t, page, web), "<pre>weekly-insights coach --project ")) {
+				t.Errorf("the page does not say the ranking is missing, or lost the command:\n%s", page)
+			}
+		})
+	}
+}
+
+// TestWeekProjectsListingFails keeps the ranking when applied.jsonl is broken
+// and only sessions in no project need no record from it.
+func TestWeekProjectsListingFails(t *testing.T) {
+	w := newWeekProjects(t)
+	w.week(w.home, w.base.AddDate(0, 0, 11), 1, 0)
+	if err := os.MkdirAll(filepath.Join(w.reports(), "coach"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(w.reports(), "coach", "applied.jsonl"), "{\n")
+	got := w.steps(loadedOnce(w.paths()))
+	if got.checkErr == nil || got.rankErr != nil || !strings.Contains(got.page, "Applied fixes could not be checked: ") ||
+		!strings.Contains(got.page, "1 session: ") {
+		t.Errorf("%+v", got)
+	}
+	load := errors.New("no <metadata>")
+	if got := w.steps(func(window.Options) (window.Result, error) { return window.Result{}, load }); got.page != "" ||
+		!errors.Is(got.rankErr, load) {
+		t.Errorf("without metadata: %+v", got)
+	}
+}
+
+func TestWeekProjectsEmptyWindow(t *testing.T) {
+	w := newWeekProjects(t)
+	m, dir, err := w.run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := weekStep{Name: "projects", Status: "skipped", Reason: "no sessions in this window"}
+	if got := stepNamed(t, m, "projects"); got != want {
+		t.Errorf("step %+v, want %+v", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "projects.html")); !os.IsNotExist(err) {
+		t.Errorf("a page for an empty week: %v", err)
+	}
+
+	alpha := w.fix("alpha", 0)
+	cfg := filepath.Join(w.home, "config.json")
+	stdout, err := captureStdout(t, func() error {
+		return cmdWeek([]string{"--root", w.root, "--config", cfg, "--end", w.base.AddDate(0, 0, 28).Format("2006-01-02"), "--skip-insights", "--skip-extract"})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir = filepath.Dir(strings.TrimSpace(stdout))
+	want = weekStep{Name: "projects", Status: "ok", Reason: "no sessions in this window, applied fixes only", File: "projects.html"}
+	if got := stepNamed(t, readBundle(t, dir), "projects"); got != want {
+		t.Errorf("step %+v, want %+v", got, want)
+	}
+	page := readFile(t, filepath.Join(dir, "projects.html"))
+	if !strings.Contains(page, "No sessions in this window.") || !strings.Contains(pageSection(t, page, alpha), "6 to 0") {
+		t.Errorf("page:\n%s", page)
+	}
+}
+
+// TestWeekCommandFlags makes the page's commands work later and elsewhere.
+func TestWeekCommandFlags(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := weekCommandFlags(commonFlags{days: 14, config: "it's.json", root: "data", includeScratch: true}, "2026-01-10")
+	want := " --days 14 --end '2026-01-10' --config '" + wd + `/it'\''s.json' --root '` + wd + "/data' --include-scratch"
+	if err != nil || got != want {
+		t.Errorf("%q, %v, want %q", got, err, want)
+	}
+	if got, _ := weekCommandFlags(commonFlags{days: 7}, "2026-01-10"); got != " --days 7 --end '2026-01-10'" {
+		t.Errorf("no flags given: %q", got)
+	}
 }
 
 func TestWeekChecksEveryProject(t *testing.T) {
@@ -147,8 +462,10 @@ func TestWeekProjectDirectoryGone(t *testing.T) {
 	if got := w.checkLines(beta); got != nil {
 		t.Errorf("a verdict was written for a missing directory: %q", got)
 	}
-	if !strings.Contains(readFile(t, filepath.Join(dir, "projects.html")), "directory not found, not judged") {
-		t.Error("the page does not say the directory was not found")
+	s := pageSection(t, readFile(t, filepath.Join(dir, "projects.html")), beta)
+	if !strings.Contains(s, "directory not found, not judged") || !strings.Contains(s, "directory not found, nothing proposed") ||
+		strings.Contains(s, "<pre>") {
+		t.Errorf("the page does not say the directory was not found, or suggests a fix:\n%s", s)
 	}
 
 	if err := os.RemoveAll(alpha); err != nil {
@@ -191,8 +508,14 @@ func TestWeekProjectErrorDoesNotStopTheRest(t *testing.T) {
 	if got := w.checkLines(alpha); got != nil {
 		t.Errorf("the broken project: %q", got)
 	}
+	// The ranking reads the same files, and keeps the other projects too.
+	if s := stepNamed(t, m, "projects"); s.Status != "failed" || s.File != "projects.html" ||
+		s.Reason != "4 projects, 0 with something to change: 2 project(s) could not be read; see their rows" {
+		t.Errorf("step %+v", s)
+	}
 	page := readFile(t, filepath.Join(dir, "projects.html"))
-	if !strings.Contains(page, "<h2>"+alpha+"</h2>\n<p class=\"muted\">check failed: ") || !strings.Contains(page, "6 to 0") {
+	if s := pageSection(t, page, alpha); !strings.Contains(s, "<p class=\"muted\">check failed: ") ||
+		!strings.Contains(s, "could not be read: ") || !strings.Contains(page, "6 to 0") {
 		t.Errorf("page:\n%s", page)
 	}
 	if !strings.Contains(readFile(t, filepath.Join(dir, "index.html")), `href="projects.html"`) {
@@ -264,8 +587,8 @@ func TestWeekProjectCheckSkipsRevertedFixes(t *testing.T) {
 	if got := stepNamed(t, m, "project-check"); got != want {
 		t.Errorf("step %+v, want %+v", got, want)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "projects.html")); !os.IsNotExist(err) {
-		t.Errorf("a page with no project fix: %v", err)
+	if s := pageSection(t, readFile(t, filepath.Join(dir, "projects.html")), alpha); strings.Contains(s, "Applied fixes") {
+		t.Errorf("a reverted fix is on the page:\n%s", s)
 	}
 	if got := w.checkLines(alpha); got != nil {
 		t.Errorf("a reverted fix was judged: %q", got)
@@ -278,7 +601,7 @@ func TestWeekProjectCheckBrokenRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(h.reports(), "coach", "applied.jsonl"), "{broken\n")
-	sections, reason, err := weekProjectCheck(h.paths(), store.Config{}, h.reports(), projectNow)
+	sections, reason, err := weekProjectCheck(h.paths(), store.Config{}, loadedOnce(h.paths()), h.reports(), projectNow)
 	if err == nil || sections != nil || reason != "listing applied project fixes" {
 		t.Errorf("sections %+v, reason %q, error %v", sections, reason, err)
 	}
@@ -292,8 +615,8 @@ func TestWeekEscapesProjectDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := readFile(t, filepath.Join(dir, "projects.html"))
-	if strings.Contains(page, "<b>") || !strings.Contains(page, "/work/&lt;b&gt;it&#39;s</h2>") ||
-		!strings.Contains(page, `/work/&lt;b&gt;it&#39;\&#39;&#39;s&#39;</pre>`) {
+	if strings.Contains(page, "<b>it") || !strings.Contains(page, "/work/&lt;b&gt;it&#39;s</h2>") ||
+		!strings.Contains(page, `/work/&lt;b&gt;it&#39;\&#39;&#39;s&#39; --days 7 `) {
 		t.Errorf("page:\n%s", page)
 	}
 }
@@ -323,7 +646,7 @@ func TestWeekGlobalPagesIgnoreProjectFixes(t *testing.T) {
 			t.Fatal(err)
 		}
 		step, _ := json.Marshal(stepNamed(t, m, "coach-check"))
-		return map[string]string{"coach-check": string(step), "coach.html": readFile(t, filepath.Join(dir, "coach.html")),
+		return map[string]string{"coach-check": string(step), "weekly.html": readFile(t, filepath.Join(dir, "weekly.html")), "coach.html": readFile(t, filepath.Join(dir, "coach.html")),
 			"trend.html": readFile(t, filepath.Join(dir, "trend.html"))}
 	}
 	pages() // saves the window's snapshot, so the two compared runs start alike

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
-	"unicode"
 )
 
 // OutcomeReverted and OutcomeUnchecked are episode outcomes that no check
@@ -587,13 +586,13 @@ func ProjectsHistoryText(h ProjectsHistory) string {
 	}
 	var b strings.Builder
 	for _, p := range h.Projects {
-		b.WriteString(printable(p.Project))
+		b.WriteString(Printable(p.Project))
 		if !p.Found {
 			b.WriteString("  (directory not found)")
 		}
 		b.WriteString("\n")
 		if p.History == nil {
-			fmt.Fprintf(&b, "  error: %s\n\n", printable(p.Error))
+			fmt.Fprintf(&b, "  error: %s\n\n", Printable(p.Error))
 			continue
 		}
 		tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
@@ -602,7 +601,7 @@ func ProjectsHistoryText(h ProjectsHistory) string {
 			if title == "" {
 				title = "-"
 			}
-			fmt.Fprintf(tw, "  %s\t%s\t%s\tapplied %s\n", printable(f.ID), printable(title), printable(f.lastOutcome()),
+			fmt.Fprintf(tw, "  %s\t%s\t%s\tapplied %s\n", Printable(f.ID), Printable(title), Printable(f.lastOutcome()),
 				plural(len(f.Episodes), "time", "times"))
 		}
 		tw.Flush()
@@ -612,7 +611,7 @@ func ProjectsHistoryText(h ProjectsHistory) string {
 		tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 		fmt.Fprintln(tw, kindColumns+"\tPROJECTS")
 		for _, k := range h.Kinds {
-			fmt.Fprintf(tw, "%s\t%s\t%d\n", printable(k.Kind), k.counts(), k.Projects)
+			fmt.Fprintf(tw, "%s\t%s\t%d\n", Printable(k.Kind), k.counts(), k.Projects)
 		}
 		tw.Flush()
 		b.WriteString("\n")
@@ -621,7 +620,7 @@ func ProjectsHistoryText(h ProjectsHistory) string {
 			if k.Decided >= minAcrossDecided && k.decidedIn >= minAcrossProjects {
 				said = true
 				fmt.Fprintf(&b, "%s: %d of %d decided held or stuck, in %d projects\n",
-					printable(k.Kind), k.Holding+k.Stuck, k.Decided, k.decidedIn)
+					Printable(k.Kind), k.Holding+k.Stuck, k.Decided, k.decidedIn)
 			}
 		}
 		if said {
@@ -630,21 +629,5 @@ func ProjectsHistoryText(h ProjectsHistory) string {
 		b.WriteString("OTHER counts not_yet, unmeasurable and unchecked.\n")
 	}
 	b.WriteString("For reading only: each project still learns only from its own fixes.\n")
-	return b.String()
-}
-
-// printable is s with every character that does not print as \ooo escapes of
-// its bytes, so a path or title cannot move the cursor or break a column.
-func printable(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if unicode.IsPrint(r) {
-			b.WriteRune(r)
-			continue
-		}
-		for _, c := range []byte(string(r)) {
-			fmt.Fprintf(&b, `\%03o`, c)
-		}
-	}
 	return b.String()
 }

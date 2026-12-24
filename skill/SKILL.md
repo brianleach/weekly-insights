@@ -26,8 +26,9 @@ weekly-insights week --days 7 --open
 ```
 
 That writes one bundle directory with the report, facet extraction, the snapshot,
-the weekly and trend pages, the failures summary, the coach proposals and the
-`coach check` verdicts on fixes applied earlier. Print the index path it returns.
+the weekly and trend pages, the failures summary, the coach proposals, the
+`coach check` verdicts on fixes applied earlier, and `projects.html`: every project in
+the window, worst first, with its next fix and the command to run for it. Print the index path it returns.
 Add `--progress` only when the user asks for the progress memo, since it sends
 their global CLAUDE.md to the model.
 

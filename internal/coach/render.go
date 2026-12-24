@@ -123,14 +123,17 @@ func HTMLWith(r Result, verdicts []Verdict, title string) string {
 }
 
 // writePageHead opens a coach page: the document head, its style and the title.
-func writePageHead(b *strings.Builder, title string) {
+func writePageHead(b *strings.Builder, title string) { writeHead(b, title, "") }
+
+// writeHead is writePageHead with extra markup at the end of the head.
+func writeHead(b *strings.Builder, title, extra string) {
 	t := html.EscapeString(title)
 	fmt.Fprintf(b, `<!doctype html><html><head><meta charset="utf-8"><title>%s</title>
 <style>body{font:15px/1.5 system-ui,sans-serif;max-width:52rem;margin:2rem auto;padding:0 1rem}
 pre{background:#f2f4f7;padding:.5rem;white-space:pre-wrap}td,th{padding:.2rem .6rem .2rem 0;text-align:left;vertical-align:top}.muted{color:#667085}
 .badge{background:#fef0c7;color:#93370d;border-radius:.3rem;padding:0 .4rem;font-size:13px}</style>
-</head><body><h1>%s</h1>
-`, t, t)
+%s</head><body><h1>%s</h1>
+`, t, extra, t)
 }
 
 // writeVerdictTable is the applied fixes and their verdicts, one row each.
