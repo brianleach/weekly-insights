@@ -38,6 +38,7 @@ weekly-insights coach --days 7          # ranked proposals with IDs; reads only
 weekly-insights coach apply <id>        # dry run: prints the exact diff
 weekly-insights coach check             # verdicts on fixes already applied
 weekly-insights coach history           # what stuck, per fix and per kind; reads only
+weekly-insights coach --projects        # every project in the window, worst first, with its top fix; writes nothing
 weekly-insights coach --project DIR     # proposals for DIR/CLAUDE.md from DIR's sessions; reads only
 weekly-insights coach apply --project DIR <id>    # dry run of a project fix
 weekly-insights coach revert --project DIR <id>   # dry run of its undo

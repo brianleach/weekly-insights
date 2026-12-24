@@ -10,8 +10,10 @@
 - **Your global `~/.claude/CLAUDE.md`.** `progress` reads it and sends it to the
   model as part of the prompt (see Network below).
 - **A project's `CLAUDE.md`.** `coach --project DIR` reads `DIR/CLAUDE.md` locally
-  to mark fixes already present. It is written only by `coach apply --project DIR
-  --write` and its `coach revert --project DIR --write`, which resolve DIR first and
+  to mark fixes already present. `coach --projects` reads the `CLAUDE.md` of every
+  project it lists, checks for a `.git` entry in and above each recorded session path,
+  writes nothing and sends nothing. A project's `CLAUDE.md` is written only by
+  `coach apply --project DIR --write` and its `coach revert --project DIR --write`, which resolve DIR first and
   refuse a target that is or reaches the global `CLAUDE.md` or leaves DIR.
   `coach check --project DIR` opens no `CLAUDE.md` but the target file recorded at
   apply time, judges from that project's sessions only, and sends nothing. If that

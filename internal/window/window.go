@@ -54,8 +54,36 @@ type Result struct {
 	OtherProject int
 }
 
+// Loaded is every session's metadata, read once so that several windows can
+// be selected from it.
+type Loaded struct {
+	paths   store.Paths
+	metas   []model.SessionMeta
+	derived map[string]bool
+}
+
+// Load reads the session-meta cache, and the transcripts it has no record for.
+func Load(p store.Paths) (Loaded, error) {
+	metas, err := p.LoadAllMeta()
+	if err != nil {
+		return Loaded{}, fmt.Errorf("loading session metadata: %w", err)
+	}
+	metas, derived := withUncached(p, metas)
+	return Loaded{paths: p, metas: metas, derived: derived}, nil
+}
+
 // Select reads the session-meta cache and returns the sessions in the window.
 func Select(p store.Paths, o Options) (Result, error) {
+	l, err := Load(p)
+	if err != nil {
+		return Result{}, err
+	}
+	return l.Select(o), nil
+}
+
+// Select returns the sessions in the window. It reads their facets from disk
+// and no metadata.
+func (l Loaded) Select(o Options) Result {
 	days := o.Days
 	if days <= 0 {
 		days = DefaultDays
@@ -67,18 +95,12 @@ func Select(p store.Paths, o Options) (Result, error) {
 	end = end.UTC()
 	start := end.AddDate(0, 0, -days)
 
-	metas, err := p.LoadAllMeta()
-	if err != nil {
-		return Result{}, fmt.Errorf("loading session metadata: %w", err)
-	}
-	metas, derived := withUncached(p, metas)
-
 	project := ""
 	if o.Project != "" {
 		project = filepath.Clean(o.Project)
 	}
 	res := Result{Start: start, End: end}
-	for _, m := range metas {
+	for _, m := range l.metas {
 		ts, ok := parseStart(m.StartTime)
 		// A record with no usable timestamp cannot be placed in any window, so
 		// it is dropped rather than guessed at.
@@ -86,7 +108,7 @@ func Select(p store.Paths, o Options) (Result, error) {
 			continue
 		}
 		res.All = append(res.All, m)
-		if derived[m.SessionID] {
+		if l.derived[m.SessionID] {
 			res.Derived++
 		}
 		if !o.IncludeScratch && o.Config.Excluded(m.ProjectPath) {
@@ -101,7 +123,7 @@ func Select(p store.Paths, o Options) (Result, error) {
 		if !isSubstantive(m) {
 			continue
 		}
-		f, src := p.LoadFacets(m.SessionID)
+		f, src := l.paths.LoadFacets(m.SessionID)
 		res.Substantive = append(res.Substantive, model.Session{Meta: m, Facets: f, FacetSource: src})
 	}
 
@@ -112,7 +134,7 @@ func Select(p store.Paths, o Options) (Result, error) {
 		b, _ := parseStart(res.Substantive[j].Meta.StartTime)
 		return a.Before(b)
 	})
-	return res, nil
+	return res
 }
 
 // withUncached appends a summarized record for every transcript that has no

@@ -75,6 +75,8 @@ Commands:
               coach check judges each applied fix against the weeks after it;
               coach history shows what stuck, per fix and per kind of fix;
               coach --draft asks your own claude -p for fixes no rule covers;
+              coach --projects ranks every project in the window, worst first, each
+              with its top fix and the command for the rest (writes nothing);
               coach --project DIR proposes fixes for DIR/CLAUDE.md from DIR's sessions;
               coach apply --project DIR <id> and coach revert --project DIR <id>
               apply and undo them in DIR/CLAUDE.md, --write to act;
