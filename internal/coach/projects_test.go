@@ -53,7 +53,7 @@ func TestProjectsHTML(t *testing.T) {
 		{Dir: "/work/z", Verdicts: v(OutcomeRemoved, "a <b> reason")},
 		{Dir: "/work/<b>it's", Verdicts: v(OutcomeRegressed, "6 to 15")},
 	}
-	page := ProjectsHTML(in, "Week <1>")
+	page := ProjectsHTML(ProjectsPage{Title: "Week <1>", Checked: in, NotRanked: "no <reason>"})
 	if in[0].Dir != "/work/c" {
 		t.Error("the caller's slice was reordered")
 	}
@@ -97,8 +97,56 @@ func TestProjectsHTML(t *testing.T) {
 		return s[a:b]
 	}
 	one := in[2:3]
-	if a, b := table(ProjectsHTML(one, "t")), table(HTMLWith(Result{}, one[0].Verdicts, "t")); a != b {
+	if a, b := table(ProjectsHTML(ProjectsPage{Title: "t", Checked: one})), table(HTMLWith(Result{}, one[0].Verdicts, "t")); a != b {
 		t.Errorf("tables differ:\n%s\n%s", a, b)
+	}
+}
+
+// TestProjectsHTMLSections places every directory once: its own fixes and
+// those of a directory inside it with the project, and any other after.
+func TestProjectsHTMLSections(t *testing.T) {
+	at := time.Date(2026, 1, 11, 9, 0, 0, 0, time.UTC)
+	v := func(outcome, reason string) []Verdict {
+		return []Verdict{{ID: "9d41e07c2b3a", Rule: RuleHarness, Title: "Read first", AppliedAt: at, Outcome: outcome, Reason: reason}}
+	}
+	top := &Proposal{ID: "aaaaaaaaaaaa", Rule: RuleShell, Title: "Check <paths> & 'more'", Status: StatusNew, Change: "- a < b & 'c'"}
+	page := ProjectsHTML(ProjectsPage{Title: "t", MinRanked: 3, Flags: " --days 7", Outside: "1 session: /home/<x> (1)",
+		Projects: []ProjectRow{
+			{Project: "/w/z\x1b", Found: true, Ranked: true, Sessions: 4, Failures: 1, Avoidable: 1, AvoidablePerSession: 0.25, Proposals: 3, Top: top},
+			{Project: "/w/app", Found: true, Ranked: true, Sessions: 3, Error: "open <it>"},
+			{Project: "/w/few", Found: true, Sessions: 1},
+			{Project: "/w/gone", Sessions: 1},
+		},
+		Checked: []ProjectSection{
+			{Dir: "/w/app", Verdicts: v(OutcomeStuck, "own")},
+			{Dir: "/w/app-other", Verdicts: v(OutcomeStuck, "sibling")},
+			{Dir: "/w/app/web", Verdicts: v(OutcomeRemoved, "nested & 'so'")},
+			{Dir: "/w/late", Verdicts: v(OutcomeRegressed, "late")},
+		}})
+	last := -1
+	for _, want := range []string{
+		`<h2>/w/z\033</h2>`, "<b>0.25 avoidable failures per session</b> &middot; 4 sessions &middot; 1 failed call, 1 avoidable",
+		"Check &lt;paths&gt; &amp; &#39;more&#39;", "<pre>- a &lt; b &amp; &#39;c&#39;</pre>", "2 more to propose",
+		"<pre>weekly-insights coach --project &#34;$(printf &#39;/w/z\\033&#39;)&#34; --days 7</pre>",
+		"<h2>/w/app</h2>", "could not be read: open &lt;it&gt;", "<h3>Applied fixes</h3>", "own", "<p>In /w/app/web:</p>", "nested &amp; &#39;so&#39;",
+		"<pre>weekly-insights coach --project &#39;/w/app/web&#39; --days 7</pre>", "<pre>weekly-insights coach --project &#39;/w/app&#39; --days 7</pre>",
+		"Too few sessions read to rank (fewer than 3)", "<h2>/w/few</h2>", "nothing new to propose",
+		"<h2>/w/gone</h2>", "directory not found, nothing proposed",
+		"Fixes applied in other directories", "<h2>/w/late</h2>", "<h2>/w/app-other</h2>", "sibling",
+		"Sessions in no project", "1 session: /home/&lt;x&gt; (1)",
+	} {
+		i := strings.Index(page, strings.ReplaceAll(want, `\\`, `\`))
+		if i <= last {
+			t.Errorf("%q at %d, want it after %d in\n%s", want, i, last, page)
+		}
+		last = i
+	}
+	// The gone project and those with no sessions get no command.
+	if n := strings.Count(page, "weekly-insights coach --project"); n != 4 {
+		t.Errorf("%d commands, want 4", n)
+	}
+	if n := strings.Count(page, "/w/app/web:"); n != 1 {
+		t.Errorf("%d sections for the subdirectory", n)
 	}
 }
 
@@ -114,11 +162,15 @@ func TestShellQuote(t *testing.T) {
 		ran++
 		for _, dir := range []string{
 			"/work/app", "/work/it's", "/work/$(touch x)`id`", `/work/a\b "q" %s *`, "/work/caf\u00e9",
-			"/work/a\nb", "/work/a\x03\x1b[201~\nid; 'q' $HOME %d \\n", "/work/\u202egnp", "/work/a\x017",
+			"/work/a\nb", "/work/a\x03\x1b[201~\nid; 'q' $HOME %d \\n", "/work/a\xff!b", "/work/!!\x01 !id", "/work/\u202egnp", "/work/a\x017",
 		} {
-			q := shellQuote(dir)
+			q := ShellQuote(dir)
 			if strings.ContainsFunc(q, func(r rune) bool { return r < ' ' || r == 0x7f }) {
 				t.Errorf("a control character is left in %q", q)
+			}
+			// An interactive shell would expand it inside the double quotes.
+			if strings.HasPrefix(q, `"`) && strings.Contains(q, "!") {
+				t.Errorf("a history character is left in %q", q)
 			}
 			out, err := exec.Command(bin, "-c", `printf '%s|' `+q).Output()
 			if err != nil || string(out) != dir+"|" {
@@ -128,5 +180,36 @@ func TestShellQuote(t *testing.T) {
 	}
 	if ran == 0 {
 		t.Skip("no shell on PATH")
+	}
+}
+
+// TestNewTrend compares only the last two windows, never an older one, and
+// calls a window that is not 7 days a window.
+func TestNewTrend(t *testing.T) {
+	w := func(sessions, read, avoidable int) TrendWindow {
+		return TrendWindow{Sessions: sessions, SessionsRead: read, Avoidable: avoidable}
+	}
+	for _, c := range []struct {
+		windows []TrendWindow
+		days    int
+		change  string
+		text    string
+	}{
+		{[]TrendWindow{w(3, 3, 9), w(3, 3, 3), w(3, 3, 6)}, 7, ChangeHigher, "2.00 avoidable per session, higher (3.00, 1.00 the weeks before)"},
+		{[]TrendWindow{w(3, 3, 9), w(3, 3, 3), w(3, 3, 6)}, 14, ChangeHigher, "2.00 avoidable per session, higher (3.00, 1.00 the windows before)"},
+		{[]TrendWindow{w(3, 3, 9), w(7, 2, 0), w(3, 3, 6)}, 7, "", "2.00 avoidable per session, not compared: transcripts missing for 5 of 7 sessions last week (3.00, - from 7 sessions the weeks before)"},
+		{[]TrendWindow{w(3, 3, 9), w(1, 0, 0), w(3, 3, 6)}, 30, "", "2.00 avoidable per session, not compared: 1 session in the window before (3.00, - from 1 session the windows before)"},
+		{[]TrendWindow{w(3, 3, 9), w(1, 1, 0), w(4, 2, 6)}, 30, "", "- avoidable per session, not compared: transcripts missing for 2 of 4 sessions in this window (3.00, - from 1 session the windows before)"},
+	} {
+		tr := NewTrend(c.windows, 3, c.days)
+		change := ""
+		if tr.Change != nil {
+			change = *tr.Change
+		}
+		cur := tr.Windows[2]
+		r := ProjectRow{Ranked: cur.AvoidablePerSession != nil, AvoidablePerSession: 2, Trend: tr}
+		if change != c.change || (tr.ChangeReason == "") != (change != "") || r.RateText() != c.text {
+			t.Errorf("%+v: %q, reason %q, %q, want %q", c.windows, change, tr.ChangeReason, r.RateText(), c.text)
+		}
 	}
 }

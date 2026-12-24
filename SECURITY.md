@@ -12,7 +12,9 @@
 - **A project's `CLAUDE.md`.** `coach --project DIR` reads `DIR/CLAUDE.md` locally
   to mark fixes already present. `coach --projects` reads the `CLAUDE.md` of every
   project it lists, checks for a `.git` entry in and above each recorded session path,
-  writes nothing and sends nothing. A project's `CLAUDE.md` is written only by
+  writes nothing and sends nothing. `week` does the same for the projects in its window
+  and sends none of it to the model; its `projects.html` holds project names and paths and
+  is written 0600 like the rest of the bundle. A project's `CLAUDE.md` is written only by
   `coach apply --project DIR --write` and its `coach revert --project DIR --write`, which resolve DIR first and
   refuse a target that is or reaches the global `CLAUDE.md` or leaves DIR.
   `coach check --project DIR` opens no `CLAUDE.md` but the target file recorded at
@@ -21,6 +23,10 @@
   global `CLAUDE.md` included, and still writes nothing to it. Nothing from a project's `CLAUDE.md`
   is sent anywhere: a project run makes no model call (`--draft` with
   `--project` is refused).
+- **The reports directory and the log of the scheduled run.** `schedule status` reads the
+  `bundle.json` of each 7 day bundle in the directory the installed schedule writes to, and
+  the end of `logs/week.log` there when a run seems to have stopped early, of which it prints
+  the last 5 lines. It writes nothing and sends nothing.
 - **Your account file** (`~/.claude.json`) and, where present, `.credentials.json`.
   `insights` copies these into the staging directory so the child process is logged
   in as you, then deletes the stage. Nothing is written back to the originals.

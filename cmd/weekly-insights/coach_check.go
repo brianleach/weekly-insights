@@ -51,7 +51,7 @@ func cmdCoachCheck(w io.Writer, args []string) error {
 		if project, err = projectDir(*projectFlag, cd); err != nil {
 			return err
 		}
-		vs, err = runCoachCheckProject(p, o.Config, reports, project, now)
+		vs, err = runCoachCheckProject(p, o.Config, loadedOnce(p), reports, project, now)
 	} else {
 		vs, err = runCoachCheck(p, o.Config, reports, cd, now)
 	}
@@ -127,8 +127,8 @@ func runCoachCheck(p store.Paths, cfg store.Config, reports, claudeDir string, n
 // that project's own windows, built in memory from its sessions only, and
 // appends the verdicts to the project's checks.jsonl. The file read is the
 // target each record names; DIR is not resolved again, and nothing global is
-// read or written.
-func runCoachCheckProject(p store.Paths, cfg store.Config, reports, project string, now time.Time) ([]coach.Verdict, error) {
+// read or written. It reads session metadata only through sel.
+func runCoachCheckProject(p store.Paths, cfg store.Config, sel selectFunc, reports, project string, now time.Time) ([]coach.Verdict, error) {
 	recs, err := coach.ProjectRecords(reports, project)
 	if err != nil {
 		return nil, err
@@ -149,7 +149,7 @@ func runCoachCheckProject(p store.Paths, cfg store.Config, reports, project stri
 			if b, ok := cache[k]; ok {
 				return b.snap, nil
 			}
-			r, err := window.Select(p, window.Options{Days: days, End: end, Config: cfg, Project: rec.Project})
+			r, err := sel(window.Options{Days: days, End: end, Config: cfg, Project: rec.Project})
 			if err != nil {
 				return snapshot.Snapshot{}, err
 			}

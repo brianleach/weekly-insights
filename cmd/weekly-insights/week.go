@@ -94,6 +94,10 @@ func cmdWeek(args []string) error {
 
 	m := weekBundle{Tool: "weekly-insights", Version: resolvedVersion(), Window: weekWindow{
 		Days: o.Days, Start: r.Start.Format("2006-01-02"), End: r.End.Format("2006-01-02")}}
+	projectFlags, err := weekCommandFlags(cf, m.Window.End)
+	if err != nil {
+		return err
+	}
 	files := map[string][]byte{}
 	notLoggedIn := false
 	step := func(name, file string, err error, reason string) {
@@ -207,17 +211,23 @@ func cmdWeek(args []string) error {
 	}
 
 	// Project windows are built from the sessions, so this needs no snapshot.
-	// coach apply records project fixes under the home directory only,
-	// whatever --out is.
-	sections, reason, err := weekProjectCheck(p, o.Config, filepath.Join(home, "claude-weekly-insights"), now)
-	projectsPage := ""
-	if len(sections) > 0 {
+	// The end is fixed here because the page's commands name it.
+	po := o
+	po.End = r.End
+	pw := runWeekProjects(p, po, loadedOnce(p), home,
+		fmt.Sprintf("Projects %s .. %s (%dd)", m.Window.Start, m.Window.End, o.Days), projectFlags, now)
+	projectsPage, checkPage := "", ""
+	if pw.page != "" {
 		projectsPage = "projects.html"
-		files[projectsPage] = []byte(coach.ProjectsHTML(sections,
-			fmt.Sprintf("Project fixes %s .. %s (%dd)", m.Window.Start, m.Window.End, o.Days)))
+		files[projectsPage] = []byte(pw.page)
+		if len(pw.checked) > 0 {
+			checkPage = projectsPage
+		}
 	}
-	step("project-check", projectsPage, err, reason)
 	// step drops the file of a failed step; this page is still worth reading.
+	step("project-check", checkPage, pw.checkErr, pw.checkReason)
+	m.Steps[len(m.Steps)-1].File = checkPage
+	step("projects", projectsPage, pw.rankErr, pw.rankReason)
 	m.Steps[len(m.Steps)-1].File = projectsPage
 
 	if !*withProgress {

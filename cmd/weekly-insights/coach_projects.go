@@ -9,10 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
 	"github.com/brianleach/weekly-insights/internal/failures"
@@ -21,34 +21,18 @@ import (
 	"github.com/brianleach/weekly-insights/internal/window"
 )
 
-// minRankedSessions is how many substantive sessions a project needs before
-// its failure rate is ranked: one bad session is not a pattern.
+// minRankedSessions is how many substantive sessions with a readable
+// transcript a project needs before its failure rate is ranked, and any window
+// of it before it has a rate: one bad session is not a pattern.
 const minRankedSessions = 3
 
 // projectsReport is what coach --projects prints with --json.
 type projectsReport struct {
-	Window   snapshot.Window   `json:"window"`
-	Projects []projectRow      `json:"projects"`
-	Outside  []outsideSessions `json:"outside"`
+	Window   snapshot.Window    `json:"window"`
+	Projects []coach.ProjectRow `json:"projects"`
+	Outside  []outsideSessions  `json:"outside"`
 
 	excluded int
-}
-
-// projectRow is one project's window. Error replaces the proposals when one
-// of the project's own files cannot be read.
-type projectRow struct {
-	Project   string `json:"project"`
-	Ranked    bool   `json:"ranked"`
-	Sessions  int    `json:"sessions"`
-	Failures  int    `json:"failures"`
-	Avoidable int    `json:"avoidable"`
-	// AvoidablePerSession is rounded for reading; ranking uses the counts.
-	AvoidablePerSession float64 `json:"avoidable_per_session"`
-	// Proposals counts those worth applying: new or reapply_suggested. Top is
-	// the first of them.
-	Proposals int             `json:"proposals"`
-	Top       *coach.Proposal `json:"top"`
-	Error     string          `json:"error,omitempty"`
 }
 
 // outsideSessions counts the sessions of a recorded path in no project. Path
@@ -82,10 +66,34 @@ func checkProjectsFlags(fs *flag.FlagSet) error {
 func projectCommandFlags(fs *flag.FlagSet) string {
 	given := map[string]string{}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = f.Value.String() })
-	out := " --days " + fs.Lookup("days").Value.String()
+	return commandFlags(fs.Lookup("days").Value.String(), given)
+}
+
+// weekCommandFlags is projectCommandFlags for a page read later and from
+// anywhere: it always names the window's end, and files by their full path.
+func weekCommandFlags(cf commonFlags, end string) (string, error) {
+	given := map[string]string{"end": end}
+	for name, v := range map[string]string{"config": cf.config, "root": cf.root} {
+		if v == "" {
+			continue
+		}
+		abs, err := filepath.Abs(v)
+		if err != nil {
+			return "", err
+		}
+		given[name] = abs
+	}
+	if cf.includeScratch {
+		given["include-scratch"] = "true"
+	}
+	return commandFlags(strconv.Itoa(cf.days), given), nil
+}
+
+func commandFlags(days string, given map[string]string) string {
+	out := " --days " + days
 	for _, name := range []string{"end", "config", "root", "claude-dir"} {
 		if v, ok := given[name]; ok {
-			out += " --" + name + " " + shellQuote(v)
+			out += " --" + name + " " + coach.ShellQuote(v)
 		}
 	}
 	for _, name := range []string{"include-scratch", "no-learn"} {
@@ -102,12 +110,7 @@ func projectCommandFlags(fs *flag.FlagSet) string {
 // nothing. A project whose own files cannot be read keeps its row, and the
 // error comes after the output.
 func coachProjects(p store.Paths, o window.Options, home, claudeDir, reportsDir, flags string, asJSON, learn bool) error {
-	loaded, err := window.Load(p)
-	if err != nil {
-		return err
-	}
-	sel := func(o window.Options) (window.Result, error) { return loaded.Select(o), nil }
-	rep, err := coachProjectsRun(p, o, sel, home, claudeDir, reportsDir, learn)
+	rep, err := coachProjectsRun(p, o, loadedOnce(p), home, claudeDir, reportsDir, learn)
 	if err != nil {
 		return err
 	}
@@ -119,8 +122,13 @@ func coachProjects(p store.Paths, o window.Options, home, claudeDir, reportsDir,
 	if err != nil {
 		return err
 	}
+	return rep.unread()
+}
+
+// unread is an error when a project's own files could not be read.
+func (r projectsReport) unread() error {
 	failed := 0
-	for _, row := range rep.Projects {
+	for _, row := range r.Projects {
 		if row.Error != "" {
 			failed++
 		}
@@ -143,7 +151,7 @@ func coachProjectsRun(p store.Paths, o window.Options, sel selectFunc, home, cla
 	rep := projectsReport{
 		Window: snapshot.Window{Start: r.Start.Format(time.RFC3339), End: r.End.Format(time.RFC3339),
 			Days: o.Days, Label: r.End.Format("2006-01-02")},
-		Projects: []projectRow{}, Outside: []outsideSessions{}, excluded: r.ExcludedScratch,
+		Projects: []coach.ProjectRow{}, Outside: []outsideSessions{}, excluded: r.ExcludedScratch,
 	}
 	var paths []string
 	for _, m := range r.Kept {
@@ -160,22 +168,27 @@ func coachProjectsRun(p store.Paths, o window.Options, sel selectFunc, home, cla
 		if len(pr.Substantive) == 0 {
 			continue
 		}
-		fails := failures.Collect(p, pr.Substantive)
-		row := projectRow{Project: dir, Sessions: len(pr.Substantive), Failures: len(fails),
-			Ranked: len(pr.Substantive) >= minRankedSessions}
-		for _, f := range fails {
-			if f.SelfInflicted {
-				row.Avoidable++
-			}
+		fails, read := collectFailures(p, pr.Substantive)
+		row := coach.ProjectRow{Project: dir, Found: dirExists(dir), Sessions: len(pr.Substantive), Failures: len(fails),
+			Ranked: read >= minRankedSessions, Avoidable: avoidable(fails)}
+		if read > 0 {
+			row.Rate = float64(row.Avoidable) / float64(read)
+			row.AvoidablePerSession = math.Round(row.Rate*100) / 100
 		}
-		row.AvoidablePerSession = math.Round(row.rate()*100) / 100
-		res, err := coachProjectRun(p, po, pr, fails, sel, claudeDir, reportsDir, learn)
+		var res coach.Result
+		var earlier []projectWindow
+		if row.Found {
+			res, earlier, err = coachProjectRun(p, po, pr, fails, sel, claudeDir, reportsDir, learn)
+		} else {
+			earlier, err = earlierWindows(p, po, pr, sel)
+		}
 		var own projectError
 		if errors.As(err, &own) {
 			row.Error = own.Error()
 		} else if err != nil {
 			return projectsReport{}, err
 		}
+		row.Trend = projectTrend(append([]projectWindow{{pr, fails, read}}, earlier...), o.Days)
 		for i, q := range res.Proposals {
 			if q.Status != coach.StatusNew && q.Status != coach.StatusReapplySuggested {
 				continue
@@ -187,14 +200,14 @@ func coachProjectsRun(p store.Paths, o window.Options, sel selectFunc, home, cla
 		}
 		rep.Projects = append(rep.Projects, row)
 	}
-	slices.SortFunc(rep.Projects, func(a, b projectRow) int {
+	slices.SortFunc(rep.Projects, func(a, b coach.ProjectRow) int {
 		if a.Ranked != b.Ranked {
 			if a.Ranked {
 				return -1
 			}
 			return 1
 		}
-		return cmp.Or(cmp.Compare(b.rate(), a.rate()), cmp.Compare(b.Sessions, a.Sessions), cmp.Compare(a.Project, b.Project))
+		return cmp.Or(cmp.Compare(b.Rate, a.Rate), cmp.Compare(b.Sessions, a.Sessions), cmp.Compare(a.Project, b.Project))
 	})
 	count := map[string]int{}
 	for _, s := range r.Substantive {
@@ -213,7 +226,37 @@ func coachProjectsRun(p store.Paths, o window.Options, sel selectFunc, home, cla
 	return rep, nil
 }
 
-func (r projectRow) rate() float64 { return float64(r.Avoidable) / float64(r.Sessions) }
+func avoidable(fails []failures.Failure) int {
+	n := 0
+	for _, f := range fails {
+		if f.SelfInflicted {
+			n++
+		}
+	}
+	return n
+}
+
+// projectTrend compares a project's windows, given the newest first.
+func projectTrend(windows []projectWindow, days int) coach.Trend {
+	var out []coach.TrendWindow
+	for _, w := range slices.Backward(windows) {
+		out = append(out, coach.TrendWindow{Start: w.Start.Format(time.RFC3339), End: w.End.Format(time.RFC3339),
+			Sessions: len(w.Substantive), SessionsRead: w.read, Avoidable: avoidable(w.fails)})
+	}
+	return coach.NewTrend(out, minRankedSessions, days)
+}
+
+// loadedOnce selects windows from metadata read once, at the first call.
+func loadedOnce(p store.Paths) selectFunc {
+	load := sync.OnceValues(func() (window.Loaded, error) { return window.Load(p) })
+	return func(o window.Options) (window.Result, error) {
+		l, err := load()
+		if err != nil {
+			return window.Result{}, err
+		}
+		return l.Select(o), nil
+	}
+}
 
 // spellings is dir made absolute, and with its symlinks resolved when that
 // differs: a session records its directory in either form.
@@ -242,32 +285,26 @@ func projectsText(rep projectsReport, flags string) string {
 	for i, r := range rep.Projects {
 		if !r.Ranked && !unranked {
 			unranked = true
-			fmt.Fprintf(&b, "\ntoo few sessions to rank (fewer than %d):\n", minRankedSessions)
+			fmt.Fprintf(&b, "\ntoo few sessions read to rank (fewer than %d):\n", minRankedSessions)
 		}
-		fmt.Fprintf(&b, "\n%d. %s  %d session(s), %d failed call(s), %d avoidable (%.2f per session), %d to propose\n",
-			i+1, printable(r.Project), r.Sessions, r.Failures, r.Avoidable, r.AvoidablePerSession, r.Proposals)
+		fmt.Fprintf(&b, "\n%d. %s  %d session(s), %d failed call(s), %d avoidable, %d to propose; %s\n",
+			i+1, coach.Printable(r.Project), r.Sessions, r.Failures, r.Avoidable, r.Proposals, r.RateText())
 		switch {
+		case !r.Found:
+			b.WriteString("   directory not found, nothing proposed\n")
+			continue
 		case r.Error != "":
-			fmt.Fprintf(&b, "   error: %s\n", printable(r.Error))
+			fmt.Fprintf(&b, "   error: %s\n", coach.Printable(r.Error))
 		case r.Top == nil:
 			b.WriteString("   nothing new to propose\n")
 		default:
-			fmt.Fprintf(&b, "   %s %s (%s)\n", r.Top.Rule, printable(r.Top.Title), r.Top.Status)
+			fmt.Fprintf(&b, "   %s %s (%s)\n", r.Top.Rule, coach.Printable(r.Top.Title), r.Top.Status)
 		}
-		fmt.Fprintf(&b, "   weekly-insights coach --project %s%s\n", shellQuote(r.Project), flags)
+		fmt.Fprintf(&b, "   weekly-insights coach --project %s%s\n", coach.ShellQuote(r.Project), flags)
 	}
 	if len(rep.Outside) > 0 {
-		n := 0
-		var dirs []string
-		for _, s := range rep.Outside {
-			n += s.Sessions
-			name := "(no directory recorded)"
-			if s.Path != "" {
-				name = printable(s.Path)
-			}
-			dirs = append(dirs, fmt.Sprintf("%s (%d)", name, s.Sessions))
-		}
-		fmt.Fprintf(&b, "\n%d session(s) in no project: %s\n", n, strings.Join(dirs, ", "))
+		n, dirs := rep.outsideText()
+		fmt.Fprintf(&b, "\n%d session(s) in no project: %s\n", n, coach.Printable(dirs))
 	}
 	if len(rep.Projects) > 0 {
 		b.WriteString("\nnothing was written: a project's command above saves its proposals for coach apply\n")
@@ -275,32 +312,17 @@ func projectsText(rep projectsReport, flags string) string {
 	return b.String()
 }
 
-// printable is s with every byte of an unprintable or invalid character as a
-// \ooo escape. Paths come from transcripts, and a raw control character
-// could rewrite the terminal.
-func printable(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); {
-		r, n := utf8.DecodeRuneInString(s[i:])
-		if unicode.IsPrint(r) && (r != utf8.RuneError || n > 1) {
-			b.WriteString(s[i : i+n])
-		} else {
-			for _, c := range []byte(s[i : i+n]) {
-				fmt.Fprintf(&b, `\%03o`, c)
-			}
+// outsideText is how many sessions are in no project, and where they were.
+func (r projectsReport) outsideText() (int, string) {
+	n := 0
+	var dirs []string
+	for _, s := range r.Outside {
+		n += s.Sessions
+		name := "(no directory recorded)"
+		if s.Path != "" {
+			name = s.Path
 		}
-		i += n
+		dirs = append(dirs, fmt.Sprintf("%s (%d)", name, s.Sessions))
 	}
-	return b.String()
-}
-
-// shellQuote quotes s as one shell word. A value printable would change is
-// written in the $'...' form, which bash, zsh and ksh read back exactly.
-// Its quotes are octal escapes too: a shell without that form then reads a
-// wrong path, but still one word, and runs nothing from it.
-func shellQuote(s string) string {
-	if printable(s) == s {
-		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-	}
-	return "$'" + printable(strings.NewReplacer(`\`, `\\`, "'", `\047`).Replace(s)) + "'"
+	return n, strings.Join(dirs, ", ")
 }

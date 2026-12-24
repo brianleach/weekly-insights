@@ -460,9 +460,9 @@ func TestCollectSkipsMissingTranscripts(t *testing.T) {
 		{Meta: model.SessionMeta{SessionID: "have-one", StartTime: "2026-09-10T09:00:00Z", ProjectPath: "/tmp/project"}},
 		{Meta: model.SessionMeta{SessionID: "gone", StartTime: "2026-09-10T10:00:00Z"}},
 	}
-	fs := Collect(p, sessions)
-	if len(fs) != 1 || fs[0].Class != ClassClassifierDenied || fs[0].Session != "have-one" {
-		t.Fatalf("collected %+v", fs)
+	fs, read := CollectCounted(p, sessions)
+	if len(fs) != 1 || read != 1 || fs[0].Class != ClassClassifierDenied || fs[0].Session != "have-one" {
+		t.Fatalf("collected %+v from %d transcripts", fs, read)
 	}
 }
 
@@ -558,9 +558,9 @@ func TestCollectSkipsUnreadableTranscripts(t *testing.T) {
 		{Meta: model.SessionMeta{SessionID: "broken", StartTime: "2026-09-10T08:00:00Z"}},
 		{Meta: model.SessionMeta{SessionID: "good-one", StartTime: "2026-09-10T09:00:00Z", ProjectPath: "/tmp/project"}},
 	}
-	fs := Collect(p, sessions)
-	if len(fs) != 1 || fs[0].Session != "good-one" || fs[0].Class != ClassClassifierDenied {
-		t.Fatalf("collected %+v", fs)
+	fs, read := CollectCounted(p, sessions)
+	if len(fs) != 1 || read != 1 || fs[0].Session != "good-one" || fs[0].Class != ClassClassifierDenied {
+		t.Fatalf("collected %+v from %d transcripts", fs, read)
 	}
 }
 

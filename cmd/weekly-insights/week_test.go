@@ -136,7 +136,7 @@ func TestCmdWeekHappyPath(t *testing.T) {
 	t.Logf("bundle tree:\n%v  %s/\n  %s", fi.Mode(), filepath.Base(dir), strings.Join(tree, "\n  "))
 
 	want := []string{"bundle.json", "coach.html", "failures.txt", "index.html", "insights-7d-2026-01-10.html",
-		"progress.html", "trend.html", "weekly.html"}
+		"progress.html", "projects.html", "trend.html", "weekly.html"}
 	m := readBundle(t, dir)
 	if strings.Join(m.Files, ",") != strings.Join(want, ",") {
 		t.Errorf("files = %v, want %v", m.Files, want)
@@ -158,7 +158,7 @@ func TestCmdWeekHappyPath(t *testing.T) {
 			t.Errorf("coach-draft reason %q", s.Reason)
 		}
 	}
-	if len(m.Steps) != 12 || m.Window.End != "2026-01-10" || m.Window.Days != 7 || m.Version == "" {
+	if len(m.Steps) != 13 || m.Window.End != "2026-01-10" || m.Window.Days != 7 || m.Version == "" {
 		t.Errorf("bundle.json = %+v", m)
 	}
 	idx, _ := os.ReadFile(filepath.Join(dir, "index.html"))
