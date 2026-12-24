@@ -21,8 +21,9 @@ import (
 	"github.com/brianleach/weekly-insights/internal/window"
 )
 
-// minRankedSessions is how many substantive sessions a project needs before
-// its failure rate is ranked: one bad session is not a pattern.
+// minRankedSessions is how many substantive sessions with a readable
+// transcript a project needs before its failure rate is ranked, and any window
+// of it before it has a rate: one bad session is not a pattern.
 const minRankedSessions = 3
 
 // projectsReport is what coach --projects prints with --json.
@@ -167,26 +168,27 @@ func coachProjectsRun(p store.Paths, o window.Options, sel selectFunc, home, cla
 		if len(pr.Substantive) == 0 {
 			continue
 		}
-		fails := failures.Collect(p, pr.Substantive)
+		fails, read := collectFailures(p, pr.Substantive)
 		row := coach.ProjectRow{Project: dir, Found: dirExists(dir), Sessions: len(pr.Substantive), Failures: len(fails),
-			Ranked: len(pr.Substantive) >= minRankedSessions}
-		for _, f := range fails {
-			if f.SelfInflicted {
-				row.Avoidable++
-			}
+			Ranked: read >= minRankedSessions, Avoidable: avoidable(fails)}
+		if read > 0 {
+			row.Rate = float64(row.Avoidable) / float64(read)
+			row.AvoidablePerSession = math.Round(row.Rate*100) / 100
 		}
-		row.AvoidablePerSession = math.Round(avoidableRate(row)*100) / 100
-		if !row.Found {
-			rep.Projects = append(rep.Projects, row)
-			continue
+		var res coach.Result
+		var earlier []projectWindow
+		if row.Found {
+			res, earlier, err = coachProjectRun(p, po, pr, fails, sel, claudeDir, reportsDir, learn)
+		} else {
+			earlier, err = earlierWindows(p, po, pr, sel)
 		}
-		res, err := coachProjectRun(p, po, pr, fails, sel, claudeDir, reportsDir, learn)
 		var own projectError
 		if errors.As(err, &own) {
 			row.Error = own.Error()
 		} else if err != nil {
 			return projectsReport{}, err
 		}
+		row.Trend = projectTrend(append([]projectWindow{{pr, fails, read}}, earlier...), o.Days)
 		for i, q := range res.Proposals {
 			if q.Status != coach.StatusNew && q.Status != coach.StatusReapplySuggested {
 				continue
@@ -205,7 +207,7 @@ func coachProjectsRun(p store.Paths, o window.Options, sel selectFunc, home, cla
 			}
 			return 1
 		}
-		return cmp.Or(cmp.Compare(avoidableRate(b), avoidableRate(a)), cmp.Compare(b.Sessions, a.Sessions), cmp.Compare(a.Project, b.Project))
+		return cmp.Or(cmp.Compare(b.Rate, a.Rate), cmp.Compare(b.Sessions, a.Sessions), cmp.Compare(a.Project, b.Project))
 	})
 	count := map[string]int{}
 	for _, s := range r.Substantive {
@@ -224,8 +226,24 @@ func coachProjectsRun(p store.Paths, o window.Options, sel selectFunc, home, cla
 	return rep, nil
 }
 
-func avoidableRate(r coach.ProjectRow) float64 {
-	return float64(r.Avoidable) / float64(r.Sessions)
+func avoidable(fails []failures.Failure) int {
+	n := 0
+	for _, f := range fails {
+		if f.SelfInflicted {
+			n++
+		}
+	}
+	return n
+}
+
+// projectTrend compares a project's windows, given the newest first.
+func projectTrend(windows []projectWindow, days int) coach.Trend {
+	var out []coach.TrendWindow
+	for _, w := range slices.Backward(windows) {
+		out = append(out, coach.TrendWindow{Start: w.Start.Format(time.RFC3339), End: w.End.Format(time.RFC3339),
+			Sessions: len(w.Substantive), SessionsRead: w.read, Avoidable: avoidable(w.fails)})
+	}
+	return coach.NewTrend(out, minRankedSessions, days)
 }
 
 // loadedOnce selects windows from metadata read once, at the first call.
@@ -267,10 +285,10 @@ func projectsText(rep projectsReport, flags string) string {
 	for i, r := range rep.Projects {
 		if !r.Ranked && !unranked {
 			unranked = true
-			fmt.Fprintf(&b, "\ntoo few sessions to rank (fewer than %d):\n", minRankedSessions)
+			fmt.Fprintf(&b, "\ntoo few sessions read to rank (fewer than %d):\n", minRankedSessions)
 		}
-		fmt.Fprintf(&b, "\n%d. %s  %d session(s), %d failed call(s), %d avoidable (%.2f per session), %d to propose\n",
-			i+1, coach.Printable(r.Project), r.Sessions, r.Failures, r.Avoidable, r.AvoidablePerSession, r.Proposals)
+		fmt.Fprintf(&b, "\n%d. %s  %d session(s), %d failed call(s), %d avoidable, %d to propose; %s\n",
+			i+1, coach.Printable(r.Project), r.Sessions, r.Failures, r.Avoidable, r.Proposals, r.RateText())
 		switch {
 		case !r.Found:
 			b.WriteString("   directory not found, nothing proposed\n")

@@ -130,7 +130,7 @@ func TestProjectsHTMLSections(t *testing.T) {
 		"<pre>weekly-insights coach --project &#34;$(printf &#39;/w/z\\033&#39;)&#34; --days 7</pre>",
 		"<h2>/w/app</h2>", "could not be read: open &lt;it&gt;", "<h3>Applied fixes</h3>", "own", "<p>In /w/app/web:</p>", "nested &amp; &#39;so&#39;",
 		"<pre>weekly-insights coach --project &#39;/w/app/web&#39; --days 7</pre>", "<pre>weekly-insights coach --project &#39;/w/app&#39; --days 7</pre>",
-		"Too few sessions to rank (fewer than 3)", "<h2>/w/few</h2>", "nothing new to propose",
+		"Too few sessions read to rank (fewer than 3)", "<h2>/w/few</h2>", "nothing new to propose",
 		"<h2>/w/gone</h2>", "directory not found, nothing proposed",
 		"Fixes applied in other directories", "<h2>/w/late</h2>", "<h2>/w/app-other</h2>", "sibling",
 		"Sessions in no project", "1 session: /home/&lt;x&gt; (1)",
@@ -180,5 +180,36 @@ func TestShellQuote(t *testing.T) {
 	}
 	if ran == 0 {
 		t.Skip("no shell on PATH")
+	}
+}
+
+// TestNewTrend compares only the last two windows, never an older one, and
+// calls a window that is not 7 days a window.
+func TestNewTrend(t *testing.T) {
+	w := func(sessions, read, avoidable int) TrendWindow {
+		return TrendWindow{Sessions: sessions, SessionsRead: read, Avoidable: avoidable}
+	}
+	for _, c := range []struct {
+		windows []TrendWindow
+		days    int
+		change  string
+		text    string
+	}{
+		{[]TrendWindow{w(3, 3, 9), w(3, 3, 3), w(3, 3, 6)}, 7, ChangeHigher, "2.00 avoidable per session, higher (3.00, 1.00 the weeks before)"},
+		{[]TrendWindow{w(3, 3, 9), w(3, 3, 3), w(3, 3, 6)}, 14, ChangeHigher, "2.00 avoidable per session, higher (3.00, 1.00 the windows before)"},
+		{[]TrendWindow{w(3, 3, 9), w(7, 2, 0), w(3, 3, 6)}, 7, "", "2.00 avoidable per session, not compared: transcripts missing for 5 of 7 sessions last week (3.00, - from 7 sessions the weeks before)"},
+		{[]TrendWindow{w(3, 3, 9), w(1, 0, 0), w(3, 3, 6)}, 30, "", "2.00 avoidable per session, not compared: 1 session in the window before (3.00, - from 1 session the windows before)"},
+		{[]TrendWindow{w(3, 3, 9), w(1, 1, 0), w(4, 2, 6)}, 30, "", "- avoidable per session, not compared: transcripts missing for 2 of 4 sessions in this window (3.00, - from 1 session the windows before)"},
+	} {
+		tr := NewTrend(c.windows, 3, c.days)
+		change := ""
+		if tr.Change != nil {
+			change = *tr.Change
+		}
+		cur := tr.Windows[2]
+		r := ProjectRow{Ranked: cur.AvoidablePerSession != nil, AvoidablePerSession: 2, Trend: tr}
+		if change != c.change || (tr.ChangeReason == "") != (change != "") || r.RateText() != c.text {
+			t.Errorf("%+v: %q, reason %q, %q, want %q", c.windows, change, tr.ChangeReason, r.RateText(), c.text)
+		}
 	}
 }

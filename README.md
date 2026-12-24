@@ -210,7 +210,8 @@ renames it into place, so a reader never sees half a week.
 
 `projects.html` is the page of the last two. It has one section per project worked on in
 the window, in the order of `coach --projects` (see
-[Coach](#coach-proposed-changes-to-your-setup)): its numbers, the first proposal with its
+[Coach](#coach-proposed-changes-to-your-setup)): its numbers, whether they are higher or
+lower than the week before with a table of the last three windows, the first proposal with its
 change and evidence, how many more there are, the verdict on each fix applied to it or to
 a directory inside it, and its `coach --project` command. Projects with too few sessions to
 rank follow, then fixes applied in other directories, then the sessions that belong to no
@@ -218,7 +219,8 @@ project. `project-check` runs first, so a fix that just regressed is already sug
 again. The page saves no proposals: run a project's command, which does, then `coach apply
 --project`. The command names the window's end as a date, and a date covers that whole
 day, so for a `week` run without `--end` it starts its window later on the first day than
-the page did.
+the page did. The top of the page counts the projects that are higher, lower, the same and
+not compared, and the step's reason in `bundle.json` ends with the same counts.
 
 Project fixes and their verdicts are always read from and written to
 `~/claude-weekly-insights`, where `coach apply` records them; `--out` moves only the page.
@@ -242,7 +244,7 @@ it the bundle's `coach-draft` step reads `skipped`. `--open` opens the index.
 ```
 weekly-insights schedule install                                   # dry run
 weekly-insights schedule install --weekday mon --time 07:30 --write
-weekly-insights schedule status
+weekly-insights schedule status                                    # --json for the last run's record
 weekly-insights schedule uninstall --write
 ```
 
@@ -273,6 +275,25 @@ unloads the schedule and removes only the files carrying its label.
 you are running now (after an upgrade that moved the binary, install again), and
 on Linux prints systemd's next-run line; launchd reports no next run for a
 calendar interval, so on macOS it says whether the agent is loaded.
+
+It then reports the last 7 day run, from the bundles in the directory the installed
+schedule writes to: when it finished, how many steps were ok, skipped and failed, each
+failed step with its reason, and the paths of the report and the log. A run you made by
+hand in that directory counts too. It exits 1, with the reason on stderr, when
+
+- a step of that run failed, or its finish time is in the future;
+- a weekly run was missed: more than 8 days since the last one finished, or since the
+  schedule was installed if none has. A schedule installed within the last 8 days has
+  missed nothing yet;
+- a later run left no report: the log was written to more than an hour after the last run
+  finished, or no run has finished. That run stopped early or is still going, and the last
+  5 lines of the log are printed;
+- the schedule runs a binary other than this one.
+
+Otherwise it exits 0, also when nothing is installed or the first run is still to come. A
+bundle it cannot read is named and skipped. `--json` prints only the last run: `installed`,
+`out`, `state` (`ok`, `failed`, `stopped_early`, `missed` or `none`), `finished_at`, `steps`,
+`index` and `log`, with the same exit codes.
 
 The scheduled run has no interactive login, so it needs the stored token from
 `weekly-insights auth` (check with `weekly-insights auth --check`). Install refuses
@@ -413,16 +434,26 @@ session first, each with its first proposal and the command that shows and saves
 $ weekly-insights coach --projects --days 7 --end 2026-01-10
 coach  2026-01-03 .. 2026-01-10  (7d)  2 project(s), most avoidable failures per session first
 
-1. /work/demo-app  4 session(s), 6 failed call(s), 3 avoidable (0.75 per session), 1 to propose
+1. /work/demo-app  4 session(s), 6 failed call(s), 3 avoidable, 1 to propose; 0.75 avoidable per session, higher (1.20, 0.40 the weeks before)
    R3 Read before editing (new)
    weekly-insights coach --project '/work/demo-app' --days 7 --end '2026-01-10'
 
-too few sessions to rank (fewer than 3):
+too few sessions read to rank (fewer than 3):
 
-2. /work/notes  1 session(s), 0 failed call(s), 0 avoidable (0.00 per session), 0 to propose
+2. /work/notes  1 session(s), 0 failed call(s), 0 avoidable, 0 to propose; - avoidable per session, not compared: 1 session this week (0.00, - from 2 sessions the weeks before)
    nothing new to propose
    weekly-insights coach --project '/work/notes' --days 7 --end '2026-01-10'
 ```
+
+`higher`, `lower` and `same` compare this window's rate with the one straight before it, as
+printed; the rates before it follow, the oldest first. A rate is avoidable failures divided by
+the sessions whose transcript could be read, because a session whose transcript is gone would
+otherwise count as one without failures. A window with fewer than 3 such sessions has no rate
+and shows `-`. When that is this window or the one before it, the project is not compared and
+the reason is given, for example `2 sessions last week` or `transcripts missing for 5 of 7
+sessions last week`. The ranking uses the same rate. This is a comparison and no verdict: one week's change does not show that a fix worked,
+which is what `coach check --project` judges. In `--json` each project has a `trend` with its
+three `windows` and `change`, which is null when there is a `change_reason`.
 
 Sessions are grouped by the directory they ran in. The outermost directory at or above it
 that holds a `.git` entry is the project, so a subdirectory counts toward its repository.
@@ -707,6 +738,7 @@ user typed, verbatim.
 weekly-insights coach history
 weekly-insights coach history --json
 weekly-insights coach history --project /work/demo-app
+weekly-insights coach history --projects
 ```
 
 `coach history` reads the three files the coach keeps under
@@ -739,6 +771,14 @@ end in `project_claude_md`, for example `R3:project_claude_md`. This is the hist
 that ranks, demotes and suppresses in `coach --project DIR`. Each project learns
 only from its own fixes: global fixes and other projects' never count there, and a
 project's never count in the global ranking.
+
+`coach history --projects` lists every project a fix was ever applied to, each fix with its
+latest outcome and how often it was applied; projects where the latest apply of a fix
+regressed, was removed or was reverted come first. Below them each kind of fix is summed over
+the projects that tried it, with a line saying how many held or stuck once a kind has at least
+3 decided fixes in at least 2 projects. It is for reading only and changes no ranking. A
+project whose directory is gone is marked, and one whose files cannot be read is listed with
+its error and the command exits 1. `--json` prints the same as data.
 
 Model-drafted fixes learn at their gap, `M1:<gap key>`, because their text changes
 from week to week. Below the kinds, one more line sums every model-drafted fix

@@ -23,6 +23,10 @@
   global `CLAUDE.md` included, and still writes nothing to it. Nothing from a project's `CLAUDE.md`
   is sent anywhere: a project run makes no model call (`--draft` with
   `--project` is refused).
+- **The reports directory and the log of the scheduled run.** `schedule status` reads the
+  `bundle.json` of each 7 day bundle in the directory the installed schedule writes to, and
+  the end of `logs/week.log` there when a run seems to have stopped early, of which it prints
+  the last 5 lines. It writes nothing and sends nothing.
 - **Your account file** (`~/.claude.json`) and, where present, `.credentials.json`.
   `insights` copies these into the staging directory so the child process is logged
   in as you, then deletes the stage. Nothing is written back to the originals.

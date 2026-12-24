@@ -28,6 +28,15 @@
 - `week` writes `projects.html`: every project in the window, worst first, each with its
   first proposal, the verdicts on the fixes applied before, and the command that saves its
   proposals for `coach apply`.
+- `coach --projects` and `projects.html` say whether each project's avoidable failures per
+  session are `higher`, `lower` or the `same` as the week before, with the last three windows.
+  The rate now divides by the sessions whose transcript could be read, in the ranking too, and
+  a window with fewer than 3 of them has no rate and is not compared.
+- `coach history --projects`: the fixes applied in every project, those that regressed, were
+  removed or were reverted first, and each kind of fix summed over the projects.
+- `schedule status` says how the last weekly run went: when it finished, its failed steps, and
+  whether a run was missed or stopped early (`--json` for the data). It exits 1 when something
+  went wrong.
 
 ## v0.2.0
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,6 +13,8 @@ import (
 	"time"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
+	"github.com/brianleach/weekly-insights/internal/failures"
+	"github.com/brianleach/weekly-insights/internal/model"
 	"github.com/brianleach/weekly-insights/internal/store"
 	"github.com/brianleach/weekly-insights/internal/window"
 )
@@ -215,12 +218,12 @@ func TestCoachProjectsText(t *testing.T) {
 	flags := " --days 7 --end '2026-01-10' --root '" + h.root + "' --claude-dir '" + h.claude + "' --include-scratch --no-learn\n"
 	want := `coach  2026-01-03 .. 2026-01-10  (7d)  2 project(s), most avoidable failures per session first
 
-1. ` + h.project + `  4 session(s), 6 failed call(s), 3 avoidable (0.75 per session), 1 to propose
+1. ` + h.project + `  4 session(s), 6 failed call(s), 3 avoidable, 1 to propose; 0.75 avoidable per session, not compared: 0 sessions last week (- from 0 sessions, - from 0 sessions the weeks before)
    R3 Read before editing (new)
    weekly-insights coach --project '` + h.project + `'` + flags + `
-too few sessions to rank (fewer than 3):
+too few sessions read to rank (fewer than 3):
 
-2. ` + h.work("notes") + `  1 session(s), 0 failed call(s), 0 avoidable (0.00 per session), 0 to propose
+2. ` + h.work("notes") + `  1 session(s), 0 failed call(s), 0 avoidable, 0 to propose; - avoidable per session, not compared: 1 session this week (- from 0 sessions, - from 0 sessions the weeks before)
    nothing new to propose
    weekly-insights coach --project '` + h.work("notes") + `'` + flags + `
 3 session(s) in no project: (no directory recorded) (1), ` + h.home + ` (1), ` + h.work("") + ` (1)
@@ -269,7 +272,7 @@ func TestCoachProjectsDirectoryGone(t *testing.T) {
 	if row.Found || row.Top != nil || row.Proposals != 0 || row.Avoidable != 12 {
 		t.Errorf("without it: %+v", row)
 	}
-	if !strings.Contains(out, "0 to propose\n   directory not found, nothing proposed\n") || strings.Contains(out, "weekly-insights coach") {
+	if !strings.Contains(out, "0 to propose; 1.20 avoidable per session, not compared: 0 sessions last week (0.60, - from 0 sessions the weeks before)\n   directory not found, nothing proposed\n") || strings.Contains(out, "weekly-insights coach") {
 		t.Errorf("output:\n%s", out)
 	}
 }
@@ -410,7 +413,7 @@ func TestCoachProjectsOneBadProject(t *testing.T) {
 				t.Errorf("err %v", err)
 			}
 			if len(rep.Projects) != 2 || rep.Projects[0].Error == "" || rep.Projects[0].Top != nil ||
-				rep.Projects[0].Avoidable != 9 || rep.Projects[1].Error != "" || rep.Projects[1].Top == nil {
+				rep.Projects[0].Avoidable != 9 || len(rep.Projects[0].Trend.Windows) != 3 || rep.Projects[1].Error != "" || rep.Projects[1].Top == nil {
 				t.Errorf("rows %+v", rep.Projects)
 			}
 			out, err := h.projectsText()
@@ -468,6 +471,105 @@ func TestCoachProjectsCommandNeverEscapesQuoting(t *testing.T) {
 			if shell == "bash" && string(out) != dir+"\x00" {
 				t.Errorf("bash reads %q, want %q", out, dir)
 			}
+		}
+	}
+}
+
+// loseTranscripts deletes the transcripts of the sessions add made after the
+// first from ones, and leaves their cached metadata.
+func (h *projectHome) loseTranscripts(from, to int) {
+	h.t.Helper()
+	for n := from + 1; n <= to; n++ {
+		if err := os.Remove(filepath.Join(h.claude, "projects", "-work", fmt.Sprintf("%08x-1111-4111-8111-111111111111.jsonl", n))); err != nil {
+			h.t.Fatal(err)
+		}
+	}
+}
+
+// TestCoachProjectsLostTranscriptsThisWeek ranks by the sessions that could be
+// read, and gives no rate when too few or none could.
+func TestCoachProjectsLostTranscriptsThisWeek(t *testing.T) {
+	h := newProjectHome(t)
+	h.week(h.work("steady"), baseWeek, 4, 2)
+	from := h.sessions + 4
+	h.week(h.work("some"), baseWeek, 10, 4)
+	h.loseTranscripts(from, h.sessions)
+	from = h.sessions
+	h.week(h.work("none"), baseWeek, 5, 5)
+	h.loseTranscripts(from, h.sessions)
+	rep, err := h.projectsJSON()
+	if err != nil || len(rep.Projects) != 3 {
+		t.Fatalf("%+v, %v", rep, err)
+	}
+	// 12 failures over the 4 sessions read, not over all 10.
+	some, steady, none := rep.Projects[0], rep.Projects[1], rep.Projects[2]
+	if some.Project != h.work("some") || some.AvoidablePerSession != 3 || some.Sessions != 10 || some.Trend.Windows[2].SessionsRead != 4 {
+		t.Errorf("some %+v", some)
+	}
+	if steady.Project != h.work("steady") || steady.AvoidablePerSession != 1.5 {
+		t.Errorf("steady %+v", steady)
+	}
+	if none.Ranked || none.AvoidablePerSession != 0 || none.Trend.Windows[2].AvoidablePerSession != nil ||
+		none.Trend.ChangeReason != "transcripts missing for 5 of 5 sessions this week" {
+		t.Errorf("none %+v", none)
+	}
+	out, err := h.projectsText()
+	if want := "; - avoidable per session, not compared: transcripts missing for 5 of 5 sessions this week ("; err != nil || !strings.Contains(out, want) {
+		t.Errorf("%v, no %q in\n%s", err, want, out)
+	}
+}
+
+// TestCoachProjectsReadsOnce counts the transcripts handed to the reader and
+// deletes each after its first read, with the metadata gone after one load.
+func TestCoachProjectsReadsOnce(t *testing.T) {
+	h := newProjectHome(t)
+	for _, name := range []string{"one", "two"} {
+		for w := 0; w < 3; w++ {
+			h.week(h.work(name), baseWeek.AddDate(0, 0, -7*w), 4, 1+w)
+		}
+	}
+	want, err := h.projectsJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := map[string]int{}
+	collect := collectFailures
+	t.Cleanup(func() { collectFailures = collect })
+	collectFailures = func(p store.Paths, ss []model.Session) ([]failures.Failure, int) {
+		fails, read := collect(p, ss)
+		for _, s := range ss {
+			reads[s.Meta.SessionID]++
+			if err := os.RemoveAll(p.TranscriptPath(s.Meta.SessionID)); err != nil {
+				t.Error(err)
+			}
+		}
+		return fails, read
+	}
+	once, selected := loadedOnce(h.paths()), 0
+	sel := func(o window.Options) (window.Result, error) {
+		r, err := once(o)
+		if selected++; selected == 1 {
+			err = errors.Join(err, os.RemoveAll(h.paths().SessionMeta()))
+		}
+		return r, err
+	}
+	o := window.Options{Days: 7, End: time.Date(2026, 1, 10, 23, 59, 59, 0, time.UTC), IncludeScratch: true}
+	got, err := coachProjectsRun(h.paths(), o, sel, h.home, h.claude, h.reports(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Projects) != 2 || selected != 1+2*3 || len(reads) != h.sessions {
+		t.Fatalf("%d projects, %d selections, %d of %d transcripts", len(got.Projects), selected, len(reads), h.sessions)
+	}
+	for id, n := range reads {
+		if n != 1 {
+			t.Errorf("%s was read %d times", id, n)
+		}
+	}
+	for i := range got.Projects {
+		if g, w := got.Projects[i].RateText(), want.Projects[i].Trend; g != "0.75 avoidable per session, lower (2.25, 1.50 the weeks before)" ||
+			!reflect.DeepEqual(got.Projects[i].Trend.Windows, w.Windows) {
+			t.Errorf("%s: %s, %+v, want %+v", got.Projects[i].Project, g, got.Projects[i].Trend.Windows, w.Windows)
 		}
 	}
 }

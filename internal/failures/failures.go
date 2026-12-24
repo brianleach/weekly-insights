@@ -83,7 +83,16 @@ type call struct {
 // fatal, matching how the rest of the tool treats a rotated-away transcript:
 // one absent session is not a reason to refuse a window's worth of counting.
 func Collect(p store.Paths, sessions []model.Session) []Failure {
+	out, _ := CollectCounted(p, sessions)
+	return out
+}
+
+// CollectCounted is Collect, and says how many of the sessions had a
+// transcript it could read. A rate over all of them would count a lost
+// transcript as a session without failures.
+func CollectCounted(p store.Paths, sessions []model.Session) ([]Failure, int) {
 	var out []Failure
+	read := 0
 	for _, s := range sessions {
 		path := p.TranscriptPath(s.Meta.SessionID)
 		if path == "" {
@@ -93,9 +102,10 @@ func Collect(p store.Paths, sessions []model.Session) []Failure {
 		if err != nil {
 			continue
 		}
+		read++
 		out = append(out, fs...)
 	}
-	return out
+	return out, read
 }
 
 // ScanFile reads one transcript and returns its failed tool calls.

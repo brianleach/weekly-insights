@@ -74,17 +74,20 @@ Commands:
   coach       ranked, evidence-backed changes to CLAUDE.md and the allow list
               (coach apply <id> shows the diff, --write applies it; coach revert <id>;
               coach check judges each applied fix against the weeks after it;
-              coach history shows what stuck, per fix and per kind of fix;
+              coach history shows what stuck, per fix and per kind of fix,
+              coach history --projects in every project;
               coach --draft asks your own claude -p for fixes no rule covers;
               coach --projects ranks every project in the window, worst first, each
-              with its top fix and the command for the rest (writes nothing);
+              lower, higher or the same as the week before, with its top fix
+              and the command for the rest (writes nothing);
               coach --project DIR proposes fixes for DIR/CLAUDE.md from DIR's sessions;
               coach apply --project DIR <id> and coach revert --project DIR <id>
               apply and undo them in DIR/CLAUDE.md, --write to act;
               coach check --project DIR judges them against DIR's own later windows;
               coach history --project DIR shows what stuck in DIR)
   schedule    run week every week as a user timer (launchd or systemd):
-              schedule install, uninstall (--write to act), status
+              schedule install, uninstall (--write to act), status (--json; what
+              is installed and how the last run went, exits 1 when it went wrong)
   prepare     render the window's transcripts to text for facet extraction
   extract     extract canonical facets headless through claude -p, validated
   aggregate   build and save a snapshot of the window

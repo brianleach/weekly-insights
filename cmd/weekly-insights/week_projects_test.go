@@ -166,7 +166,7 @@ func TestWeekProjectsPageMatchesCoachProjects(t *testing.T) {
 	if proposals() != before {
 		t.Error("the run changed a project's proposals")
 	}
-	want := weekStep{Name: "projects", Status: "ok", Reason: "4 projects, 4 with something to change", File: "projects.html"}
+	want := weekStep{Name: "projects", Status: "ok", Reason: "4 projects, 4 with something to change; 0 higher, 0 lower, 0 the same, 4 not compared", File: "projects.html"}
 	if got := stepNamed(t, m, "projects"); got != want {
 		t.Errorf("step %+v, want %+v", got, want)
 	}
@@ -186,13 +186,17 @@ func TestWeekProjectsPageMatchesCoachProjects(t *testing.T) {
 	wantHeads := []string{}
 	for _, r := range rep.Projects {
 		if !r.Ranked {
-			wantHeads = append(wantHeads, "Too few sessions to rank (fewer than 3)")
+			wantHeads = append(wantHeads, "Too few sessions read to rank (fewer than 3)")
 		}
 		wantHeads = append(wantHeads, r.Project)
 		s := pageSection(t, page, r.Project)
+		rate := "-"
+		if r.Ranked {
+			rate = fmt.Sprintf("%.2f", r.AvoidablePerSession)
+		}
 		for _, x := range []string{
-			fmt.Sprintf("<b>%.2f avoidable failures per session</b> &middot; %s &middot; %d failed calls, %d avoidable",
-				r.AvoidablePerSession, plural(r.Sessions, "session", "sessions"), r.Failures, r.Avoidable),
+			fmt.Sprintf("<b>%s avoidable failures per session</b> &middot; %s &middot; %d failed calls, %d avoidable",
+				rate, plural(r.Sessions, "session", "sessions"), r.Failures, r.Avoidable),
 			"<h3>" + r.Top.Title + " <span class=\"muted\">" + r.Top.ID + " " + r.Top.Rule + " &middot; " + r.Top.Status + "</span></h3>",
 			"<p>" + r.Top.Evidence.Summary() + "</p><pre>" + html.EscapeString(r.Top.Change) + "</pre>",
 		} {
@@ -266,7 +270,7 @@ func TestWeekProjectsLoadsMetadataOnce(t *testing.T) {
 	}
 	got := w.steps(sel)
 	if got.checkErr != nil || got.rankErr != nil || got.checkReason != "1 fix in 1 project: 1 regressed" ||
-		got.rankReason != "1 project, 1 with something to change" || !strings.Contains(pageSection(t, got.page, beta), "6 to 15") {
+		got.rankReason != "1 project, 1 with something to change; 0 higher, 0 lower, 0 the same, 1 not compared" || !strings.Contains(pageSection(t, got.page, beta), "6 to 15") {
 		t.Errorf("%+v", got)
 	}
 }
@@ -510,7 +514,7 @@ func TestWeekProjectErrorDoesNotStopTheRest(t *testing.T) {
 	}
 	// The ranking reads the same files, and keeps the other projects too.
 	if s := stepNamed(t, m, "projects"); s.Status != "failed" || s.File != "projects.html" ||
-		s.Reason != "4 projects, 0 with something to change: 2 project(s) could not be read; see their rows" {
+		s.Reason != "4 projects, 0 with something to change; 0 higher, 0 lower, 0 the same, 4 not compared: 2 project(s) could not be read; see their rows" {
 		t.Errorf("step %+v", s)
 	}
 	page := readFile(t, filepath.Join(dir, "projects.html"))
@@ -664,4 +668,102 @@ func TestWeekGlobalPagesIgnoreProjectFixes(t *testing.T) {
 			t.Errorf("%s changed with a project fix:\n%s\n%s", name, without[name], with[name])
 		}
 	}
+}
+
+// TestWeekProjectsTrend gives each project its word, or the reason it has
+// none, the same in projects.html, coach --projects and its --json. "lost" is
+// the deciding one: with last week's transcripts gone but their metadata
+// cached, counting every session would turn "lower" into "higher".
+func TestWeekProjectsTrend(t *testing.T) {
+	w := newWeekProjects(t)
+	at := w.base.AddDate(0, 0, 11).Add(10 * time.Hour)
+	three := func(name string, counts ...[2]int) {
+		if err := os.MkdirAll(w.work(name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for i, c := range counts {
+			w.week(w.work(name), at.AddDate(0, 0, -7*(len(counts)-1-i)), c[0], c[1])
+		}
+	}
+	three("up", [2]int{5, 1}, [2]int{4, 1}, [2]int{4, 2})
+	three("down", [2]int{2, 2}, [2]int{4, 2}, [2]int{4, 1})
+	// 204 over 204 sessions, then 201 over 200: both print as 1.00.
+	three("same", [2]int{204, 68}, [2]int{200, 67})
+	three("few", [2]int{4, 1}, [2]int{2, 0}, [2]int{4, 4})
+	three("new", [2]int{3, 1})
+	from := w.sessions
+	three("lost", [2]int{5, 3}, [2]int{5, 2})
+
+	type want struct{ text, page string }
+	check := func(counts string, wants map[string]want) {
+		t.Helper()
+		m, dir, err := w.run()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := stepNamed(t, m, "projects").Reason; !strings.HasSuffix(got, "; "+counts) {
+			t.Errorf("reason %q, want it to end with %q", got, counts)
+		}
+		page := readFile(t, filepath.Join(dir, "projects.html"))
+		if !strings.Contains(page, "<b>Against the week before: "+counts+".</b>") || strings.Contains(page, "<script") {
+			t.Errorf("no %q at the top of\n%s", counts, page)
+		}
+		text, err := captureStdout(t, func() error { return cmdCoach(append(w.weekArgs(), "--projects")) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := captureStdout(t, func() error { return cmdCoach(append(w.weekArgs(), "--projects", "--json")) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rep projectsReport
+		if err := json.Unmarshal([]byte(out), &rep); err != nil {
+			t.Fatal(err)
+		}
+		if got := coach.TrendCounts(rep.Projects); got != counts || len(rep.Projects) != len(wants) {
+			t.Errorf("rows of %d projects say %q, want %q", len(rep.Projects), got, counts)
+		}
+		if n := strings.Count(out, `"change": null`); n != strings.Count(out, `"change_reason"`) {
+			t.Errorf("%d rows without a word and not as many reasons", n)
+		}
+		for _, r := range rep.Projects {
+			x := wants[filepath.Base(r.Project)]
+			if !strings.Contains(text, " to propose; "+x.text+"\n") {
+				t.Errorf("%s: no %q in\n%s", r.Project, x.text, text)
+			}
+			s := pageSection(t, page, r.Project)
+			if !strings.Contains(s, "<p>"+x.page+"</p>") {
+				t.Errorf("%s: no %q in\n%s", r.Project, x.page, s)
+			}
+			if len(r.Trend.Windows) != 3 {
+				t.Fatalf("%s: %d windows", r.Project, len(r.Trend.Windows))
+			}
+			for i, v := range r.Trend.Windows {
+				rate := "-"
+				if v.AvoidablePerSession != nil {
+					rate = fmt.Sprintf("%.2f", *v.AvoidablePerSession)
+				}
+				end := w.base.AddDate(0, 0, 7*i)
+				if row := fmt.Sprintf("<tr><td>%s .. %s</td><td>%d</td><td>%d</td><td>%d</td><td>%s</td></tr>",
+					end.AddDate(0, 0, -7).Format("2006-01-02"), end.Format("2006-01-02"), v.Sessions, v.SessionsRead, v.Avoidable, rate); !strings.Contains(s, row) {
+					t.Errorf("%s: no row %q in\n%s", r.Project, row, s)
+				}
+			}
+		}
+	}
+	wants := map[string]want{
+		"up":   {"1.50 avoidable per session, higher (0.60, 0.75 the weeks before)", "<b>higher</b> than the week before"},
+		"down": {"0.75 avoidable per session, lower (- from 2 sessions, 1.50 the weeks before)", "<b>lower</b> than the week before"},
+		"same": {"1.00 avoidable per session, same (- from 0 sessions, 1.00 the weeks before)", "<b>the same</b> as the week before"},
+		"few": {"3.00 avoidable per session, not compared: 2 sessions last week (0.75, - from 2 sessions the weeks before)",
+			"not compared with the week before: 2 sessions last week"},
+		"new": {"1.00 avoidable per session, not compared: 0 sessions last week (- from 0 sessions, - from 0 sessions the weeks before)",
+			"not compared with the week before: 0 sessions last week"},
+		"lost": {"1.20 avoidable per session, lower (- from 0 sessions, 1.80 the weeks before)", "<b>lower</b> than the week before"},
+	}
+	check("1 higher, 2 lower, 1 the same, 2 not compared", wants)
+	w.loseTranscripts(from, from+5)
+	wants["lost"] = want{"1.20 avoidable per session, not compared: transcripts missing for 5 of 5 sessions last week (- from 0 sessions, - from 5 sessions the weeks before)",
+		"not compared with the week before: transcripts missing for 5 of 5 sessions last week"}
+	check("1 higher, 1 lower, 1 the same, 3 not compared", wants)
 }

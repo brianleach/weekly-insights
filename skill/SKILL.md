@@ -28,7 +28,8 @@ weekly-insights week --days 7 --open
 That writes one bundle directory with the report, facet extraction, the snapshot,
 the weekly and trend pages, the failures summary, the coach proposals, the
 `coach check` verdicts on fixes applied earlier, and `projects.html`: every project in
-the window, worst first, with its next fix and the command to run for it. Print the index path it returns.
+the window, worst first, higher or lower than the week before, with its next fix and the
+command to run for it. Print the index path it returns.
 Add `--progress` only when the user asks for the progress memo, since it sends
 their global CLAUDE.md to the model.
 
@@ -39,7 +40,8 @@ weekly-insights coach --days 7          # ranked proposals with IDs; reads only
 weekly-insights coach apply <id>        # dry run: prints the exact diff
 weekly-insights coach check             # verdicts on fixes already applied
 weekly-insights coach history           # what stuck, per fix and per kind; reads only
-weekly-insights coach --projects        # every project in the window, worst first, with its top fix; writes nothing
+weekly-insights coach history --projects  # the same for the fixes in every project; reads only
+weekly-insights coach --projects        # every project in the window, worst first, higher or lower than last week, with its top fix; writes nothing
 weekly-insights coach --project DIR     # proposals for DIR/CLAUDE.md from DIR's sessions; reads only
 weekly-insights coach apply --project DIR <id>    # dry run of a project fix
 weekly-insights coach revert --project DIR <id>   # dry run of its undo
@@ -61,7 +63,10 @@ and redacted friction descriptions to the model; plain `coach` makes no model ca
 To run `week` every week, `weekly-insights schedule install` prints the timer it
 would install (dry run). Installing it with `--write` changes the user's launchd or
 systemd setup, so ask first; it needs the stored token (`weekly-insights auth
---check`). `weekly-insights schedule status` reports it.
+--check`). `weekly-insights schedule status` reports it and how the last run went, and exits 1 when
+that run failed a step, was missed or stopped early, or when the schedule runs another binary.
+`higher` or `lower` for a project is a comparison of two weeks: do not tell the user a fix
+worked because of it, `coach check --project DIR` judges that.
 
 Install if missing:
 

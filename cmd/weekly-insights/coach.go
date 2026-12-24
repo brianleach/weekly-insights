@@ -422,7 +422,7 @@ func coachProject(p store.Paths, o window.Options, flagValue, claudeDir, reports
 		return err
 	}
 	sel := func(o window.Options) (window.Result, error) { return window.Select(p, o) }
-	res, err := coachProjectRun(p, o, r, failures.Collect(p, r.Substantive), sel, claudeDir, reportsDir, learn)
+	res, _, err := coachProjectRun(p, o, r, failures.Collect(p, r.Substantive), sel, claudeDir, reportsDir, learn)
 	if err != nil {
 		return err
 	}
@@ -449,52 +449,74 @@ type projectError struct{ error }
 
 func (e projectError) Unwrap() error { return e.error }
 
+// projectWindow is one window of a project's sessions, their failed calls and
+// how many of the sessions had a transcript to read them from.
+type projectWindow struct {
+	window.Result
+	fails []failures.Failure
+	read  int
+}
+
+// collectFailures is replaced in tests that count the transcripts read.
+var collectFailures = failures.CollectCounted
+
+// earlierWindows are the RisingWindows windows before r, the newest first.
+func earlierWindows(p store.Paths, o window.Options, r window.Result, sel selectFunc) ([]projectWindow, error) {
+	var out []projectWindow
+	for i := 0; i < coach.RisingWindows; i++ {
+		o.End = r.Start.Add(-time.Second)
+		var err error
+		if r, err = sel(o); err != nil {
+			return nil, err
+		}
+		fails, read := collectFailures(p, r.Substantive)
+		out = append(out, projectWindow{r, fails, read})
+	}
+	return out, nil
+}
+
 // coachProjectRun builds the project's window and the RisingWindows windows
 // before it in memory, each from the project's sessions only, and proposes.
 // r and fails are the window's sessions and failures; sel selects the windows
-// before it.
+// before it, which it returns as well, also with a projectError.
 // With learn, the history of the project's own fixes ranks the proposals. The
 // latest verdicts apply either way, the project's own over the global ones,
 // and no project ID matches a global one.
 func coachProjectRun(p store.Paths, o window.Options, r window.Result, fails []failures.Failure,
-	sel selectFunc, claudeDir, reportsDir string, learn bool) (coach.Result, error) {
+	sel selectFunc, claudeDir, reportsDir string, learn bool) (coach.Result, []projectWindow, error) {
 	if len(r.Substantive) == 0 {
 		return coach.Result{Proposals: []coach.Proposal{}, Project: o.Project,
-			Notes: []string{fmt.Sprintf("no substantive sessions under %s in this window", o.Project)}}, nil
+			Notes: []string{fmt.Sprintf("no substantive sessions under %s in this window", o.Project)}}, nil, nil
 	}
 	cur := projectSnapshot(p, o.Days, r, fails)
+	earlier, err := earlierWindows(p, o, r, sel)
+	if err != nil {
+		return coach.Result{}, nil, err
+	}
 	var prev []snapshot.Snapshot
-	start := r.Start
-	for i := 0; i < coach.RisingWindows; i++ {
-		po := o
-		po.End = start.Add(-time.Second)
-		pr, err := sel(po)
-		if err != nil {
-			return coach.Result{}, err
-		}
-		prev = append(prev, projectSnapshot(p, o.Days, pr, failures.Collect(p, pr.Substantive)))
-		start = pr.Start
+	for _, w := range earlier {
+		prev = append(prev, projectSnapshot(p, o.Days, w.Result, w.fails))
 	}
 	files, notes, err := readClaudeFiles(claudeDir)
 	if err != nil {
-		return coach.Result{}, err
+		return coach.Result{}, nil, err
 	}
 	md, err := os.ReadFile(filepath.Join(o.Project, "CLAUDE.md"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return coach.Result{}, projectError{err}
+		return coach.Result{}, earlier, projectError{err}
 	}
 	in := coach.Input{Current: cur, Previous: prev, Failures: fails, ClaudeMD: string(md) + "\n" + files.ClaudeMD,
 		Project: o.Project}
 	if in.Verdicts, err = coach.LatestVerdicts(reportsDir); err != nil {
-		return coach.Result{}, err
+		return coach.Result{}, nil, err
 	}
 	own, err := coach.LatestProjectVerdicts(reportsDir, o.Project)
 	if err != nil {
-		return coach.Result{}, projectError{err}
+		return coach.Result{}, earlier, projectError{err}
 	}
 	recs, err := coach.ProjectRecords(reportsDir, o.Project)
 	if err != nil {
-		return coach.Result{}, err
+		return coach.Result{}, nil, err
 	}
 	// A verdict from before a revert or a later apply says nothing about the
 	// fix as it stands now.
@@ -507,13 +529,13 @@ func coachProjectRun(p store.Paths, o window.Options, r window.Result, fails []f
 		h, err := loadProjectHistory(reportsDir, o.Project)
 		if err != nil {
 			// The shared records were read above, so this is the project's own.
-			return coach.Result{}, projectError{err}
+			return coach.Result{}, earlier, projectError{err}
 		}
 		in.History = &h
 	}
 	res := coach.Propose(in)
 	res.Notes = append(res.Notes, notes...)
-	return res, nil
+	return res, earlier, nil
 }
 
 // projectSnapshot is a window's snapshot built in memory, as coachRun builds
