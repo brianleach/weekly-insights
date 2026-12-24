@@ -21,7 +21,13 @@
 - `coach --projects`: every project worked on in the window, most avoidable failures
   per session first, each with its top fix and the exact `coach --project` command
   that shows the rest (`--json` for the data). Sessions are grouped by repository, so
-  a subdirectory counts toward its project, and nothing is written.
+  a subdirectory counts toward its project, and nothing is written. A project whose
+  directory no longer exists gets no proposal.
+- `week` judges the fixes still applied to every project in a new `project-check` step,
+  and the next `coach --project` run suggests a regressed or removed one again.
+- `week` writes `projects.html`: every project in the window, worst first, each with its
+  first proposal, the verdicts on the fixes applied before, and the command that saves its
+  proposals for `coach apply`.
 
 ## v0.2.0
 
