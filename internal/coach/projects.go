@@ -3,6 +3,7 @@ package coach
 import (
 	"fmt"
 	"html"
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -45,13 +46,132 @@ type ProjectRow struct {
 	Sessions  int  `json:"sessions"`
 	Failures  int  `json:"failures"`
 	Avoidable int  `json:"avoidable"`
-	// AvoidablePerSession is rounded for reading; ranking uses the counts.
+	// AvoidablePerSession is over the sessions whose transcript could be read,
+	// 0 when none could. It is Rate rounded for reading; ranking uses Rate.
 	AvoidablePerSession float64 `json:"avoidable_per_session"`
+	Rate                float64 `json:"-"`
+	Trend               Trend   `json:"trend"`
 	// Proposals counts those worth applying: new or reapply_suggested. Top is
 	// the first of them.
 	Proposals int       `json:"proposals"`
 	Top       *Proposal `json:"top"`
 	Error     string    `json:"error,omitempty"`
+}
+
+// The words that compare a window with the one before it.
+const (
+	ChangeHigher = "higher"
+	ChangeLower  = "lower"
+	ChangeSame   = "same"
+)
+
+// Trend is a project's avoidable failures per session in its last windows, the
+// oldest first. Change compares the last two, and ChangeReason says why it is
+// nil. It does not judge a fix.
+type Trend struct {
+	Windows      []TrendWindow `json:"windows"`
+	Change       *string       `json:"change"`
+	ChangeReason string        `json:"change_reason,omitempty"`
+
+	unit string // what the text calls a window
+}
+
+// TrendWindow is one window of a Trend. AvoidablePerSession is over the
+// sessions read, rounded, and nil when too few were.
+type TrendWindow struct {
+	Start               string   `json:"start"`
+	End                 string   `json:"end"`
+	Sessions            int      `json:"sessions"`
+	SessionsRead        int      `json:"sessions_read"`
+	Avoidable           int      `json:"avoidable"`
+	AvoidablePerSession *float64 `json:"avoidable_per_session"`
+}
+
+// NewTrend works out the rate of each window with at least minRead sessions
+// read, and compares the last two on the decimals shown.
+func NewTrend(windows []TrendWindow, minRead, days int) Trend {
+	t := Trend{Windows: windows, unit: "week"}
+	this, last := "this week", "last week"
+	if days != 7 {
+		t.unit, this, last = "window", "in this window", "in the window before"
+	}
+	for i, w := range windows {
+		if w.SessionsRead >= minRead {
+			rate := math.Round(float64(w.Avoidable)/float64(w.SessionsRead)*100) / 100
+			windows[i].AvoidablePerSession = &rate
+		}
+	}
+	why := func(w TrendWindow, when string) string {
+		if w.Sessions < minRead {
+			return plural(w.Sessions, "session", "sessions") + " " + when
+		}
+		return fmt.Sprintf("transcripts missing for %d of %d sessions %s", w.Sessions-w.SessionsRead, w.Sessions, when)
+	}
+	cur, prev := windows[len(windows)-1], windows[len(windows)-2]
+	switch {
+	case cur.AvoidablePerSession == nil:
+		t.ChangeReason = why(cur, this)
+	case prev.AvoidablePerSession == nil:
+		t.ChangeReason = why(prev, last)
+	default:
+		change := ChangeSame
+		if *cur.AvoidablePerSession > *prev.AvoidablePerSession {
+			change = ChangeHigher
+		} else if *cur.AvoidablePerSession < *prev.AvoidablePerSession {
+			change = ChangeLower
+		}
+		t.Change = &change
+	}
+	return t
+}
+
+// rateText is the window's rate, or a dash when it has none.
+func (w TrendWindow) rateText() string {
+	if w.AvoidablePerSession == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%.2f", *w.AvoidablePerSession)
+}
+
+// rateText is this window's rate, or a dash when too few sessions were read.
+func (r ProjectRow) rateText() string {
+	if !r.Ranked {
+		return "-"
+	}
+	return fmt.Sprintf("%.2f", r.AvoidablePerSession)
+}
+
+// RateText is the project's rate, how it compares and the rates before it, on
+// one line.
+func (r ProjectRow) RateText() string {
+	word := "not compared: " + r.Trend.ChangeReason
+	if r.Trend.Change != nil {
+		word = *r.Trend.Change
+	}
+	var before []string
+	for i, w := range r.Trend.Windows {
+		if i == len(r.Trend.Windows)-1 {
+			break
+		}
+		s := w.rateText()
+		if w.AvoidablePerSession == nil {
+			s += " from " + plural(w.Sessions, "session", "sessions")
+		}
+		before = append(before, s)
+	}
+	return fmt.Sprintf("%s avoidable per session, %s (%s the %ss before)", r.rateText(), word, strings.Join(before, ", "), r.Trend.unit)
+}
+
+// TrendCounts is how many projects each word was given to.
+func TrendCounts(rows []ProjectRow) string {
+	n := map[string]int{}
+	for _, r := range rows {
+		if r.Trend.Change != nil {
+			n[*r.Trend.Change]++
+		}
+	}
+	higher, lower, same := n[ChangeHigher], n[ChangeLower], n[ChangeSame]
+	return fmt.Sprintf("%d higher, %d lower, %d the same, %d not compared", higher, lower, same, len(rows)-higher-lower-same)
 }
 
 // ProjectSection is one directory with fixes still applied: their verdicts, or
@@ -100,6 +220,10 @@ func ProjectsHTML(p ProjectsPage) string {
 		fmt.Fprintf(&b, "<p class=\"failed\">Applied fixes could not be checked: %s</p>\n", text(p.NotChecked))
 	}
 	if len(p.Projects) > 0 {
+		unit := p.Projects[0].Trend.unit
+		fmt.Fprintf(&b, "<p><b>Against the %s before: %s.</b></p>\n", unit, TrendCounts(p.Projects))
+		fmt.Fprintf(&b, "<p class=\"muted\">Higher and lower compare avoidable failures per session with the %s before, over the sessions "+
+			"whose transcript could be read. One %s's change does not show that a fix worked or failed: only the verdicts on applied fixes judge that.</p>\n", unit, unit)
 		b.WriteString("<p>Most avoidable failures per session first. Nothing here is saved or applied: run a project's command first, " +
 			"which saves its proposals, then <code>weekly-insights coach apply --project DIR ID</code> with an ID it prints. " +
 			"That shows the change, and <code>--write</code> makes it.</p>\n")
@@ -121,7 +245,7 @@ func ProjectsHTML(p ProjectsPage) string {
 	for i, r := range p.Projects {
 		if !r.Ranked && !unranked {
 			unranked = true
-			fmt.Fprintf(&b, "<h2 class=\"group\">Too few sessions to rank (fewer than %d)</h2>\n", p.MinRanked)
+			fmt.Fprintf(&b, "<h2 class=\"group\">Too few sessions read to rank (fewer than %d)</h2>\n", p.MinRanked)
 		}
 		writeProject(&b, r, byProject[i], p.Flags)
 	}
@@ -164,9 +288,10 @@ h2.group{margin-top:2.5rem;border-top:1px solid #d0d5dd;padding-top:1rem;color:#
 // writeProject is one project of the window: its numbers, the first proposal,
 // the fixes applied in it and the command that shows and saves the rest.
 func writeProject(b *strings.Builder, r ProjectRow, checked []ProjectSection, flags string) {
-	fmt.Fprintf(b, "<h2>%s</h2>\n<p><b>%.2f avoidable failures per session</b> &middot; %s &middot; %s, %d avoidable</p>\n",
-		text(r.Project), r.AvoidablePerSession, plural(r.Sessions, "session", "sessions"),
+	fmt.Fprintf(b, "<h2>%s</h2>\n<p><b>%s avoidable failures per session</b> &middot; %s &middot; %s, %d avoidable</p>\n",
+		text(r.Project), r.rateText(), plural(r.Sessions, "session", "sessions"),
 		plural(r.Failures, "failed call", "failed calls"), r.Avoidable)
+	writeTrend(b, r.Trend)
 	switch {
 	case !r.Found:
 		b.WriteString("<p class=\"muted\">directory not found, nothing proposed</p>\n")
@@ -203,6 +328,25 @@ func writeProject(b *strings.Builder, r ProjectRow, checked []ProjectSection, fl
 		writeCommand(b, r.Project, flags)
 	}
 }
+
+// writeTrend is the word and the windows it comes from, the oldest first.
+func writeTrend(b *strings.Builder, t Trend) {
+	word := "not compared with the " + t.unit + " before: " + t.ChangeReason
+	if t.Change != nil {
+		word = map[string]string{ChangeHigher: "<b>higher</b> than", ChangeLower: "<b>lower</b> than",
+			ChangeSame: "<b>the same</b> as"}[*t.Change] + " the " + t.unit + " before"
+	}
+	fmt.Fprintf(b, "<p>%s</p>\n<div class=\"scroll\"><table>\n<tr><th>Window</th><th>Sessions</th><th>Transcripts read</th>"+
+		"<th>Avoidable</th><th>Per session</th></tr>\n", word)
+	for _, w := range t.Windows {
+		fmt.Fprintf(b, "<tr><td>%s .. %s</td><td>%d</td><td>%d</td><td>%d</td><td>%s</td></tr>\n", datePart(w.Start), datePart(w.End),
+			w.Sessions, w.SessionsRead, w.Avoidable, w.rateText())
+	}
+	b.WriteString("</table></div>\n")
+}
+
+// datePart is the date of an RFC 3339 time.
+func datePart(ts string) string { return ts[:len("2006-01-02")] }
 
 // writeChecked is the verdict table of one directory, or why it has none.
 func writeChecked(b *strings.Builder, s ProjectSection) {

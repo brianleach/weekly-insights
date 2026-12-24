@@ -121,7 +121,8 @@ func runWeekProjects(p store.Paths, o window.Options, sel selectFunc, home, titl
 				change++
 			}
 		}
-		w.rankReason = fmt.Sprintf("%s, %d with something to change", plural(len(rep.Projects), "project", "projects"), change)
+		w.rankReason = fmt.Sprintf("%s, %d with something to change; %s", plural(len(rep.Projects), "project", "projects"), change,
+			coach.TrendCounts(rep.Projects))
 		w.rankErr = rep.unread()
 	}
 	if w.checkErr != nil && len(w.checked) == 0 {
