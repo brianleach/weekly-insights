@@ -831,11 +831,19 @@ why that week cannot be used, when:
 - the transcript of a session without facets is gone or empty;
 - failed calls saved for it were in transcripts that are gone;
 - it was saved during a day, as `week` and `aggregate` do without `--end`, and saving it again as
-  whole days would drop sessions of its first day, or its last day is not over.
+  whole days would drop sessions of its first day, or its last day is not over. When only that last
+  day is in the way, try again tomorrow.
 
 Only the second of these can apply to a line of a project, since the saved week is not used for its
 count. But when the saved week shows that sessions are gone, `coach track --project` refuses that
 week for any problem, since some of them may be of the project.
+
+With more than 20 sessions a week, run `weekly-insights week --all` every week, before and after you
+add a line for a correction. Without `--all` a run only extracts 20 sessions, and the timer of
+`schedule install` does not use it. `--all` makes one model call for each session without facets yet.
+If a saved week cannot be used, save one under another date with
+`weekly-insights week --all --end DAY`. `DAY` is a later full day before `--since` that no week is
+saved for yet.
 
 A later week with facets missing gives a correction a verdict only when it would be the same
 whatever those sessions hold. Otherwise it is `unmeasurable`, and `coach check` prints the same

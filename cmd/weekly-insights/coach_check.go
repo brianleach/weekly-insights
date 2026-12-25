@@ -158,18 +158,18 @@ func fillFacets(fs *flag.FlagSet, p store.Paths, cfg store.Config, project strin
 				moved++
 			}
 		}
-		calls := failures.Collect(p, again.Substantive)
+		calls := failures.Collect(p, was.Substantive) // not again: what came after the save would hide what is lost
 		switch {
 		case len(was.All) < had.InWindow:
 			return unusable("%d of the %d sessions saved for it are gone, transcript and metadata", had.InWindow-len(was.All), had.InWindow)
 		case len(was.Substantive) < had.Substantive:
 			return unusable("the config now leaves out %d of the %d sessions counted in it", had.Substantive-len(was.Substantive), had.Substantive)
-		case again.End.After(now):
-			return unusable("its last day is not over, and saving it again takes whole days")
 		case moved > 0:
 			return unusable("it was saved during a day, and saving it again takes whole days, which would drop %d of its sessions", moved)
 		case saved.Failures != nil && len(calls) < saved.Failures.Total:
 			return unusable("%d of the failed calls saved for it are in transcripts that are gone", saved.Failures.Total-len(calls))
+		case again.End.After(now):
+			return unusable("its last day is not over, and saving it again takes whole days; try again tomorrow")
 		}
 	}
 	var need []model.Session

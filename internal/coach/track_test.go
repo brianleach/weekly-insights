@@ -167,6 +167,7 @@ func TestNewTrackedFindsTheLine(t *testing.T) {
 		"in one of tildes":                  {"~~~\n<!-- a\n~~~\n" + ownText + "\n", ownText, ownText, ""},
 		"in an open block":                  {"```\n<!-- a\n" + ownText + "\n", ownText, ownText, ""},
 		"in an open one of tildes":          {"~~~\n<!-- a\n" + ownText + "\n", ownText, ownText, ""},
+		"after two marks":                   {"~~\n<!-- a\n" + ownText + "\n", ownText, "", "no whole line"},
 		"in a block of four":                {"````\n```\n<!-- a\n```\n<!-- b\n````\n" + ownText + "\n", ownText, ownText, ""},
 		"in a block in a list":              {"- ```\n  <!-- a\n  ```\n" + ownText + "\n", ownText, ownText, ""},
 		"in a numbered list":                {"1. x\n2) ```\n   <!-- a\n   ```\n" + ownText + "\n", ownText, ownText, ""},

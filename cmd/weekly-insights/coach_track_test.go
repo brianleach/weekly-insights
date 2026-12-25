@@ -303,7 +303,7 @@ func TestFillFacetsKeepsTheSavedWeek(t *testing.T) {
 		"left out by the config":         {cfg: store.Config{ExcludeProjectGlobs: []string{"*/demo-app"}}, want: "the config now leaves out 10 of the 10 sessions"},
 		"saved during a day":             {end: inDay},
 		"and a session at its start":     {end: inDay, early: true, want: "would drop 1 of its sessions"},
-		"its last day not over":          {end: inDay, now: inDay.Add(time.Hour), want: "its last day is not over"},
+		"its last day not over":          {end: inDay, now: inDay.Add(time.Hour), want: "its last day is not over, and saving it again takes whole days; try again tomorrow"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newProjectHome(t)
@@ -355,6 +355,81 @@ func TestFillFacetsKeepsTheSavedWeek(t *testing.T) {
 				t.Errorf("saved again as %+v, %+v, %v", again.Sessions, again.Failures, err)
 			}
 		})
+	}
+}
+
+// TestFillFacetsCountsTheSessionsOfTheWeek: only sessions the line is counted
+// from can stand in the way of the command, however many need facets.
+func TestFillFacetsCountsTheSessionsOfTheWeek(t *testing.T) {
+	config := store.Config{ExcludeProjectGlobs: []string{"*/other"}}
+	for name, c := range map[string]struct {
+		n       int  // sessions without facets
+		other   bool // and one in another project, with no transcript left
+		cfg     store.Config
+		project bool
+		change  func(*snapshot.Snapshot)
+		refused bool
+	}{
+		"more than one run of extract takes": {n: 25},
+		"a project beside another":           {n: 10, other: true, project: true},
+		"another that the config leaves out": {n: 10, other: true, cfg: config},
+		"another that counts":                {n: 10, other: true, refused: true},
+		"saved without its failures":         {n: 10, change: func(s *snapshot.Snapshot) { s.Failures = nil }},
+	} {
+		h := newProjectHome(t)
+		h.week(h.project, baseWeek, c.n, 0)
+		h.said(1, c.n)
+		if c.other {
+			h.add(filepath.Join(h.home, "work", "other"), baseWeek, nil)
+			h.lose(h.sessions, h.sessions, false)
+		}
+		saved, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: time.Date(2026, 1, 10, 23, 59, 59, 0, time.UTC), Config: c.cfg})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.change != nil {
+			c.change(&saved)
+		}
+		project := ""
+		if c.project {
+			project = h.project
+		}
+		got := fillFacets(flag.NewFlagSet("", flag.ContinueOnError), h.paths(), c.cfg, project, saved, projectNow)
+		if want := map[bool]string{false: "to fill them: ", true: "this week cannot be used: facets cannot be made for 1 "}[c.refused]; !strings.HasPrefix(got, want) {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
+// TestLaterFailuresHideNoLostOnes: a week was saved at noon. As many calls
+// failed that afternoon as were in the two transcripts that are gone since.
+func TestLaterFailuresHideNoLostOnes(t *testing.T) {
+	h, opt, _ := ownHome(t, true, 0)
+	h.week(h.project, baseWeek, 4, 0) // sessions 21 to 24, beside 1 to 10
+	h.week(h.project, baseWeek, 10, 0)
+	h.said(3, 10)
+	h.said(21, 34)
+	h.corrections(1, 10, "Use tabs.")
+	h.corrections(25, 34, "Stop.")
+	noon := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
+	saved, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: noon})
+	if err != nil || saved.Sessions.Substantive != 24 || saved.Sessions.WithFacets != 20 || saved.Failures.Total != 6 {
+		t.Fatalf("%+v, %+v, %v", saved.Sessions, saved.Failures, err)
+	}
+	h.add(h.project, noon.Add(3*time.Hour), nil, sleepChain, missingPath)
+	h.lose(1, 2, false)
+	week := filepath.Join(h.root, "weekly", "2026-01-10.json")
+	before := readFile(t, week)
+	var out bytes.Buffer
+	err = trackLine(&out, flag.NewFlagSet("", flag.ContinueOnError), h.paths(), store.Config{}, opt, ownLine, "correction:Use tabs.", "2026-01-11")
+	if err == nil || !strings.HasSuffix(err.Error(), "this week cannot be used: 6 of the failed calls saved for it are in transcripts that are gone") {
+		t.Errorf("%s%v", out.String(), err)
+	}
+	if strings.Contains(fmt.Sprint(err), "weekly-insights aggregate") {
+		h.aggregate("2026-01-10")
+	}
+	if readFile(t, week) != before {
+		t.Error("the saved week changed")
 	}
 }
 
