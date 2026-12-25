@@ -819,8 +819,9 @@ ran on is in none of those: what it did after the apply comes first, in a group 
 has no time within a session, so for R2 and friction drafts there is no such group.
 
 Each group says how many of its transcripts could be read or, for R2 and friction drafts, how many
-sessions have facets; R1 needs both. A group with nothing to read says `cannot be shown`, never
-that nothing happened. The head has the fix as applied, whether it is still in its file and the
+sessions have facets; R1 needs both. When some are gone the line with the count says so too,
+as in `0 moments (5 of 10 sessions read)`. A group with nothing to read says `cannot be shown`,
+never that nothing happened. The head has the fix as applied, whether it is still in its file and the
 latest verdict since the apply. `coach show --after` gives no verdict and writes nothing. It takes
 `--config`, `--root` and `--claude-dir` as `coach check` does; `--proposals` is an error.
 

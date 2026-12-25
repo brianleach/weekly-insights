@@ -68,9 +68,9 @@ func cmdCoachCheck(w io.Writer, args []string) error {
 	}
 	text := coach.CheckText(vs)
 	if project != "" {
-		text = "project " + project + "\n" + text
+		text = "project " + coach.Printable(project) + "\n" + text
 		if len(vs) == 0 {
-			text = "no applied fixes for project " + project + "\n"
+			text = "no applied fixes for project " + coach.Printable(project) + "\n"
 		}
 	}
 	_, err = io.WriteString(w, text+afterCommands(fs, project, vs))

@@ -219,7 +219,13 @@ func TestShowAfterCorrectionsAndFriction(t *testing.T) {
 			}
 		}
 		_, text = h.after(id[coach.RuleCorrection], project, now)
-		if !strings.Contains(text, "transcripts read for 6 of 10 sessions\n") || !strings.Contains(text, "shown in 1 session; coach check counts 5\n   these do not agree") ||
+		// The quotes come from a map, whose order may be the sorted one by luck.
+		for range 100 {
+			if _, again := h.after(id[coach.RuleCorrection], project, now); again != text {
+				t.Fatalf("not the same twice:\n%s\n%s", text, again)
+			}
+		}
+		if !strings.Contains(text, "transcripts read for 6 of 10 sessions\n") || !strings.Contains(text, "shown in 1 session (6 of 10 sessions read); coach check counts 5\n   these do not agree") ||
 			!strings.Contains(text, "\nno transcript left to read for 4 of 10 sessions: 0000001f, 00000020, 00000021, 00000022\n") {
 			t.Errorf("R1 with lost sessions:\n%s", text)
 		}
@@ -296,7 +302,7 @@ func TestShowAfterFrictionChangedSinceTheSnapshot(t *testing.T) {
 	// On the 20th the window that ends on the 24th leaves no days to come.
 	a, text := h.after(id, "", afterWeek)
 	if !slices.Equal(kinds(a), []coach.GroupKind{coach.GroupJudged}) || !strings.Contains(text, "\n   facets found for 9 of 12 sessions\n"+
-		"   4 sessions, their facets count unverified_claim 4 times: 0.44 a session with facets; coach check counts 0.6\n   these do not agree") {
+		"   4 sessions, their facets count unverified_claim 4 times: 0.44 a session with facets (9 of 12 sessions have facets); coach check counts 0.6\n   these do not agree") {
 		t.Errorf("%s", text)
 	}
 }
@@ -413,15 +419,24 @@ func TestShowAfterLostWindow(t *testing.T) {
 		if err := os.Remove(h.transcript(11)); err != nil {
 			t.Fatal(err)
 		}
-		if got := judged(); !strings.HasPrefix(got, "   transcripts read for 9 of 10 sessions\n   9 moments; coach check counts 9\n   the verdict above counted 12 here: files are gone") ||
+		if got := judged(); !strings.HasPrefix(got, "   transcripts read for 9 of 10 sessions\n   9 moments (9 of 10 sessions read); coach check counts 9\n   the verdict above counted 12 here: files are gone") ||
 			!strings.HasSuffix(got, "\nno transcript left to read for 1 of 10 sessions: 0000000b\n") {
 			t.Errorf("global %t, one lost:\n%s", global, got)
 		}
-		for n := 12; n <= 20; n++ {
-			if err := os.Remove(h.transcript(n)); err != nil {
-				t.Fatal(err)
+		remove := func(from, to int) {
+			t.Helper()
+			for n := from; n <= to; n++ {
+				if err := os.Remove(h.transcript(n)); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
+		// Every session with a failure is gone, and half of the window with them.
+		remove(12, 15)
+		if got := judged(); !strings.Contains(got, "\n   0 moments (5 of 10 sessions read); coach check counts 0\n") {
+			t.Errorf("global %t, half lost:\n%s", global, got)
+		}
+		remove(16, 20)
 		rest := "   coach check counts 0 here\n   the verdict above counted 12 here: files are gone or changed since\n"
 		none := "   cannot be shown: none of its 10 sessions could be read\n" + rest
 		if got := judged(); got != none {
@@ -449,17 +464,23 @@ func TestCoachCheckPrintsTheShowCommand(t *testing.T) {
 	if err := os.MkdirAll(h.project, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	alias := filepath.Join(h.home, "it's a $claude dir")
+	if err := os.Symlink(h.claude, alias); err != nil {
+		t.Fatal(err)
+	}
+	h.claude, h.root = alias, filepath.Join(alias, "usage-data")
 	h.week(h.project, baseWeek, 10, 2)
 	h.week(h.project, afterWeek, 10, 4)
 	h.aggregate("2026-01-10", "2026-01-24")
-	cfg := filepath.Join(h.home, "config.json")
+	cfg := filepath.Join(h.home, "it's a $config.json")
+	writeFile(t, cfg, `{"exclude_project_globs":[]}`)
 	for _, project := range []string{"", h.project} {
 		var scope []string
 		if project != "" {
 			scope = []string{"--project", project}
 		}
 		id := h.applyRule(coach.RuleHarness, projectApplied, scope...)
-		out, err := h.checkCmd(scope...)
+		out, err := h.checkCmd(append(scope, "--config", cfg)...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -474,15 +495,7 @@ func TestCoachCheckPrintsTheShowCommand(t *testing.T) {
 			fs := checkFlags(t, h, cfg)
 			out = afterCommands(fs, project, h.check(projectNow))
 		}
-		_, command, found := strings.Cut(out, "regressed, see what still happened: weekly-insights ")
-		if !found || strings.Count(command, "\n") != 1 {
-			t.Fatalf("no command line:\n%s", out)
-		}
-		words, err := exec.Command("sh", "-c", "printf '%s\\n' "+command).Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		args := strings.Split(strings.TrimSuffix(string(words), "\n"), "\n")
+		args := commandWords(t, out)
 		want := []string{"coach", "show", "--after", id}
 		want = append(append(want, scope...), "--claude-dir", h.claude, "--config", cfg, "--root", h.root)
 		if !slices.Equal(args, want) {
@@ -501,6 +514,12 @@ func TestCoachCheckPrintsTheShowCommand(t *testing.T) {
 			t.Errorf("--json: %v\n%s", err, js)
 		}
 	}
+	// The ID comes from applied.jsonl, which may hold anything.
+	odd := "it's a $fix"
+	out := afterCommands(checkFlags(t, h, cfg), "", []coach.Verdict{{ID: odd, Outcome: coach.OutcomeRegressed}})
+	if args := commandWords(t, out); len(args) < 4 || args[3] != odd {
+		t.Errorf("the ID %q is %q in:\n%s", odd, args, out)
+	}
 	writeFile(t, cfg, `{"exclude_project_globs":["*it's a*"]}`)
 	id := byRule(h.coach(), coach.RuleHarness)[0].ID
 	if out, err := show("--after", id, "--root", h.root, "--claude-dir", h.claude, "--config", cfg); err != nil || !strings.Contains(out, "cannot be shown: none of its 10 sessions could be read") {
@@ -509,6 +528,47 @@ func TestCoachCheckPrintsTheShowCommand(t *testing.T) {
 	if out, err := show("--after", id, "--root", h.root, "--claude-dir", t.TempDir()); err != nil || !strings.Contains(out, "in place: no, CLAUDE.md no longer has its comment or its block") {
 		t.Errorf("--claude-dir is not read: %v\n%s", err, out)
 	}
+}
+
+// commandWords is the one command coach check printed, as a shell splits it.
+func commandWords(t *testing.T, out string) []string {
+	t.Helper()
+	_, command, found := strings.Cut(out, "regressed, see what still happened: weekly-insights ")
+	if !found || strings.Count(command, "\n") != 1 {
+		t.Fatalf("no command line:\n%s", out)
+	}
+	words, err := exec.Command("sh", "-c", "printf '%s\\n' "+command).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s\n%s", err, words, command)
+	}
+	return strings.Split(strings.TrimSuffix(string(words), "\n"), "\n")
+}
+
+// TestCoachCheckSpellsOutTheProjectPath has a terminal escape in the project's
+// directory, with and without a fix.
+func TestCoachCheckSpellsOutTheProjectPath(t *testing.T) {
+	h := newProjectHome(t)
+	h.week(h.project, baseWeek, 10, 2)
+	h.applyProjectAt()
+	odd := h.sibling("app\x1b[2J", 0).project
+	spelled := filepath.Join(h.home, "work", `app\033[2J`)
+	check := func(want string) {
+		t.Helper()
+		out, err := h.checkCmd("--project", odd)
+		if err != nil || !strings.HasPrefix(out, want) || strings.Contains(out, "\x1b") {
+			t.Errorf("%v\n%q\nwant the start\n%q", err, out, want)
+		}
+	}
+	check("no applied fixes for project " + spelled + "\n")
+	applied := filepath.Join(h.reports(), "coach", "applied.jsonl")
+	var rec coach.Record
+	if err := json.Unmarshal([]byte(readFile(t, applied)), &rec); err != nil {
+		t.Fatal(err)
+	}
+	rec.Project = odd
+	line, _ := json.Marshal(rec)
+	writeFile(t, applied, string(line)+"\n")
+	check("project " + spelled + "\nID ")
 }
 
 // checkFlags is the flag set coach check has after h.checkCmd's arguments.

@@ -134,6 +134,7 @@ func writeGroup(b *strings.Builder, a After, g AfterGroup, label string) {
 	fmt.Fprintf(b, "\n== %s .. %s, %s\n", timeText(g.Start), timeText(g.End), what)
 	r := a.Record
 	correction := r.Rule == RuleCorrection
+	var partly []string
 	if g.Kind != GroupRanOn {
 		sessions := plural(g.Sessions, "session", "sessions")
 		none := ""
@@ -155,9 +156,15 @@ func writeGroup(b *strings.Builder, a After, g AfterGroup, label string) {
 		}
 		if label == "" {
 			fmt.Fprintf(b, "   transcripts read for %d of %s\n", g.Read, sessions)
+			if g.Read < g.Sessions {
+				partly = append(partly, fmt.Sprintf("%d of %s read", g.Read, sessions))
+			}
 		}
 		if label != "" || correction {
 			fmt.Fprintf(b, "   facets found for %d of %s\n", g.Facets, sessions)
+			if g.Facets < g.Sessions {
+				partly = append(partly, fmt.Sprintf("%d of %s have facets", g.Facets, sessions))
+			}
 		}
 	}
 	// The list goes under its count.
@@ -177,6 +184,11 @@ func writeGroup(b *strings.Builder, a After, g AfterGroup, label string) {
 		writeMoments(&list, g.Moments)
 		found = plural(len(g.Moments), "moment", "moments")
 		agree = g.Count == nil || g.Count.Count == len(g.Moments)
+	}
+	// On the line of the count, so that a 0 from half the files does not read as
+	// a quiet week.
+	if len(partly) > 0 {
+		found += " (" + strings.Join(partly, ", ") + ")"
 	}
 	if g.Count != nil {
 		found += "; coach check counts " + a.countText(*g.Count)

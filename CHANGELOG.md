@@ -28,8 +28,10 @@
   never sent to the model.
 - `coach show --after <id>`: what still happened after a fix was applied, in the windows `coach
   check` judges it on, with its count beside each, and in the days not judged yet, with
-  `--project DIR` for a project's. A window whose files are gone says `cannot be shown`. `coach
-  check` prints the command for every fix that regressed.
+  `--project DIR` for a project's. A window whose files are gone says `cannot be shown`, and one
+  with some of them gone says so beside its count. `coach check` prints the command for every fix
+  that regressed.
+- `coach check --project DIR` spells out control characters in the path it prints.
 - `coach show` takes `--root`, as `coach` does, leaves out the words of other agents, prints a slash
   command as it was typed, and says `not found in the turns read` for a quote it does not find.
 - A terminal escape in the name of a proposals file is spelled out in the error that names it.
