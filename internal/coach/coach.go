@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/brianleach/weekly-insights/internal/failures"
@@ -91,6 +92,13 @@ type Proposal struct {
 	// Verdict is the latest check of this fix when it regressed or was
 	// removed, the evidence for StatusReapplySuggested.
 	Verdict *Verdict `json:"verdict,omitempty"`
+	// Next is the commands for a fix of StatusReapplySuggested that is still in
+	// its file, where applying it again does nothing.
+	Next []string `json:"next,omitempty"`
+	// Words is what the file says now for a fix reworded at RewordedAt. Change
+	// stays the text the rule proposes, which the ID is made from.
+	Words      string     `json:"words,omitempty"`
+	RewordedAt *time.Time `json:"reworded_at,omitempty"`
 	// Learning is how the history moved the score, set only when the input
 	// carries a History.
 	Learning *Learning `json:"learning,omitempty"`
@@ -162,6 +170,8 @@ type Input struct {
 	// fix is not proposed again; a regressed or removed one is marked
 	// StatusReapplySuggested.
 	Verdicts map[string]Verdict
+	// InPlace is the applied fixes still in the files, by ID.
+	InPlace map[string]Record
 	// History is the track record of applied fixes (BuildHistory). Nil means
 	// no learning: the score is the base score and nothing is suppressed.
 	History *History
@@ -219,7 +229,10 @@ func Propose(in Input) Result {
 		nameSessions(&p, in)
 		p.Score = p.Evidence.Count * weights[p.Rule]
 		p.Status = StatusNew
-		if present(&p, claudeMD, allow) {
+		standing, inPlace := in.InPlace[p.ID]
+		if r, ok := rewordedFrom(p, in.InPlace); ok {
+			p.Status, p.Words, p.RewordedAt = StatusAlreadyPresent, r.Change, r.RewordedAt
+		} else if present(&p, claudeMD, allow) {
 			p.Status = StatusAlreadyPresent
 		}
 		reapply := false
@@ -229,6 +242,9 @@ func Propose(in Input) Result {
 				continue
 			case OutcomeRegressed, OutcomeRemoved:
 				reapply = true
+				if inPlace {
+					p.Next = nextCommands(standing)
+				}
 				if in.History == nil {
 					p.Status, p.Verdict = StatusReapplySuggested, &v
 				}

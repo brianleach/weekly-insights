@@ -72,8 +72,8 @@ func showAfter(p store.Paths, cfg store.Config, reports, claudeDir, project, id 
 	}
 	a := coach.After{Record: rec}
 	a.Present, a.Gone = coach.StillPresent(rec, files)
-	// A verdict from before the latest apply is about an earlier one.
-	if v, ok := verdicts[id]; ok && !v.CheckedAt.Before(*rec.AppliedAt) {
+	// A verdict from before the latest apply or rewording is about other words.
+	if v, ok := verdicts[id]; ok && !v.CheckedAt.Before(rec.Since()) {
 		a.Verdict = &v
 	}
 
@@ -95,7 +95,7 @@ func showAfter(p store.Paths, cfg store.Config, reports, claudeDir, project, id 
 	if len(g.Moments)+len(g.Repeats) > 0 {
 		a.Groups = append(a.Groups, g)
 	}
-	from := *rec.AppliedAt
+	from := rec.Since()
 	for _, g := range judged {
 		// Selection includes both ends, and a window's belong to the window.
 		if err := between(coach.GroupBetween, from, g.Start.Add(-1)); err != nil {
@@ -187,14 +187,14 @@ func afterGroup(p store.Paths, rec coach.Record, kind coach.GroupKind, r window.
 	return g, nil
 }
 
-// ranOn is what the sessions that began before the apply did after it. A
+// ranOn is what the sessions that began before rec.Since did after it. A
 // window counts a session where it began, so these are in none. Friction has
 // no time of its own, so none of it is known to be from after the apply.
 func ranOn(p store.Paths, rec coach.Record, cfg store.Config, sel selectFunc, now time.Time) (coach.AfterGroup, error) {
 	if label, _ := coach.FrictionLabel(rec.Proposal()); label != "" {
 		return coach.AfterGroup{}, nil
 	}
-	at := *rec.AppliedAt
+	at := rec.Since()
 	r, err := sel(window.Options{Start: time.Unix(0, 0), End: at.Add(-1), Config: cfg, Project: rec.Project})
 	if err != nil {
 		return coach.AfterGroup{}, err

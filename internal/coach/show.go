@@ -173,9 +173,9 @@ type Shown struct {
 func ShowText(s Shown) string {
 	var b strings.Builder
 	p := s.Proposal
-	fmt.Fprintf(&b, "[%s] %s %s  (%s)\n", Printable(p.ID), Printable(p.Rule), Printable(p.Title), Printable(p.Status))
+	fmt.Fprintf(&b, "[%s] %s %s  (%s)\n", Printable(p.ID), Printable(p.Rule), Printable(p.Title), Printable(p.StatusText()))
 	fmt.Fprintf(&b, "   target:   %s\n   evidence: %s\n", Printable(targetLine(p)), Printable(p.Evidence.Summary()))
-	writeChange(&b, p.Change)
+	writeChange(&b, p.words())
 	shared := "more than one transcript starts with %s: the moments of each are shown\n"
 	label, _ := FrictionLabel(p)
 	if label != "" || p.Rule == RuleCorrection {

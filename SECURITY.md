@@ -19,12 +19,16 @@
   writes nothing and sends nothing. `week` does the same for the projects in its window
   and sends none of it to the model; its `projects.html` holds project names and paths and
   is written 0600 like the rest of the bundle. A project's `CLAUDE.md` is written only by
-  `coach apply --project DIR --write` and its `coach revert --project DIR --write`, which resolve DIR first and
+  `coach apply`, `coach revert` and `coach reword` with `--project DIR --write`, which resolve DIR first and
   refuse a target that is or reaches the global `CLAUDE.md` or leaves DIR.
   `coach revert --write`, global or project, takes one fix out of a `CLAUDE.md` or
   `settings.json` that changed since the apply. It keeps a 0600 copy of the file from before
   under the reports directory, and refuses a target that is now a symlink or a fix that
   is not as applied.
+  `coach reword --write`, global or project, changes the words of one fix in a `CLAUDE.md` and no
+  other byte, with the same copy and the same refusals. It reads the file again just before the
+  write and refuses when it changed. The words come from you and are saved in `applied.jsonl`. A
+  later `coach --draft` does not send them; `progress` sends the whole global file, as above.
   `coach check --project DIR` opens no `CLAUDE.md` but the target file recorded at
   apply time, judges from that project's sessions only, and sends nothing. If that
   target was later replaced by a symlink, the check reads the file it points to, the

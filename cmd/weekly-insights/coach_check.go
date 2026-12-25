@@ -135,7 +135,12 @@ func runCoachCheck(p store.Paths, cfg store.Config, reports, claudeDir string, n
 		v.CheckedAt = now
 		vs = append(vs, v)
 	}
-	return vs, coach.AppendChecks(reports, vs)
+	if err := coach.AppendChecks(reports, vs); err != nil {
+		return vs, err
+	}
+	all, err := coach.AllVerdicts(reports)
+	coach.AddEarlierWords(vs, recs, all)
+	return vs, err
 }
 
 // goneSessions is at most how many sessions saved in s are not in r because
@@ -201,7 +206,12 @@ func runCoachCheckProject(p store.Paths, cfg store.Config, sel selectFunc, repor
 		v.CheckedAt, v.Project = now, rec.Project
 		vs = append(vs, v)
 	}
-	return vs, coach.AppendProjectChecks(reports, project, vs)
+	if err := coach.AppendProjectChecks(reports, project, vs); err != nil {
+		return vs, err
+	}
+	all, err := coach.AllProjectVerdicts(reports, project)
+	coach.AddEarlierWords(vs, recs, all)
+	return vs, err
 }
 
 // checkProjectFix judges one project record. snap builds the project's window
@@ -210,7 +220,7 @@ func checkProjectFix(rec coach.Record, now time.Time, calls func(snapshot.Snapsh
 	snap func(end time.Time) (snapshot.Snapshot, error)) (coach.Verdict, error) {
 	base, after, err := coach.ProjectWindowEnds(rec, now)
 	if err != nil {
-		return coach.Verdict{ID: rec.ID, Rule: rec.Rule, Title: rec.Title, AppliedAt: *rec.AppliedAt,
+		return coach.Verdict{ID: rec.ID, Rule: rec.Rule, Title: rec.Title, AppliedAt: rec.Since(), Reworded: rec.RewordedAt != nil,
 			Outcome: coach.OutcomeUnmeasurable, Reason: err.Error()}, nil
 	}
 	var snaps []snapshot.Snapshot

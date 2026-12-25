@@ -61,6 +61,10 @@
 - `coach revert <id>` takes back any one fix, in any order, after other fixes were applied or
   you edited the rest of the file. It takes out that fix only, keeps a copy of the file from
   before, and still refuses when the fix itself was edited.
+- `coach reword <id> --text "- ..."` changes the words of a fix in `CLAUDE.md` and goes on
+  measuring it, with `--project DIR` for a project's. The new words are judged by the weeks after
+  them, apart from the old ones, in `coach check` and `coach history`. For a fix that regressed and
+  is still in the file, `coach` now says `reword or revert`, with both commands.
 
 ## v0.2.0
 

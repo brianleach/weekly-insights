@@ -102,7 +102,8 @@ const (
 // a note. Every other gap carries up to MaxRejectedDrafts earlier drafted
 // change texts for its kind whose latest episode ended reverted, removed or
 // regressed, and one whose latest episode stuck, newest first. The texts are
-// read from the apply records only, so no other CLAUDE.md text is sent.
+// read from the apply records only, so no other CLAUDE.md text is sent, the
+// words of a rewording included.
 func WithDraftHistory(gaps []Gap, recs []Record, h History) ([]Gap, []string) {
 	change := map[string]string{}
 	for _, r := range recs {
@@ -130,7 +131,13 @@ func WithDraftHistory(gaps []Gap, recs []Record, h History) ([]Gap, []string) {
 			if f.Kind != kind || len(f.Episodes) == 0 || change[f.ID] == "" {
 				continue
 			}
-			e := f.Episodes[len(f.Episodes)-1]
+			// The words of a rewording are the user's: neither they nor what
+			// became of them says anything about the draft.
+			last := len(f.Episodes) - 1
+			for last > 0 && f.Episodes[last].Reworded {
+				last--
+			}
+			e := f.Episodes[last]
 			es = append(es, earlier{e.AppliedAt, f.ID, e.Outcome})
 		}
 		sort.Slice(es, func(i, j int) bool {

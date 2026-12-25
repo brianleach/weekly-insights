@@ -298,7 +298,10 @@ func projectsText(rep projectsReport, flags string) string {
 		case r.Top == nil:
 			b.WriteString("   nothing new to propose\n")
 		default:
-			fmt.Fprintf(&b, "   %s %s (%s)\n", r.Top.Rule, coach.Printable(r.Top.Title), r.Top.Status)
+			fmt.Fprintf(&b, "   %s %s (%s)\n", r.Top.Rule, coach.Printable(r.Top.Title), r.Top.StatusText())
+			for _, c := range r.Top.Next {
+				fmt.Fprintf(&b, "   %s\n", c)
+			}
 		}
 		fmt.Fprintf(&b, "   weekly-insights coach --project %s%s\n", coach.ShellQuote(r.Project), flags)
 	}
