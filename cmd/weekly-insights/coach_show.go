@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
 	"github.com/brianleach/weekly-insights/internal/failures"
@@ -53,17 +54,19 @@ func cmdCoachShow(w io.Writer, args []string) error {
 		}
 		res, _, err = coach.LoadProjectProposals(reports, dir, *proposals)
 		if err != nil {
-			return err
+			// It can quote the file, which may hold anything.
+			return errors.New(coach.Printable(err.Error()))
 		}
 	} else if res, _, err = coach.LoadProposals(reports, *proposals); err != nil {
 		return err
 	}
 	ps, err := coach.Select(append(res.Proposals, res.Suppressed...), ids)
 	if err != nil {
+		msg := coach.Printable(err.Error())
 		if *projectFlag == "" {
-			err = fmt.Errorf("%w; a project's proposal needs --project DIR", err)
+			msg += "; a project's proposal needs --project DIR"
 		}
-		return err
+		return errors.New(msg)
 	}
 	shown, err := showProposal(paths, ps[0])
 	if err != nil {
@@ -86,6 +89,9 @@ func showProposal(paths store.Paths, p coach.Proposal) (coach.Shown, error) {
 	if err != nil {
 		return s, err
 	}
+	// A file that names a session twice would show its moments twice.
+	p.Evidence.SessionIDs = slices.Compact(slices.Sorted(slices.Values(p.Evidence.SessionIDs)))
+	s.Proposal = p
 	for _, session := range p.Evidence.SessionIDs {
 		if !store.ValidSessionID(session) {
 			return s, fmt.Errorf("refusing an invalid proposal: %q is not a session ID", session)

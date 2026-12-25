@@ -154,16 +154,46 @@ func TestCoachShowRefusesAnEditedFile(t *testing.T) {
 	path := filepath.Join(h.home, "claude-weekly-insights", "coach", "proposals-7d-2026-01-10.json")
 	saved := readFile(t, path)
 	for name, c := range map[string]struct{ old, new, want string }{
-		"change":  {"Check that a path exists", "Never check that a path exists", "does not match its rule, target and change"},
-		"session": {`"00000004"`, `"*"`, `"*" is not a session ID`},
+		"change": {"Check that a path exists", "Never check that a path exists", "does not match its rule, target and change"},
+		// The error lists the IDs in the file. JSON spells the escape out.
+		"other ID": {`"id": "`, "\"id\": \"\\" + "u001b[2J", "unknown proposal ID"},
+		"session":  {`"00000004"`, `"*"`, `"*" is not a session ID`},
 	} {
 		if !strings.Contains(saved, c.old) {
 			t.Fatalf("%s: nothing to edit", name)
 		}
 		writeFile(t, path, strings.ReplaceAll(saved, c.old, c.new))
-		if out, err := show(id); err == nil || out != "" || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %v\n%s", name, err, out)
+		if out, err := show(id); err == nil || out != "" || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "\x1b") {
+			t.Errorf("%s: %q\n%s", name, err, out)
 		}
+	}
+}
+
+func TestCoachShowNamesAnotherProjectSafely(t *testing.T) {
+	h := newProjectHome(t)
+	file := filepath.Join(h.home, "other.json")
+	b, _ := json.Marshal(coach.Result{Project: "/work/\x1b[2J"})
+	writeFile(t, file, string(b))
+	if _, err := show("x", "--project", h.project, "--proposals", file); err == nil || !strings.Contains(err.Error(), `holds proposals for /work/\033[2J`) {
+		t.Errorf("%q", err)
+	}
+}
+
+func TestCoachShowReadsARepeatedSessionOnce(t *testing.T) {
+	h := newProjectHome(t)
+	h.standard()
+	id := byRule(h.coach(), coach.RuleShell)[0].ID
+	path := filepath.Join(h.home, "claude-weekly-insights", "coach", "proposals-7d-2026-01-10.json")
+	saved := readFile(t, path)
+	writeFile(t, path, strings.ReplaceAll(saved, `"00000004"`, `"00000004", "00000004"`))
+	if out, err := show(id); err != nil || readFile(t, path) == saved || !strings.Contains(out, "\n3 moments shown, 3 counted") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if err := os.RemoveAll(filepath.Join(h.claude, "projects")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := show(id); err != nil || !strings.Contains(out, "for 1 of 1 session: 00000004\n") {
+		t.Errorf("lost: %v\n%s", err, out)
 	}
 }
 

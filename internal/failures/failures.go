@@ -49,18 +49,20 @@ type Failure struct {
 	SelfInflicted  bool   `json:"self_inflicted"`
 }
 
-// entry is one transcript line. ScanFile reads its type and content; the rest
-// is for Moments.
+// entry is one transcript line. ScanFile reads its type and content. The raw
+// fields are for Moments, and raw so that one of an unexpected type does not
+// drop the line from the count.
 type entry struct {
-	Type             string `json:"type"`
-	Timestamp        string `json:"timestamp"`
-	Cwd              string `json:"cwd"`
-	IsSidechain      bool   `json:"isSidechain"`
-	IsMeta           bool   `json:"isMeta"`
-	IsCompactSummary bool   `json:"isCompactSummary"`
+	Type             string          `json:"type"`
+	Timestamp        json.RawMessage `json:"timestamp"`
+	Cwd              json.RawMessage `json:"cwd"`
+	IsSidechain      json.RawMessage `json:"isSidechain"`
+	IsMeta           json.RawMessage `json:"isMeta"`
+	IsCompactSummary json.RawMessage `json:"isCompactSummary"`
 	Message          struct {
-		ID      string          `json:"id"`
-		Content json.RawMessage `json:"content"`
+		ID               json.RawMessage `json:"id"`
+		IsCompactSummary json.RawMessage `json:"isCompactSummary"`
+		Content          json.RawMessage `json:"content"`
 	} `json:"message"`
 }
 

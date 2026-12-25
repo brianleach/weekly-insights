@@ -2,6 +2,7 @@ package failures
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -53,6 +54,7 @@ func TestMomentsAreScanFilesFailures(t *testing.T) {
 		toolUse("c", "Bash", strings.Repeat("x", 200)), blockResult("c", "ls: x: No such file or directory"),
 		toolResult("nobody", "<tool_use_error>File has not been read yet</tool_use_error>", true),
 		"{half a li",
+		toolUse("", "Bash", "ls"), toolResult("", "a call without an ID is nobody's", true),
 	}
 	want := scan(t, lines...)
 	var got []Failure
@@ -60,7 +62,7 @@ func TestMomentsAreScanFilesFailures(t *testing.T) {
 		m.Date, m.Project = "2026-09-10", "/p" // Moments takes these from the entry
 		got = append(got, m.Failure)
 	}
-	if len(want) != 3 || !reflect.DeepEqual(got, want) {
+	if len(want) != 4 || !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
 }
@@ -102,6 +104,14 @@ func TestMomentsNext(t *testing.T) {
 		"injected text is not the user": {[]string{said("user", "", "reminder", map[string]any{"isMeta": true}),
 			said("user", "", "summary", map[string]any{"isCompactSummary": true}), ran("m2", "b", "Bash", `{"command":"ls"}`, nil)},
 			Next{Tool: "Bash", Subject: "ls"}},
+		"a summary marked on the message is not the user": {[]string{`{"type":"user","message":{"isCompactSummary":true,"content":"summary"}}`,
+			ran("m2", "b", "Bash", `{"command":"ls"}`, nil)}, Next{Tool: "Bash", Subject: "ls"}},
+		"an interruption, then the user": {[]string{said("user", "", "[Request interrupted by user for tool use]", nil),
+			said("user", "", "Use make.", nil), ran("m2", "b", "Bash", `{"command":"ls"}`, nil)}, Next{Interrupted: true, User: "Use make."}},
+		"an interruption after Claude spoke": {[]string{said("assistant", "m2", "Trying again.", nil),
+			said("user", "", "[Request interrupted by user]", nil)}, Next{Said: "Trying again."}},
+		"blank text is not an answer":       {[]string{said("assistant", "m2", " \n", nil), said("user", "", " Stop.\n", nil)}, Next{User: "Stop."}},
+		"an empty field is not the subject": {[]string{ran("m2", "b", "Grep", `{"path":"","pattern":"TODO"}`, nil)}, Next{Tool: "Grep", Subject: "TODO"}},
 		"an empty user entry is not a turn": {[]string{said("user", "", " ", nil), ran("m2", "b", "Bash", `{"command":"ls"}`, nil)},
 			Next{Tool: "Bash", Subject: "ls"}},
 		"the first of several calls in one entry": {[]string{`{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","id":"b","name":"Bash","input":{"command":"ls"}},{"type":"tool_use","id":"c","name":"Bash","input":{"command":"pwd"}}]}}`},
@@ -130,9 +140,27 @@ func TestMomentsNextWithoutMessageIDs(t *testing.T) {
 	}
 }
 
+// TestScanFileCountsALineWithAnOddField pins the coach's counts: a field only
+// Moments reads must not drop a line, whatever its type.
+func TestScanFileCountsALineWithAnOddField(t *testing.T) {
+	const result = `"type":"user","message":{%s"content":[{"type":"tool_result","tool_use_id":"a","is_error":true,"content":"no"}]}`
+	var lines []string
+	for _, field := range []string{`"timestamp":123,`, `"cwd":["/w"],`, `"isSidechain":"yes",`, `"isMeta":1,`, `"isCompactSummary":{},`} {
+		lines = append(lines, "{"+field+fmt.Sprintf(result, "")+"}")
+	}
+	for _, field := range []string{`"id":7,`, `"isCompactSummary":"no",`} {
+		lines = append(lines, "{"+fmt.Sprintf(result, field)+"}")
+	}
+	for _, line := range lines {
+		if n, m := len(scan(t, toolUse("a", "Bash", "ls"), line)), len(moments(t, toolUse("a", "Bash", "ls"), line)); n != 1 || m != 1 {
+			t.Errorf("%d failures, %d moments: %s", n, m, line)
+		}
+	}
+}
+
 func TestTranscripts(t *testing.T) {
 	p := store.Paths{ClaudeHome: t.TempDir()}
-	for _, f := range []string{"-a/abcdefgh-1.jsonl", "-b/abcdefgh-1.jsonl", "-b/abcdefgh-2.jsonl", "-a/short.jsonl", "-a/shorter.jsonl"} {
+	for _, f := range []string{"-a/abcdefgh-1.jsonl", "-b/abcdefgh-1.jsonl", "-b/abcdefgh-2.jsonl", "-a/short.jsonl", "-a/shorter.jsonl", "-b/abcdefgh-\x1b[2J.jsonl"} {
 		path := filepath.Join(p.Transcripts(), f)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)

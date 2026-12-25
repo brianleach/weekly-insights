@@ -31,13 +31,21 @@ type Shown struct {
 	Lost, Shared []string
 }
 
-// ShowText is the moments behind a proposal, the oldest first.
+// ShowText is the moments behind a proposal, the oldest first. Its text comes
+// from a proposals file and from transcripts, so none of it reaches the
+// terminal but through Printable.
 func ShowText(s Shown) string {
 	var b strings.Builder
 	p := s.Proposal
-	fmt.Fprintf(&b, "[%s] %s %s  (%s)\n", p.ID, p.Rule, p.Title, p.Status)
-	fmt.Fprintf(&b, "   target:   %s\n   evidence: %s\n   change:   %s\n", Printable(targetLine(p)), p.Evidence.Summary(),
-		strings.ReplaceAll(strings.TrimRight(p.Change, "\n"), "\n", "\n             "))
+	fmt.Fprintf(&b, "[%s] %s %s  (%s)\n", Printable(p.ID), Printable(p.Rule), Printable(p.Title), Printable(p.Status))
+	fmt.Fprintf(&b, "   target:   %s\n   evidence: %s\n", Printable(targetLine(p)), Printable(p.Evidence.Summary()))
+	for i, l := range strings.Split(strings.TrimRight(p.Change, "\n"), "\n") {
+		label := "change:"
+		if i > 0 {
+			label = ""
+		}
+		fmt.Fprintf(&b, "   %-9s %s\n", label, Printable(l))
+	}
 	ms := slices.Clone(s.Moments)
 	slices.SortStableFunc(ms, func(a, b failures.Moment) int { return a.At.Compare(b.At) })
 	for i, m := range ms {
@@ -45,7 +53,7 @@ func ShowText(s Shown) string {
 		if !m.At.IsZero() {
 			at = m.At.Format("2006-01-02 15:04 UTC")
 		}
-		fmt.Fprintf(&b, "\n%d. %s  session %s", i+1, at, m.SessionID)
+		fmt.Fprintf(&b, "\n%d. %s  session %s", i+1, at, Printable(m.SessionID))
 		if m.Project != "" {
 			fmt.Fprintf(&b, "  in %s", Printable(m.Project))
 		}
@@ -53,6 +61,9 @@ func ShowText(s Shown) string {
 		writeShown(&b, "Claude ran "+toolName(m.Tool), m.Subject)
 		writeShown(&b, "it failed with", clip(m.Error))
 		n := m.Next
+		if n.Interrupted {
+			b.WriteString("   next, you interrupted Claude\n")
+		}
 		if n.Said != "" {
 			writeShown(&b, "next, Claude said", clip(n.Said))
 		}
@@ -61,17 +72,17 @@ func ShowText(s Shown) string {
 			writeShown(&b, "next, Claude ran "+toolName(n.Tool), n.Subject)
 		case n.User != "":
 			writeShown(&b, "next, you wrote", clip(n.User))
-		case n.Said == "":
+		case n.Said == "" && !n.Interrupted:
 			b.WriteString("   next: nothing, the transcript ends here\n")
 		}
 	}
 	fmt.Fprintf(&b, "\n%s shown, %d counted in the proposal\n", plural(len(ms), "moment", "moments"), p.Evidence.Count)
 	if len(s.Lost) > 0 {
 		fmt.Fprintf(&b, "no transcript left to read for %d of %s: %s\n", len(s.Lost),
-			plural(len(p.Evidence.SessionIDs), "session", "sessions"), strings.Join(s.Lost, ", "))
+			plural(len(p.Evidence.SessionIDs), "session", "sessions"), Printable(strings.Join(s.Lost, ", ")))
 	}
 	if len(s.Shared) > 0 {
-		fmt.Fprintf(&b, "more than one transcript starts with %s: the moments of each are shown\n", strings.Join(s.Shared, ", "))
+		fmt.Fprintf(&b, "more than one transcript starts with %s: the moments of each are shown\n", Printable(strings.Join(s.Shared, ", ")))
 	}
 	return b.String()
 }
@@ -83,8 +94,7 @@ func toolName(tool string) string {
 	return Printable(tool)
 }
 
-// writeShown prints text indented under a label. It comes from a transcript,
-// so nothing in it may reach the terminal as a control character.
+// writeShown prints text indented under a label.
 func writeShown(b *strings.Builder, label, text string) {
 	if text == "" {
 		fmt.Fprintf(b, "   %s\n", label)
