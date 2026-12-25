@@ -465,3 +465,47 @@ func TestCmdWeekReportsAnUnreadableWindow(t *testing.T) {
 		}
 	}
 }
+
+// TestCmdWeekRejectsARootItCannotName covers the project command flags built
+// from the resolved window: when the root the page's commands must name cannot
+// be resolved, the run stops before any step, prints nothing and writes no
+// bundle.
+func TestCmdWeekRejectsARootItCannotName(t *testing.T) {
+	args, out, _ := weekFixture(t)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chdir(cwd) })
+	// A working directory that is removed under the process: the fixture root,
+	// named relative to it, can no longer be resolved to the absolute path a
+	// copy-paste command needs.
+	gone := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(gone, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(gone, args[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(gone); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, runErr := captureStdout(t, func() error {
+		return cmdWeek([]string{"--root", rel, "--days", "7", "--end", "2026-01-10",
+			"--out", out, "--skip-insights", "--skip-extract"})
+	})
+	if runErr == nil || strings.Contains(runErr.Error(), "step(s) failed") {
+		t.Fatalf("err = %v, want the run stopped before any step", runErr)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want nothing printed", stdout)
+	}
+	if _, statErr := os.Stat(filepath.Join(out, "week-7d-2026-01-10")); !os.IsNotExist(statErr) {
+		t.Errorf("a bundle was written anyway: %v", statErr)
+	}
+}
