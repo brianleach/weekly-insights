@@ -12,7 +12,7 @@ import (
 )
 
 // outcomesWorstFirst is the order the project-check reason counts them in.
-var outcomesWorstFirst = []string{coach.OutcomeRegressed, coach.OutcomeRemoved, coach.OutcomeUnmeasurable,
+var outcomesWorstFirst = []string{coach.OutcomeRegressed, coach.OutcomeRemoved, coach.OutcomeEdited, coach.OutcomeUnmeasurable,
 	coach.OutcomeNotYet, coach.OutcomeHolding, coach.OutcomeStuck}
 
 // weekProjectCheck is `coach check --project` for every project with a fix

@@ -100,7 +100,7 @@ func TestCheckOutcomes(t *testing.T) {
 		{"block deleted", checkRec(RuleHarness, harness, WeekCount{Count: 6}), week("canonical", 12), failing(0, edit),
 			Files{ClaudeMD: "# Mine\n"}, OutcomeRemoved, "no longer has its comment or its block"},
 		{"only the comment survives", checkRec(RuleHarness, harness, WeekCount{Count: 6}), week("canonical", 12), failing(0, edit),
-			Files{ClaudeMD: mdWith("aaaaaaaaaaaa", "- something else")}, OutcomeRemoved, "keeps the comment but its block is gone"},
+			Files{ClaudeMD: mdWith("aaaaaaaaaaaa", "\n- something else")}, OutcomeRemoved, "keeps the comment but its block is gone"},
 		{"allow entry removed", allowRec, week("canonical", 12), failing(0, denied),
 			Files{Allow: []string{"Bash(ls:*)"}}, OutcomeRemoved, "no longer lists"},
 	}

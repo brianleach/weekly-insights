@@ -92,6 +92,12 @@ type Record struct {
 	// Original is the change apply wrote, on a reworded record: it says what
 	// the fix is measured by, whatever its words are now.
 	Original string `json:"original,omitempty"`
+	// ByHand says a reworded record took over words a person wrote in the file.
+	// Comment is the fix's comment there, which accepting them left as it was.
+	ByHand  bool   `json:"by_hand,omitempty"`
+	Comment string `json:"comment,omitempty"`
+	// edited is the words in the file when they are not Change. InPlace sets it.
+	edited string
 	// Baseline is the proposal's evidence numbers when it was applied, so a
 	// later run can compare against them. Quotes and session IDs are left out.
 	Baseline *Evidence `json:"baseline,omitempty"`
@@ -648,9 +654,12 @@ func appendClaudeMD(cur string, p Proposal, day string) ([]byte, string) {
 	return []byte(s), ""
 }
 
+// managedPrefix opens the comment of every fix.
+const managedPrefix = "<!-- weekly-insights:"
+
 // managedMarker opens the comment above the block of the fix with this ID.
 func managedMarker(id string) string {
-	return "<!-- weekly-insights:" + id + " "
+	return managedPrefix + id + " "
 }
 
 // managedBlock is what apply writes for one fix: its comment, then its change.
@@ -665,6 +674,9 @@ func managedBlock(id, rule, day, change string) string {
 // block is the fix as this record says it stands in its file. The comment
 // keeps the day of the apply and gains the day of the last rewording.
 func (r Record) block() string {
+	if r.Comment != "" {
+		return r.Comment + "\n" + r.Change + "\n"
+	}
 	b := managedBlock(r.ID, r.Rule, r.AppliedAt.UTC().Format("2006-01-02"), r.Change)
 	if r.RewordedAt == nil {
 		return b

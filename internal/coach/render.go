@@ -50,7 +50,7 @@ func TextAll(r Result, header string, all bool) string {
 		if p.Learning != nil {
 			fmt.Fprintf(&b, "   learned:  %s\n", p.Learning.Line())
 		}
-		fmt.Fprintf(&b, "   change:   %s\n", p.words())
+		writeChange(&b, p.words())
 	}
 	switch {
 	case len(r.Suppressed) > 0 && all:

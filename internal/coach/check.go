@@ -20,6 +20,7 @@ const (
 	OutcomeNotYet       = "not_yet"
 	OutcomeRegressed    = "regressed"
 	OutcomeRemoved      = "removed"
+	OutcomeEdited       = "edited"
 	OutcomeUnmeasurable = "unmeasurable"
 )
 
@@ -154,6 +155,9 @@ func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) 
 	v.Present, reason = StillPresent(rec, files)
 	if !v.Present {
 		v.Outcome, v.Reason = OutcomeRemoved, reason
+		if editedWords(rec, files.ClaudeMD) != "" {
+			v.Outcome = OutcomeEdited
+		}
 		return v
 	}
 	fails := func(s snapshot.Snapshot) []failures.Failure { return calls(s).Failures }
@@ -449,7 +453,8 @@ func afterSep(s, sep string) string {
 	return ""
 }
 
-// StillPresent says whether the applied change is still in place, and why not.
+// StillPresent says whether the applied change is still in place as recorded,
+// and why not.
 func StillPresent(rec Record, files Files) (bool, string) {
 	if filepath.Base(rec.Target) == "settings.json" {
 		for _, a := range files.Allow {
@@ -459,7 +464,14 @@ func StillPresent(rec Record, files Files) (bool, string) {
 		}
 		return false, "permissions.allow no longer lists " + rec.Change
 	}
-	marker := strings.Contains(files.ClaudeMD, "<!-- weekly-insights:"+rec.ID+" ")
+	if editedWords(rec, files.ClaudeMD) != "" {
+		dir := ""
+		if rec.Project != "" {
+			dir = "--project DIR "
+		}
+		return false, "its words were changed by hand; coach accept " + dir + rec.ID + " takes them as the fix"
+	}
+	marker := strings.Contains(files.ClaudeMD, managedMarker(rec.ID))
 	f := fold(rec.Change)
 	block := f != "" && strings.Contains(fold(files.ClaudeMD), f)
 	switch {
@@ -528,8 +540,8 @@ func AppendProjectChecks(reportsDir, project string, vs []Verdict) error {
 }
 
 // LatestVerdicts reads checks.jsonl and returns the newest verdict per ID,
-// passing over an unmeasurable one when the same apply was measured before. A
-// missing file is no verdicts.
+// passing over an unmeasurable or edited one when the same words were measured
+// before. A missing file is no verdicts.
 func LatestVerdicts(reportsDir string) (map[string]Verdict, error) {
 	return latest(AllVerdicts(reportsDir))
 }
@@ -548,7 +560,7 @@ func latest(vs []Verdict, err error) (map[string]Verdict, error) {
 		if v.measured() {
 			measured[v.ID] = v
 		}
-		if m, ok := measured[v.ID]; ok && v.Outcome == OutcomeUnmeasurable && m.AppliedAt.Equal(v.AppliedAt) {
+		if m, ok := measured[v.ID]; ok && (v.Outcome == OutcomeUnmeasurable || v.Outcome == OutcomeEdited) && m.AppliedAt.Equal(v.AppliedAt) {
 			v = m
 		}
 		out[v.ID] = v

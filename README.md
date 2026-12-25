@@ -170,6 +170,7 @@ weekly-insights coach apply <id> --write    # apply it to CLAUDE.md or settings.
 weekly-insights coach check                 # later weeks: did the fix stick?
 weekly-insights coach show --after <id>     # what still happened since the fix was applied
 weekly-insights coach reword <id> --text "- ..."   # other words for a fix that does not help (dry run)
+weekly-insights coach accept <id>           # you edited a fix by hand: go on measuring your words (dry run)
 weekly-insights coach history               # what stuck, per fix and per kind of fix
 weekly-insights coach --draft --dry-run     # the exact input a model draft would send; nothing sent
 weekly-insights schedule install            # dry run of a weekly timer that runs week
@@ -177,8 +178,8 @@ weekly-insights schedule install --write    # install it
 ```
 
 `week` and `coach` only read the Claude config directory. Only `coach apply`, `coach revert`
-and `coach reword` with `--write` change it, and only for the IDs you name. The scheduled run
-is `week`, so each week's bundle carries new proposals and the `coach check`
+and `coach reword` with `--write` change it, and only for the IDs you name. `coach accept` only
+reads it. The scheduled run is `week`, so each week's bundle carries new proposals and the `coach check`
 verdicts on the fixes already applied; it never applies anything. Details:
 [One command for the week](#one-command-for-the-week),
 [Coach](#coach-proposed-changes-to-your-setup),
@@ -499,7 +500,8 @@ directory, or resolves to the Claude config directory; when `DIR/CLAUDE.md` is a
 symlink that leaves the resolved DIR; or when it is the global `CLAUDE.md` under
 another name (a symlink or a hard link). A project proposal is refused without
 `--project`, and a global one with it. `coach reword --project DIR <id>` changes the words of
-a project fix with the same checks of DIR.
+a project fix with the same checks of DIR, and `coach accept --project DIR <id>` takes over an edit
+you made to one.
 
 `coach check --project DIR` then judges the fixes applied to `DIR/CLAUDE.md` against
 DIR's own later windows (see Did it stick? below).
@@ -559,8 +561,9 @@ suppressed ID when you name it. Every number that moves the rank is printed on a
 with no history, or `--no-learn`, the order is the base score's.
 
 A proposal whose text is already in the file, or was reworded there, is kept, marked
-`already_present` and ranked last. Each proposal's evidence says how many
-sessions it rests on. R2 stands down, with the reason printed, when any compared
+`already_present` and ranked last. One whose words you edited by hand is printed as `edited`, with
+the command that accepts them (`edited`, `words` and `next` in the JSON). Each proposal's evidence
+says how many sessions it rests on. R2 stands down, with the reason printed, when any compared
 window has fewer than 10 substantive sessions or the facet source changed between
 them. R4 never proposes an allow rule for a command containing `rm`, `mv`, `chmod`,
 `chown`, `curl`, `wget`, `ssh`, `sudo`, a redirect, a pipe into a shell, `git push`,
@@ -695,6 +698,8 @@ weekly-insights coach revert 3f9c2a7b1d04           # dry run of the undo
 weekly-insights coach revert 3f9c2a7b1d04 --write   # undoes it
 weekly-insights coach reword 3f9c2a7b1d04 --text "- Check the path first."           # dry run of new words
 weekly-insights coach reword 3f9c2a7b1d04 --text "- Check the path first." --write   # writes them
+weekly-insights coach accept 3f9c2a7b1d04           # dry run: the words you edited by hand
+weekly-insights coach accept 3f9c2a7b1d04 --write   # goes on measuring the fix with them
 weekly-insights coach apply --project /work/demo-app 9d41e07c2b3a --write    # a project fix
 weekly-insights coach revert --project /work/demo-app 9d41e07c2b3a --write   # undoes it
 ```
@@ -743,7 +748,7 @@ refuses, shows why and writes nothing when the fix itself is not as applied: a l
 was reworded, a line was added directly under it, its comment is missing or there twice,
 the rule is not listed exactly once, or `settings.json` is not valid JSON. It also refuses
 a changed file that is now a symlink, and a record too old to hold the text of the fix.
-Take such a fix out by hand.
+A fix whose words you edited can be accepted first (below); take any other out by hand.
 
 `coach reword <id>` puts other words in place of a `CLAUDE.md` fix and goes on measuring it. The
 words come from `--text` or `--file PATH` (`-` for standard input): 1 to 3 lines of UTF-8 text that
@@ -758,8 +763,22 @@ It refuses what revert refuses, and also a text that is empty, holds a heading o
 says the same as now, or is already elsewhere in the file, and a file that changed while it ran. An
 allow rule cannot be reworded: revert it and apply another.
 
+`coach accept <id>` takes the words you gave a `CLAUDE.md` fix in your own editor as the fix. It
+prints the words on record and the lines it takes to be the fix now: from the fix's comment to the
+next blank line, coach comment or heading. A note of your own right under the fix, with no blank
+line between, is part of that. With `--write` it appends a `reworded` line with `by_hand` to
+`applied.jsonl` and never changes `CLAUDE.md`, so the comment there keeps its old day. When you made
+the edit is not known, so only weeks that start after accepting count for the new words. Then
+`coach revert` and `coach reword` work on them.
+
+It refuses, and writes nothing, when the comment is missing, there twice or changed, when no words
+are under it or nothing changed, for an allow rule, and for words that hold a code fence, an HTML
+comment marker, a control character (Windows line ends too) or a byte that is not UTF-8.
+
 A version from before `coach reword` does not judge or revert a reworded fix. It calls the fix
-already reverted, may propose its first words again, and leaves the file alone.
+already reverted, may propose its first words again, and leaves the file alone. A version with
+`coach reword` but without `coach accept` judges accepted words correctly, but refuses to revert or
+reword them.
 
 A project fix's lines in `applied.jsonl` also carry `project`, the DIR its
 proposal names, and their `target` is the resolved path of `DIR/CLAUDE.md`. `coach
@@ -790,6 +809,7 @@ window, one that started after the fix was applied, and prints one verdict per f
 | `holding` | still in the file, and the metric moved within the noise floor |
 | `regressed` | still in the file, and the metric got worse beyond the noise floor |
 | `removed` | the managed comment or its block is gone from `CLAUDE.md`, or the allow entry from `settings.json` |
+| `edited` | the managed comment is there once, but the words under it are not the ones on record; not judged until `coach accept <id>`, and never counted against the fix |
 | `not_yet` | no complete window since it was applied |
 | `unmeasurable` | it cannot be judged, for one of the reasons below; the reason is printed |
 
@@ -820,6 +840,10 @@ verdict the earlier words ended with. The proposals show the words in the file a
 (`words` and `reworded_at` in the JSON; `change` stays the text the rule proposes). In `checks.jsonl` the ID of a verdict on new words ends in
 `:reworded`, so that an older version does not take it for the first ones.
 
+An edit that only changes case, spaces or punctuation is judged on as the same words. After any other,
+`coach check` says `edited` and prints the `coach accept` command. Accepted words are judged like
+a rewording, from the moment you accept them.
+
 When files of a week are missing, the reason and the `incomplete` field of `--json` say how many
 sessions were read of how many there were. A fix that would have regressed whatever the missing
 sessions held is `regressed`. Beyond that, one missing transcript is enough for `unmeasurable`.
@@ -832,7 +856,7 @@ Each run appends one dated line per fix to
 `~/claude-weekly-insights/coach/checks.jsonl` (0600) and never rewrites earlier
 lines, so the history of verdicts is kept. `coach check` only reads the Claude config
 directory and never reapplies or reverts anything. The next `coach` run reads the
-latest verdicts, passing over an `unmeasurable` one when the same apply was `stuck`,
+latest verdicts, passing over an `unmeasurable` or `edited` one when the same words were `stuck`,
 `holding` or `regressed` before: a stuck fix is not proposed again, and a regressed or
 removed fix that a rule still proposes comes back with status `reapply_suggested` and
 the verdict as its evidence. When such a fix is still in the file, where applying it again does

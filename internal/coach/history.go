@@ -175,6 +175,7 @@ type KindHistory struct {
 	Unmeasurable int    `json:"unmeasurable"`
 	NotYet       int    `json:"not_yet"`
 	Unchecked    int    `json:"unchecked"`
+	Edited       int    `json:"edited"`
 	// Decided counts the outcomes that say something about the fix: stuck,
 	// holding, regressed, removed and reverted.
 	Decided int `json:"decided"`
@@ -366,6 +367,7 @@ func (k *KindHistory) add(f FixHistory) {
 	k.Unmeasurable += f.Outcomes[OutcomeUnmeasurable]
 	k.NotYet += f.Outcomes[OutcomeNotYet]
 	k.Unchecked += f.Outcomes[OutcomeUnchecked]
+	k.Edited += f.Outcomes[OutcomeEdited]
 	k.Decided = k.Stuck + k.Holding + k.Regressed + k.Removed + k.Reverted
 }
 
@@ -419,7 +421,7 @@ func episodes(rs []Record, vs []Verdict) []Episode {
 				measured = &v
 			}
 		}
-		if best != nil && best.Outcome == OutcomeUnmeasurable && measured != nil {
+		if best != nil && (best.Outcome == OutcomeUnmeasurable || best.Outcome == OutcomeEdited) && measured != nil {
 			best = measured
 		}
 		e.Outcome = OutcomeUnchecked
@@ -497,7 +499,7 @@ const kindColumns = "KIND\tFIXES\tDECIDED\tSTUCK\tHOLDING\tREGRESSED\tREMOVED\tR
 // counts is the kind's cells under kindColumns, after its name.
 func (k KindHistory) counts() string {
 	return fmt.Sprintf("%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d", k.Fixes, k.Decided, k.Stuck, k.Holding,
-		k.Regressed, k.Removed, k.Reverted, k.NotYet+k.Unmeasurable+k.Unchecked)
+		k.Regressed, k.Removed, k.Reverted, k.NotYet+k.Unmeasurable+k.Unchecked+k.Edited)
 }
 
 // HistoryText is the two tables coach history prints: one row per kind,
@@ -539,7 +541,7 @@ func HistoryText(h History) string {
 			}
 		}
 	}
-	b.WriteString("\nOTHER counts not_yet, unmeasurable and unchecked. WEEKS IGNORED is shown, never scored.\n")
+	b.WriteString("\nOTHER counts not_yet, unmeasurable, edited and unchecked. WEEKS IGNORED is shown, never scored.\n")
 	return b.String()
 }
 
@@ -635,6 +637,7 @@ func BuildProjectsHistory(projects []ProjectHistory) ProjectsHistory {
 			sum.Unmeasurable += k.Unmeasurable
 			sum.NotYet += k.NotYet
 			sum.Unchecked += k.Unchecked
+			sum.Edited += k.Edited
 			sum.Decided += k.Decided
 		}
 	}
@@ -701,7 +704,7 @@ func ProjectsHistoryText(h ProjectsHistory) string {
 		if said {
 			b.WriteString("\n")
 		}
-		b.WriteString("OTHER counts not_yet, unmeasurable and unchecked.\n")
+		b.WriteString("OTHER counts not_yet, unmeasurable, edited and unchecked.\n")
 	}
 	b.WriteString("For reading only: each project still learns only from its own fixes.\n")
 	return b.String()

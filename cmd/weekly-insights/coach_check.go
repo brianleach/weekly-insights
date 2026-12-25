@@ -78,13 +78,18 @@ func cmdCoachCheck(w io.Writer, args []string) error {
 }
 
 // afterCommands is a line for every fix that regressed, with the command that
-// shows what still happened, over the same files as this check.
+// shows what still happened, and for every one edited by hand, with the command
+// that accepts the edit, over the same files as this check.
 func afterCommands(fs *flag.FlagSet, project string, vs []coach.Verdict) string {
 	flags := ""
 	if project != "" {
 		flags = " --project " + coach.ShellQuote(project)
 	}
+	accept := flags
 	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "claude-dir" {
+			accept += " --claude-dir " + coach.ShellQuote(f.Value.String())
+		}
 		if f.Name == "config" || f.Name == "root" || f.Name == "claude-dir" {
 			flags += " --" + f.Name + " " + coach.ShellQuote(f.Value.String())
 		}
@@ -93,6 +98,9 @@ func afterCommands(fs *flag.FlagSet, project string, vs []coach.Verdict) string 
 	for _, v := range vs {
 		if v.Outcome == coach.OutcomeRegressed {
 			out += "regressed, see what still happened: weekly-insights coach show --after " + coach.ShellQuote(v.ID) + flags + "\n"
+		}
+		if v.Outcome == coach.OutcomeEdited {
+			out += "edited by hand, not judged until you accept it: weekly-insights coach accept " + coach.ShellQuote(v.ID) + accept + "\n"
 		}
 	}
 	return out

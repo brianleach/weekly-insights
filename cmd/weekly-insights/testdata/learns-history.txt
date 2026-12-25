@@ -17,4 +17,4 @@ d00000000001  M1    Ask before coding             1         reverted      0     
 4a0000000003  R4    Rethink a denied command      1         removed       0               0
 5a0000000001  R5    Check a command exists first  1         stuck         0               0
 
-OTHER counts not_yet, unmeasurable and unchecked. WEEKS IGNORED is shown, never scored.
+OTHER counts not_yet, unmeasurable, edited and unchecked. WEEKS IGNORED is shown, never scored.

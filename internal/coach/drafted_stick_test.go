@@ -71,7 +71,7 @@ func TestCheckDraftedOutcomes(t *testing.T) {
 		{"friction not yet", frRec(), frictionWeek("canonical", 10, 10, 1)[:1], nil, frMD, OutcomeNotYet, "no complete 7d window"},
 		{"friction facet source changed", frRec(), frictionWeek("builtin", 10, 10, 1), nil, frMD, OutcomeUnmeasurable, "facet source changed"},
 		{"friction block gone, marker kept", frRec(), frictionWeek("canonical", 10, 10, 1), nil,
-			Files{ClaudeMD: mdDrafted("aaaaaaaaaaaa", "- something else")}, OutcomeRemoved, "keeps the comment but its block is gone"},
+			Files{ClaudeMD: mdDrafted("aaaaaaaaaaaa", "\n- something else")}, OutcomeRemoved, "keeps the comment but its block is gone"},
 		{"friction all gone", frRec(), frictionWeek("canonical", 10, 10, 1), nil, Files{ClaudeMD: "# Mine\n"}, OutcomeRemoved, "no longer has its comment or its block"},
 		{"no metric", noMetric, frictionWeek("canonical", 10, 10, 1), nil, frMD, OutcomeUnmeasurable, "the drafted fix carries no metric"},
 		{"unknown metric kind", unknownKind, frictionWeek("canonical", 10, 10, 1), nil, frMD, OutcomeUnmeasurable, "the drafted fix carries no metric"},
@@ -84,7 +84,7 @@ func TestCheckDraftedOutcomes(t *testing.T) {
 		{"failure not yet", hkRec(), hkWeek("canonical")[:1], mixed(1), hkMD, OutcomeNotYet, "no complete 7d window"},
 		{"failure facet source changed", hkRec(), hkWeek("builtin"), mixed(1), hkMD, OutcomeUnmeasurable, "facet source changed"},
 		{"failure block gone, marker kept", hkRec(), hkWeek("canonical"), mixed(1),
-			Files{ClaudeMD: mdDrafted("aaaaaaaaaaaa", "- something else")}, OutcomeRemoved, "keeps the comment but its block is gone"},
+			Files{ClaudeMD: mdDrafted("aaaaaaaaaaaa", "\n- something else")}, OutcomeRemoved, "keeps the comment but its block is gone"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -49,11 +49,7 @@ func Reword(id, text string, opt Options) (Outcome, error) {
 		return refuse(err)
 	}
 	now := opt.now()
-	rec := *last
-	rec.Action, rec.RewordedAt, rec.Change = ActionReworded, &now, text
-	if rec.Original == "" {
-		rec.Original = last.Change
-	}
+	rec := last.reworded(text, now)
 	next, err := replaceBlock(string(cur), *last, rec)
 	if err != nil {
 		return refuse(err)
@@ -90,6 +86,14 @@ func Reword(id, text string, opt Options) (Outcome, error) {
 	o.Backup, o.SHA256 = backup, hashHex(next)
 	rec.Backup, rec.SHA256 = backup, o.SHA256
 	return o, appendRecord(opt.ReportsDir, rec)
+}
+
+// reworded is the record of new words for r's fix.
+func (r Record) reworded(text string, now time.Time) Record {
+	r.Original = r.measured()
+	r.Action, r.RewordedAt, r.Change = ActionReworded, &now, text
+	r.ByHand, r.Comment = false, ""
+	return r
 }
 
 // beforeRewordWrite is replaced in tests that edit the file at the last moment.
@@ -156,11 +160,13 @@ func (r Record) measured() string {
 	return r.Change
 }
 
-// InPlace is the active fixes whose words are in the file, by ID.
+// InPlace is the active fixes that are in the files, by ID, those whose words
+// were edited by hand included.
 func InPlace(recs []Record, files Files) map[string]Record {
 	out := map[string]Record{}
 	for _, r := range Active(recs) {
-		if ok, _ := StillPresent(r, files); ok {
+		r.edited = editedWords(r, files.ClaudeMD)
+		if ok, _ := StillPresent(r, files); ok || r.edited != "" {
 			out[r.ID] = r
 		}
 	}
@@ -231,14 +237,15 @@ func nextCommands(r Record) []string {
 	return []string{"weekly-insights coach reword " + r.ID + project + " --text '- NEW WORDS'", revert}
 }
 
-// rewordedFrom is the reworded fix in the files whose first words are p's:
-// p's own, or for a project without one a global one.
+// rewordedFrom is the fix in the files, reworded or edited by hand, whose first
+// words are p's: p's own, or for a project without one a global one.
 func rewordedFrom(p Proposal, inPlace map[string]Record) (Record, bool) {
+	other := func(r Record) bool { return r.RewordedAt != nil || r.edited != "" }
 	if r, ok := inPlace[p.ID]; ok {
-		return r, r.RewordedAt != nil
+		return r, other(r)
 	}
 	for _, id := range sortedKeys(inPlace) {
-		if r := inPlace[id]; r.RewordedAt != nil && fold(r.Original) == fold(p.Change) {
+		if r := inPlace[id]; other(r) && fold(r.measured()) == fold(p.Change) {
 			return r, true
 		}
 	}
@@ -247,6 +254,9 @@ func rewordedFrom(p Proposal, inPlace map[string]Record) (Record, bool) {
 
 // StatusText is the status as it is printed.
 func (p Proposal) StatusText() string {
+	if p.Edited {
+		return OutcomeEdited
+	}
 	s := p.Status
 	switch len(p.Next) {
 	case 0:

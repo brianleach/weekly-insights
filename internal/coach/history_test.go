@@ -649,7 +649,7 @@ too few      2      2        1      0        0          1        0         0    
 
 enough: 2 of 3 decided held or stuck, in 2 projects
 
-OTHER counts not_yet, unmeasurable and unchecked.
+OTHER counts not_yet, unmeasurable, edited and unchecked.
 For reading only: each project still learns only from its own fixes.
 `
 	if got != want {
