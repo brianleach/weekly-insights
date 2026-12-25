@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/brianleach/weekly-insights/internal/snapshot"
 )
 
 var rewordNow = applyNow.AddDate(0, 0, 18)
@@ -123,8 +125,12 @@ func refusedReword(t *testing.T, id, text string, opt Options, want string) {
 	t.Helper()
 	opt.Write = true
 	before := []map[string]string{tree(t, opt.ClaudeDir), tree(t, opt.ReportsDir)}
-	if _, err := Reword(id, text, opt); err == nil || !strings.Contains(err.Error(), want) {
+	_, err := Reword(id, text, opt)
+	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("err %v, want %q", err, want)
+	}
+	if edited := strings.Contains(want, "not as applied"); strings.Contains(err.Error(), "changed after it was applied") != edited {
+		t.Fatalf("err %v, edited %t", err, edited)
 	}
 	if !reflect.DeepEqual(before, []map[string]string{tree(t, opt.ClaudeDir), tree(t, opt.ReportsDir)}) {
 		t.Fatal("a refused rewording wrote")
@@ -399,5 +405,28 @@ func TestStatusOfAFixStillInPlace(t *testing.T) {
 	gone := Proposal{ID: "x", Status: StatusReapplySuggested, Verdict: &Verdict{Outcome: OutcomeRemoved}}
 	if out := TextAll(Result{Proposals: []Proposal{gone}}, "t", false); !strings.Contains(out, StatusReapplySuggested) {
 		t.Errorf("a removed fix\n%s", out)
+	}
+}
+
+// Every rule that reads its measure from the text goes on reading the first
+// text, on the trend page too.
+func TestRewordedCountsByItsFirstText(t *testing.T) {
+	fr := frictionRates[0]
+	s := snapshot.Snapshot{Sessions: snapshot.Sessions{Substantive: 12}, Rates: map[string]float64{fr.key: 0.25},
+		UserCorrections: []snapshot.UserCorrection{{Session: "s1", Quote: "use the make targets"}, {Session: "s2", Quote: "something else"}}}
+	for _, c := range []struct {
+		rule, original string
+		count          int
+		rate           float64
+		trend          string
+	}{
+		{RuleCorrection, `- Repeated correction: "use the make targets"`, 1, 0, snapshot.RateFrictionPerSession},
+		{RuleFriction, fr.change, 12, 0.25, fr.key},
+	} {
+		rec := Record{Action: ActionReworded, Rule: c.rule, Original: c.original, Change: "- Other words."}
+		wc, err := Measure(rec, s, nil)
+		if err != nil || wc.Count != c.count || wc.Rate != c.rate || TrendMetric(rec) != c.trend {
+			t.Errorf("%s: %+v, %v, trend %q", c.rule, wc, err, TrendMetric(rec))
+		}
 	}
 }

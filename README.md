@@ -815,7 +815,8 @@ in events at the latest window's session count.
 A reworded fix is judged by its new words alone: against the baseline from before any fix, on the
 windows that start after the rewording, counting what it was first applied for. The `APPLIED`
 column says `reworded <date>`, and a line under the table, here and in `coach history`, keeps the
-verdict the earlier words ended with.
+verdict the earlier words ended with. In `checks.jsonl` the ID of a verdict on new words ends in
+`:reworded`, so that an older version does not take it for the first ones.
 
 When files of a week are missing, the reason and the `incomplete` field of `--json` say how many
 sessions were read of how many there were. A fix that would have regressed whatever the missing

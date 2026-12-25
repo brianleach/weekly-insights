@@ -27,8 +27,8 @@
   is not as applied.
   `coach reword --write`, global or project, changes the words of one fix in a `CLAUDE.md` and no
   other byte, with the same copy and the same refusals. It reads the file again just before the
-  write and refuses when it changed. The words come from you, are saved in `applied.jsonl` and
-  are never sent to the model, not by a later `--draft` either.
+  write and refuses when it changed. The words come from you and are saved in `applied.jsonl`. A
+  later `coach --draft` does not send them; `progress` sends the whole global file, as above.
   `coach check --project DIR` opens no `CLAUDE.md` but the target file recorded at
   apply time, judges from that project's sessions only, and sends nothing. If that
   target was later replaced by a symlink, the check reads the file it points to, the

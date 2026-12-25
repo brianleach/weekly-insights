@@ -56,7 +56,7 @@ func Reword(id, text string, opt Options) (Outcome, error) {
 	}
 	next, err := replaceBlock(string(cur), *last, rec)
 	if err != nil {
-		return refuse(fmt.Errorf("%s changed after it was applied: %w", last.Target, err))
+		return refuse(err)
 	}
 	name := filepath.Base(last.Target)
 	o.Diff = unifiedDiff("a/"+name, "b/"+name, cur, next)
@@ -124,7 +124,7 @@ func unusedPath(path string) string {
 func replaceBlock(cur string, last, rec Record) ([]byte, error) {
 	lines, start, end, err := findBlock(cur, last)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s changed after it was applied: %w", last.Target, err)
 	}
 	block := rec.block()
 	if !strings.HasSuffix(lines[end-1], "\n") {
