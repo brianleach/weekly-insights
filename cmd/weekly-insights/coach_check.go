@@ -150,28 +150,6 @@ func fillFacets(fs *flag.FlagSet, p store.Paths, cfg store.Config, project strin
 	}
 	// The window --end selects, which is whole days.
 	again := disk.Select(window.Options{Days: 7, End: day.Add(24*time.Hour - time.Second), Config: cfg, Project: project})
-	if project == "" {
-		was, had := disk.Select(savedWindow(saved, cfg)), saved.Sessions
-		moved := 0
-		for _, m := range was.All {
-			if !slices.ContainsFunc(again.All, func(o model.SessionMeta) bool { return o.SessionID == m.SessionID }) {
-				moved++
-			}
-		}
-		calls := failures.Collect(p, was.Substantive) // not again: what came after the save would hide what is lost
-		switch {
-		case len(was.All) < had.InWindow:
-			return unusable("%d of the %d sessions saved for it are gone, transcript and metadata", had.InWindow-len(was.All), had.InWindow)
-		case len(was.Substantive) < had.Substantive:
-			return unusable("the config now leaves out %d of the %d sessions counted in it", had.Substantive-len(was.Substantive), had.Substantive)
-		case moved > 0:
-			return unusable("it was saved during a day, and saving it again takes whole days, which would drop %d of its sessions", moved)
-		case saved.Failures != nil && len(calls) < saved.Failures.Total:
-			return unusable("%d of the failed calls saved for it are in transcripts that are gone", saved.Failures.Total-len(calls))
-		case again.End.After(now):
-			return unusable("its last day is not over, and saving it again takes whole days; try again tomorrow")
-		}
-	}
 	var need []model.Session
 	for _, s := range again.Substantive {
 		if window.NeedsExtraction(s) {
@@ -181,12 +159,94 @@ func fillFacets(fs *flag.FlagSet, p store.Paths, cfg store.Config, project strin
 	if left := len(need) - len(extract.Plan(extract.Options{Paths: p, Sessions: need, All: true}).Items); left > 0 {
 		return unusable("facets cannot be made for %d of its sessions, since the transcript is gone or empty", left)
 	}
+	if project == "" {
+		if why := savedLoss(p, cfg, disk, saved, again); why != "" {
+			return unusable("%s", why)
+		}
+		if again.End.After(now) {
+			return unusable("its last day is not over, and saving it again takes whole days; try again tomorrow")
+		}
+	}
 	flags := " --days 7 --end " + coach.ShellQuote(saved.Window.Label) + givenFlags(fs, "config", "root")
 	out := "to fill them: weekly-insights extract --all" + flags
 	if project == "" {
 		out += " && weekly-insights aggregate --quiet" + flags
 	}
 	return out
+}
+
+// savedLoss is why saving a week again, with the sessions of again, could lose
+// something saved in it, or "". Of what a session holds it compares no totals,
+// since one that went on after the save would make up for one that is lost.
+func savedLoss(p store.Paths, cfg store.Config, disk window.Loaded, saved snapshot.Snapshot, again window.Result) string {
+	o := savedWindow(saved, cfg)
+	// A session that started after the save would make up for one that is gone.
+	if at, err := time.Parse(time.RFC3339, saved.GeneratedAt); err == nil && at.Before(o.End) {
+		o.Start, o.End = disk.Select(o).Start, at
+	}
+	was, had := disk.Select(o), saved.Sessions
+	if gone := had.InWindow - len(was.All); gone > 0 {
+		return fmt.Sprintf("%d of the %d sessions saved for it are gone, transcript and metadata", gone, had.InWindow)
+	}
+
+	out := 0
+	for dir, n := range saved.Projects {
+		if cfg.Excluded(dir) {
+			out += n
+		}
+	}
+	if out > 0 {
+		return fmt.Sprintf("the config now leaves out %d of the %d sessions counted in it", out, had.Substantive)
+	}
+	if short := had.Substantive - len(was.Substantive); short > 0 {
+		return fmt.Sprintf("%d of the %d sessions counted in it are too short by the metadata there is now", short, had.Substantive)
+	}
+
+	moved := 0
+	for _, m := range was.All {
+		if !slices.ContainsFunc(again.All, func(o model.SessionMeta) bool { return o.SessionID == m.SessionID }) {
+			moved++
+		}
+	}
+	if moved > 0 {
+		return fmt.Sprintf("it was saved during a day, and saving it again takes whole days, which would drop %d of its sessions", moved)
+	}
+
+	derived := 0
+	for _, s := range was.Substantive {
+		if disk.IsDerived(s.Meta.SessionID) {
+			derived++
+		}
+	}
+	v := saved.Volume
+	v.Messages, v.Hours, v.DaysActive = 0, 0, 0 // a transcript gives these too
+	if derived > 0 && (v != snapshot.Volume{} || len(saved.Tools) > 0) {
+		return fmt.Sprintf("%d of its sessions have no metadata from /insights, and tool calls, tokens or changed lines saved for it may have come from there", derived)
+	}
+
+	quoted, detailed := map[string]bool{}, map[string]bool{}
+	for _, c := range saved.UserCorrections {
+		quoted[c.Session] = true
+	}
+	for _, d := range saved.FrictionDetails {
+		detailed[d.Session] = true
+	}
+	lost := 0
+	for _, s := range was.Substantive {
+		// The facets of /insights hold no corrections.
+		id := snapshot.ShortID(s.Meta.SessionID)
+		if quoted[id] && window.NeedsExtraction(s) || detailed[id] && s.Facets == nil {
+			lost++
+		}
+	}
+	if lost > 0 {
+		return fmt.Sprintf("the facets of %d of its sessions are gone, and what is saved from them would be lost", lost)
+	}
+
+	if _, read := failures.CollectCounted(p, was.Substantive); saved.Failures != nil && saved.Failures.Total > 0 && read < len(was.Substantive) {
+		return fmt.Sprintf("%d of its transcripts are gone, and failed calls saved for it may be in them", len(was.Substantive)-read)
+	}
+	return ""
 }
 
 // ownCommands is what to run next for the tracked lines that need it: for one

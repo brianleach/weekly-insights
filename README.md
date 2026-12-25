@@ -827,9 +827,13 @@ week, which calls the model, and for a global line `aggregate` after it, which s
 Saving a week again counts it from what is on disk now. So there is no command, and the refusal says
 why that week cannot be used, when:
 
-- sessions saved for it are gone, transcript and metadata, or the config now leaves some out;
+- sessions saved for it are gone, transcript and metadata, or no longer count, for example since the
+  config leaves them out;
 - the transcript of a session without facets is gone or empty;
-- failed calls saved for it were in transcripts that are gone;
+- failed calls were saved for it and any of its transcripts is gone;
+- tool calls, tokens or changed lines were saved for it and any of its sessions has no metadata from
+  `/insights` now, since a transcript alone does not give those;
+- the facets of a session with a saved correction or friction detail are gone;
 - it was saved during a day, as `week` and `aggregate` do without `--end`, and saving it again as
   whole days would drop sessions of its first day, or its last day is not over. When only that last
   day is in the way, try again tomorrow.
@@ -843,7 +847,7 @@ add a line for a correction. Without `--all` a run only extracts 20 sessions, an
 `schedule install` does not use it. `--all` makes one model call for each session without facets yet.
 If a saved week cannot be used, save one under another date with
 `weekly-insights week --all --end DAY`. `DAY` is a later full day before `--since` that no week is
-saved for yet.
+saved for yet. For a later week, one that `coach check` judges, `DAY` is a full day after it.
 
 A later week with facets missing gives a correction a verdict only when it would be the same
 whatever those sessions hold. Otherwise it is `unmeasurable`, and `coach check` prints the same
