@@ -447,7 +447,10 @@ func TestLearnsDemo(t *testing.T) {
 	}
 
 	t.Log("step 5: a week later wrong_approach fell; coach check, coach history and the next draft learn from it")
-	b, _ := json.Marshal(demoWindow(demoNext, 1))
+	next := demoWindow(demoNext, 1)
+	// Every session of it has facets, or the rate would not be judged.
+	next.Sessions.Substantive = next.Sessions.WithFacets
+	b, _ := json.Marshal(next)
 	writeFile(t, filepath.Join(root, "weekly", snapshot.FileName(demoNext, 7)), string(b))
 	var check bytes.Buffer
 	if err := cmdCoachCheck(&check, []string{"--root", root}); err != nil {

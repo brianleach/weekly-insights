@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,37 @@ func revertRec(id, rule, at string) Record {
 
 func verdictAt(id, outcome, at string) Verdict {
 	return Verdict{ID: id, Outcome: outcome, CheckedAt: day(at), Reason: "r " + at}
+}
+
+// TestUnmeasurableNeverCounts: a week that could not be measured leaves the
+// history and the learned factor as the last decided verdict made them. Latest
+// still is the newest line.
+func TestUnmeasurableNeverCounts(t *testing.T) {
+	at := day("2026-11-01")
+	recs := []Record{{Action: ActionApplied, ID: "a", Rule: RuleHarness, Target: "/c/CLAUDE.md", AppliedAt: &at}}
+	for _, decided := range []string{OutcomeStuck, OutcomeHolding, OutcomeRegressed, OutcomeRemoved} {
+		before := []Verdict{verdictAt("a", decided, "2026-11-09")}
+		lost := append(before[:1:1], verdictAt("a", OutcomeUnmeasurable, "2026-11-16"), verdictAt("a", OutcomeUnmeasurable, "2026-11-23"))
+		want, got := BuildHistory(recs, before, nil), BuildHistory(recs, lost, nil)
+		if !reflect.DeepEqual(got.Kinds, want.Kinds) || !reflect.DeepEqual(got.Fixes[0].Episodes, want.Fixes[0].Episodes) {
+			t.Errorf("%s: %+v, want %+v", decided, got, want)
+		}
+		if got.Fixes[0].Latest.Outcome != OutcomeUnmeasurable {
+			t.Errorf("%s: latest %+v", decided, got.Fixes[0].Latest)
+		}
+		slices.Reverse(lost)
+		if again := BuildHistory(recs, lost, nil); !reflect.DeepEqual(again, got) {
+			t.Errorf("%s: the order of the verdicts matters", decided)
+		}
+	}
+	notYet := []Verdict{verdictAt("a", OutcomeStuck, "2026-11-09"), verdictAt("a", OutcomeNotYet, "2026-11-10")}
+	if got := outcomes(BuildHistory(recs, notYet, nil).Fixes[0]); got[0] != OutcomeNotYet {
+		t.Errorf("only an unmeasurable verdict is passed over, got %v", got)
+	}
+	h := BuildHistory(recs, []Verdict{verdictAt("a", OutcomeUnmeasurable, "2026-11-09")}, nil)
+	if k := h.Kinds[0]; k.Unmeasurable != 1 || k.Decided != 0 {
+		t.Errorf("never decided: %+v", k)
+	}
 }
 
 func outcomes(f FixHistory) []string {

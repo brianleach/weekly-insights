@@ -65,7 +65,7 @@ func stickFixture(t *testing.T) (string, []string) {
 		snap := snapshot.Snapshot{
 			Window: snapshot.Window{Label: s.label, Days: 7,
 				Start: end.AddDate(0, 0, -7).Format(time.RFC3339), End: end.Format(time.RFC3339)},
-			Sessions: snapshot.Sessions{Substantive: 12, WithFacets: 10, FacetSource: map[string]int{"canonical": 12}},
+			Sessions: snapshot.Sessions{Substantive: 10, WithFacets: 10, FacetSource: map[string]int{"canonical": 10}},
 			Friction: map[string]int{"wrong_approach": s.events},
 			Rates:    map[string]float64{},
 		}

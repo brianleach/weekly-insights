@@ -134,7 +134,8 @@ type Episode struct {
 	Label    string     `json:"label,omitempty"`
 	ClosedAt *time.Time `json:"closed_at,omitempty"`
 	// Outcome is reverted when a revert closed the episode, else the latest
-	// verdict checked inside it, else unchecked.
+	// verdict checked inside it, passing over an unmeasurable one when an
+	// earlier one was decided, else unchecked.
 	Outcome string   `json:"outcome"`
 	Verdict *Verdict `json:"verdict,omitempty"`
 }
@@ -383,15 +384,21 @@ func episodes(rs []Record, vs []Verdict) []Episode {
 		if e.Outcome == OutcomeReverted {
 			continue
 		}
-		var best *Verdict
+		var best, decided *Verdict
 		for _, v := range vs {
 			if v.CheckedAt.Before(e.AppliedAt) || (e.ClosedAt != nil && !v.CheckedAt.Before(*e.ClosedAt)) {
 				continue
 			}
+			v := v
 			if best == nil || laterVerdict(v, *best) {
-				v := v
 				best = &v
 			}
+			if v.decided() && (decided == nil || laterVerdict(v, *decided)) {
+				decided = &v
+			}
+		}
+		if best != nil && best.Outcome == OutcomeUnmeasurable && decided != nil {
+			best = decided
 		}
 		e.Outcome = OutcomeUnchecked
 		if best != nil {

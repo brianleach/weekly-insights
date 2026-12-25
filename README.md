@@ -756,7 +756,7 @@ window, one that started after the fix was applied, and prints one verdict per f
 | `regressed` | still in the file, and the metric got worse beyond the noise floor |
 | `removed` | the managed comment or its block is gone from `CLAUDE.md`, or the allow entry from `settings.json` |
 | `not_yet` | no complete window since it was applied |
-| `unmeasurable` | the facet source changed between the compared windows, or one has fewer than 10 substantive sessions, or a model-drafted fix carries no metric; the reason is printed |
+| `unmeasurable` | transcripts or facets of the latest window are missing and what is left does not already show that the fix regressed, or the facet source changed between the compared windows, or one has fewer than 10 substantive sessions, or a model-drafted fix carries no metric; the reason is printed |
 
 A model-drafted fix (M1) has no fixed text to match, so it is measured by the gap
 recorded with it when it was applied:
@@ -771,13 +771,18 @@ change of 2 events or fewer, or of less than 25 percent of the baseline, is nois
 because a shift of one or two events is not a trend. For R2 the rate shift is counted
 in events at the latest window's session count.
 
+A week with missing files is never called clean: the reason and the `incomplete` field of
+`--json` say how many sessions were read of how many there were. For a project fix, a session
+whose metadata is gone too leaves no trace and is not counted as missing.
+
 Each run appends one dated line per fix to
 `~/claude-weekly-insights/coach/checks.jsonl` (0600) and never rewrites earlier
 lines, so the history of verdicts is kept. `coach check` only reads the Claude config
 directory and never reapplies or reverts anything. The next `coach` run reads the
-latest verdicts: a stuck fix is not proposed again, and a regressed or removed fix
-that a rule still proposes comes back with status `reapply_suggested` and the verdict
-as its evidence.
+latest verdicts, passing over an `unmeasurable` one when the same apply was judged
+before: a stuck fix is not proposed again, and a regressed or removed fix that a rule
+still proposes comes back with status `reapply_suggested` and the verdict as its
+evidence.
 
 `coach check --project DIR` judges only the fixes applied with `coach apply --project
 DIR`, by the same rules. A project has no saved snapshots, so its windows are built in
@@ -851,7 +856,8 @@ episode counts once, with one outcome:
 - `reverted` when you reverted it. A reverted fix never gets a `coach check` verdict,
   because check only judges fixes still applied, so reverts are read from
   `applied.jsonl`.
-- Otherwise the latest verdict `coach check` gave it while it was applied. Check
+- Otherwise the latest verdict `coach check` gave it while it was applied, `unmeasurable`
+  only when it never had another that says something about the fix. Check
   writes a line for every applied fix every week, so a fix that held for five weeks
   has five `holding` lines; they count as one episode, not five.
 - `unchecked` when no check ran while it was applied.

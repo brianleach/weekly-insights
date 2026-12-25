@@ -54,6 +54,9 @@
 - `schedule status` says how the last weekly run went: when it finished, its failed steps, and
   whether a run was missed or stopped early (`--json` for the data). It exits 1 when something
   went wrong.
+- `coach check` says `unmeasurable`, with how many sessions it could read, when a week's
+  transcripts or facets are gone, instead of calling the fix `stuck`, and such a week no longer
+  replaces an earlier verdict.
 
 ## v0.2.0
 

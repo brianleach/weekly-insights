@@ -58,6 +58,28 @@ type Verdict struct {
 	// Project is the project directory of a project fix, as its record names
 	// it; empty for a global fix.
 	Project string `json:"project,omitempty"`
+	// Incomplete are the windows of After whose count is missing sessions.
+	Incomplete []Incomplete `json:"incomplete,omitempty"`
+}
+
+// Incomplete is a window with sessions whose files are gone. Of is the files
+// the fix is measured from: transcripts or facets.
+type Incomplete struct {
+	Window   string `json:"window"`
+	Of       string `json:"of"`
+	Read     int    `json:"read"`
+	Expected int    `json:"expected"`
+}
+
+func (in Incomplete) text() string {
+	return fmt.Sprintf("%d of %d %s read", in.Read, in.Expected, in.Of)
+}
+
+// Calls is a window's failed calls, and how many of its sessions had a
+// transcript to read them from.
+type Calls struct {
+	Failures       []failures.Failure
+	Read, Sessions int
 }
 
 // Active is the latest applied record of every ID not reverted since, in
@@ -108,10 +130,10 @@ func JudgedWindows(rec Record, snaps []snapshot.Snapshot) (base *snapshot.Snapsh
 
 // Check judges one applied record. snaps may hold every snapshot; the
 // baseline is the one at rec.Label and the compared windows are those of the
-// same length that start at or after applied_at. fails returns a compared
-// window's failures and is called only by R3, R4 and R5. Check never reads
-// a file itself.
-func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) []failures.Failure, files Files) Verdict {
+// same length that start at or after applied_at. calls returns a compared
+// window's failures and is called only for a fix that counts them. Check never
+// reads a file itself.
+func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) Calls, files Files) Verdict {
 	v := Verdict{ID: rec.ID, Rule: rec.Rule, Title: rec.Title, AppliedAt: *rec.AppliedAt}
 	if rec.Rule == RuleDrafted {
 		v.Metric = rec.Metric
@@ -128,6 +150,8 @@ func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) 
 		v.Outcome, v.Reason = OutcomeRemoved, reason
 		return v
 	}
+	fails := func(s snapshot.Snapshot) []failures.Failure { return calls(s).Failures }
+	var lost *Incomplete
 	for _, s := range after {
 		wc, err := Measure(rec, s, fails)
 		if err != nil {
@@ -135,6 +159,9 @@ func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) 
 			return v
 		}
 		v.After = append(v.After, wc)
+		if lost = incomplete(rec, s, calls); lost != nil {
+			v.Incomplete = append(v.Incomplete, *lost)
+		}
 	}
 	if len(after) == 0 {
 		v.Outcome = OutcomeNotYet
@@ -147,6 +174,9 @@ func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) 
 		v.Outcome, v.Reason = OutcomeUnmeasurable, "the record has no baseline"
 	case base == nil:
 		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("baseline snapshot %s (%dd) not found", rec.Label, rec.WindowDays())
+	case lost != nil && lost.Read == 0:
+		// Before the facet source, which a window without facets lacks too.
+		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("window %s: %s", lost.Window, lost.text())
 	case sources(*base) != sources(latest):
 		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("facet source changed between %s (%s) and %s (%s)",
 			base.Window.Label, sources(*base), latest.Window.Label, sources(latest))
@@ -158,9 +188,35 @@ func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) 
 				return v
 			}
 		}
-		v.Outcome, v.Reason = judge(comparesRates(rec.Rule, rec.Metric), *v.Before, v.After[len(v.After)-1])
+		rate, now := comparesRates(rec.Rule, rec.Metric), v.After[len(v.After)-1]
+		v.Outcome, v.Reason = judge(rate, *v.Before, now)
+		if lost == nil {
+			return v
+		}
+		// The least the whole window can have: nothing in the sessions not
+		// read. A count is that already, a rate is spread over them.
+		now.Rate = now.Rate * float64(lost.Read) / float64(lost.Expected)
+		if least, _ := judge(rate, *v.Before, now); least == OutcomeRegressed {
+			v.Reason += ", " + lost.text()
+		} else {
+			v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("window %s: %s", lost.Window, lost.text())
+		}
 	}
 	return v
+}
+
+// incomplete says how much of a window the fix is measured from is gone, nil
+// when nothing is.
+func incomplete(rec Record, s snapshot.Snapshot, calls func(snapshot.Snapshot) Calls) *Incomplete {
+	in := Incomplete{Window: s.Window.Label, Of: "facets", Read: s.Sessions.WithFacets, Expected: s.Sessions.Substantive}
+	if rec.Rule != RuleCorrection && !comparesRates(rec.Rule, rec.Metric) {
+		c := calls(s)
+		in.Of, in.Read, in.Expected = "transcripts", c.Read, c.Sessions
+	}
+	if in.Read >= in.Expected {
+		return nil
+	}
+	return &in
 }
 
 // maxWindowDays bounds a recorded window length, so a hand-edited one cannot
@@ -423,7 +479,8 @@ func AppendProjectChecks(reportsDir, project string, vs []Verdict) error {
 	return nil
 }
 
-// LatestVerdicts reads checks.jsonl and returns the newest verdict per ID. A
+// LatestVerdicts reads checks.jsonl and returns the newest verdict per ID,
+// passing over an unmeasurable one when the same apply was decided before. A
 // missing file is no verdicts.
 func LatestVerdicts(reportsDir string) (map[string]Verdict, error) {
 	return latest(AllVerdicts(reportsDir))
@@ -438,11 +495,26 @@ func latest(vs []Verdict, err error) (map[string]Verdict, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]Verdict{}
+	out, decided := map[string]Verdict{}, map[string]Verdict{}
 	for _, v := range vs {
+		if v.decided() {
+			decided[v.ID] = v
+		}
+		if d, ok := decided[v.ID]; ok && v.Outcome == OutcomeUnmeasurable && d.AppliedAt.Equal(v.AppliedAt) {
+			v = d
+		}
 		out[v.ID] = v
 	}
 	return out, nil
+}
+
+// decided says whether the verdict says something about the fix.
+func (v Verdict) decided() bool {
+	switch v.Outcome {
+	case OutcomeStuck, OutcomeHolding, OutcomeRegressed, OutcomeRemoved:
+		return true
+	}
+	return false
 }
 
 // TrendMetric is the trend chart a fix targets: the rate R2 watches, the
