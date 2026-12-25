@@ -164,7 +164,7 @@ The whole loop, once the token is set up (see Authentication):
 ```
 weekly-insights week --days 7 --open        # the week's bundle, coach proposals included
 weekly-insights coach --days 7              # the ranked proposals on their own, with IDs
-weekly-insights coach show <id>             # the failed calls behind one of them
+weekly-insights coach show <id>             # the failed calls, corrections or sessions behind one of them
 weekly-insights coach apply <id>            # dry run: the exact diff, nothing written
 weekly-insights coach apply <id> --write    # apply it to CLAUDE.md or settings.json
 weekly-insights coach check                 # later weeks: did the fix stick?
@@ -616,18 +616,20 @@ text, a model-drafted badge on the coach page, `"source":"model"` in JSON, and a
 apply, back up, record and revert through the same path as every other proposal,
 and nothing is applied without `coach apply <id> --write`.
 
-#### The moments behind a proposal
+#### What is behind a proposal
 
 ```
 weekly-insights coach show 3f9c2a7b1d04
 weekly-insights coach show --project /work/demo-app 9d41e07c2b3a
 ```
 
-`coach show <id>` prints every failed call a proposal counted, the oldest first: when and
-in which session, the full command (or the file, URL or pattern another tool was given), the
-error, and what came next, which is what Claude said and the tool it called, or what you
-wrote if you got there first. IDs come from the newest proposals file unless
-`--proposals FILE` names one, suppressed ones included.
+`coach show <id>` opens any proposal, so you can judge it before you apply it. IDs come from
+the newest proposals file unless `--proposals FILE` names one, suppressed ones included.
+
+For R3, R4, R5 and a fix drafted (M1) for a kind of failure it prints every failed call the
+proposal counted, the oldest first: when and in which session, the full command (or the file,
+URL or pattern another tool was given), the error, and what came next, which is what Claude
+said and the tool it called, or what you wrote if you got there first.
 
 ```
 [3f9c2a7b1d04] R5 Check paths first  (new)
@@ -646,13 +648,37 @@ wrote if you got there first. IDs come from the newest proposals file unless
       ls config
 ```
 
-It opens R3, R4 and R5, the rules that count failed calls. R1, R2 and model-drafted (M1)
-proposals are refused for now. An error or a message over
-2000 characters is cut in the middle, and says so; a command never is. The last lines
-compare the moments found with the count in the proposal and name the sessions whose
-transcript is gone. It reads the transcripts of the sessions the proposal names, writes
-nothing and sends nothing, but it prints them as they are, so a secret in a command is
-printed too.
+For R1 it prints your whole turn that holds the quote, after what Claude said and the tools it
+called since you last wrote:
+
+```
+1. 2026-01-08  session aaaaaaaa-1111-4111-8111-111111111111  in /work/demo-app
+   before it, Claude said:
+      Building.
+   before it, Claude ran Bash:
+      go build ./...
+   you wrote, 2026-01-08 10:01 UTC:
+      Please use make, not 'go build'!
+```
+
+Quotes are compared with case, spacing and punctuation folded, as R1 compares them, and only
+with your own words: not with tool results, injected text, compaction summaries or subagents.
+The extraction model wrote the quote down, so it may not match. It is then printed as saved,
+marked `not found word for word in the transcript`. A quote that is in more than one turn
+is shown in each.
+
+For R2 and a fix drafted for a kind of friction it lists the sessions of the window where that
+friction was counted, with the date, the full ID, the directory, what the extraction noted and
+any corrections of that session, opened as for R1. Friction is counted per session, so these
+are sessions, not moments: neither the note nor the corrections are tied to that friction. The
+IDs are saved with the proposal, also on the `sessions:` line of `coach`; for a file saved
+before that, `coach show` says to run `coach` again.
+
+An error or a message over 2000 characters is cut in the middle, and says so; a command and
+the turn that holds a quote never are. The last lines compare what was found with what the
+proposal counted and name the sessions whose transcript is gone. It reads the transcripts
+and facets of the sessions the proposal names and the metadata cache, writes nothing and sends
+nothing, but it prints them as they are, so a secret in a command is printed too.
 
 #### Applying and reverting a proposal
 

@@ -3,6 +3,8 @@ package snapshot
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -654,5 +656,44 @@ func TestBuildKeepsShortStartTimeAsDate(t *testing.T) {
 	}
 	if s.Volume.DaysActive != 1 {
 		t.Errorf("days_active = %d, want 1", s.Volume.DaysActive)
+	}
+}
+
+func TestFrictionSessionsAreThoseBuildCounts(t *testing.T) {
+	sess := func(id string, friction map[string]int) model.Session {
+		return model.Session{Meta: model.SessionMeta{SessionID: id}, Facets: &model.Facets{FrictionCounts: friction}}
+	}
+	ss := []model.Session{
+		sess("bbbbbbbb-1", map[string]int{"unverified_claim": 1, "Unverified Claim": 2}),
+		sess("aaaaaaaa-1", map[string]int{"unverified_claim": 1, "wrong_approach": 1}),
+		sess("aaaaaaaa-2", map[string]int{"unverified_claim": 1}),
+		sess("cccccccc-1", map[string]int{"unverified_claim": -1, "wrong_approach": 0}),
+		{Meta: model.SessionMeta{SessionID: "dddddddd-1"}},
+	}
+	got := FrictionSessions(ss)
+	want := map[string][]string{"unverified_claim": {"aaaaaaaa", "bbbbbbbb"}, "wrong_approach": {"aaaaaaaa"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	total := 0
+	for _, s := range ss {
+		if s.Facets != nil {
+			total += FrictionCount(s.Facets, "unverified_claim")
+		}
+	}
+	if n := Build(window.Result{Substantive: ss}, 7, nil).Friction["unverified_claim"]; n != 5 || total != n {
+		t.Errorf("FrictionCount sums to %d, Build counts %d", total, n)
+	}
+}
+
+func TestSavedQuote(t *testing.T) {
+	long := strings.Repeat("é", MaxQuoteChars)
+	for q, want := range map[string]struct {
+		saved string
+		cut   bool
+	}{"  Use tabs. ": {"Use tabs.", false}, long: {long, false}, long + "!": {long, true}, " ": {"", false}} {
+		if saved, cut := SavedQuote(q); saved != want.saved || cut != want.cut {
+			t.Errorf("%.20q: %.20q, %v", q, saved, cut)
+		}
 	}
 }

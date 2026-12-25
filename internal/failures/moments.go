@@ -74,7 +74,7 @@ func Moments(path, sessionID string, keep func(Failure) bool) ([]Moment, error) 
 			}
 			open[side] = followAssistant(open[side], message, blocks)
 		case "user":
-			injected := isTrue(e.IsMeta) || isTrue(e.IsCompactSummary) || isTrue(e.Message.IsCompactSummary)
+			injected := isInjected(e)
 			for _, b := range userBlocks(e.Message.Content) {
 				switch {
 				case b.Type == "tool_result" && b.IsError:

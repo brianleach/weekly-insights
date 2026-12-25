@@ -152,8 +152,12 @@ type Input struct {
 	// window length that end before Current are used.
 	Previous []snapshot.Snapshot
 	Failures []failures.Failure
-	ClaudeMD string
-	Allow    []string
+	// FrictionSessions is the short IDs of the current window's sessions behind
+	// each friction label (snapshot.FrictionSessions). It only names sessions
+	// in the evidence and never moves an ID, a score or the order.
+	FrictionSessions map[string][]string
+	ClaudeMD         string
+	Allow            []string
 	// Verdicts is the latest did-it-stick verdict per proposal ID. A stuck
 	// fix is not proposed again; a regressed or removed one is marked
 	// StatusReapplySuggested.
@@ -212,6 +216,7 @@ func Propose(in Input) Result {
 			res.Notes = append(res.Notes, fmt.Sprintf("%s proposal %q dropped: %v", p.Rule, p.Title, err))
 			continue
 		}
+		nameSessions(&p, in)
 		p.Score = p.Evidence.Count * weights[p.Rule]
 		p.Status = StatusNew
 		if present(&p, claudeMD, allow) {
@@ -253,6 +258,28 @@ func Propose(in Input) Result {
 		res.Suppressed = suppressed
 	}
 	return res
+}
+
+// nameSessions puts the sessions behind a friction rate or a drafted fix in its
+// evidence, which their rule or gap does not name. A gap is what a draft sends
+// to the model, so the IDs are added to the proposal only.
+func nameSessions(p *Proposal, in Input) {
+	if label, _ := FrictionLabel(*p); label != "" {
+		p.Evidence.SessionIDs = in.FrictionSessions[label]
+		return
+	}
+	match, err := failureMatch(RuleDrafted, p.Change, p.Metric)
+	if err != nil {
+		// Not drafted for a failure: the rule named its own sessions.
+		return
+	}
+	sessions := map[string]bool{}
+	for _, f := range in.Failures {
+		if match(f) {
+			sessions[f.Session] = true
+		}
+	}
+	p.Evidence.SessionIDs = sortedKeys(sessions)
 }
 
 // earlier keeps the snapshots of the current window length that end before

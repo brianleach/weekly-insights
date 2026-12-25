@@ -257,7 +257,8 @@ func coachRun(p store.Paths, o window.Options, r window.Result, fails []failures
 	if err != nil {
 		return coach.Result{}, err
 	}
-	in := coach.Input{Current: *cur, Previous: snaps, Failures: fails, ClaudeMD: files.ClaudeMD, Allow: files.Allow}
+	in := coach.Input{Current: *cur, Previous: snaps, Failures: fails, ClaudeMD: files.ClaudeMD, Allow: files.Allow,
+		FrictionSessions: snapshot.FrictionSessions(r.Substantive)}
 	if in.Verdicts, err = coach.LatestVerdicts(reportsDir); err != nil {
 		return coach.Result{}, err
 	}
@@ -509,7 +510,7 @@ func coachProjectRun(p store.Paths, o window.Options, r window.Result, fails []f
 		return coach.Result{}, earlier, projectError{err}
 	}
 	in := coach.Input{Current: cur, Previous: prev, Failures: fails, ClaudeMD: string(md) + "\n" + files.ClaudeMD,
-		Project: o.Project}
+		Project: o.Project, FrictionSessions: snapshot.FrictionSessions(r.Substantive)}
 	if in.Verdicts, err = coach.LatestVerdicts(reportsDir); err != nil {
 		return coach.Result{}, nil, err
 	}

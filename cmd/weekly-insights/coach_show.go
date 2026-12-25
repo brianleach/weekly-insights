@@ -8,14 +8,18 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
 	"github.com/brianleach/weekly-insights/internal/failures"
+	"github.com/brianleach/weekly-insights/internal/model"
+	"github.com/brianleach/weekly-insights/internal/snapshot"
 	"github.com/brianleach/weekly-insights/internal/store"
+	"github.com/brianleach/weekly-insights/internal/transcript"
 )
 
-// cmdCoachShow is `coach show <id>`: the failed calls behind a saved proposal,
-// read from the local transcripts. It writes nothing.
+// cmdCoachShow is `coach show <id>`: the failed calls, corrections or sessions
+// behind a saved proposal, read from the local transcripts and facets. It writes nothing.
 func cmdCoachShow(w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("coach show", flag.ContinueOnError)
 	proposals := fs.String("proposals", "", "proposals file (default the newest under ~/claude-weekly-insights/coach, or under coach/projects/<key> with --project)")
@@ -58,7 +62,7 @@ func cmdCoachShow(w io.Writer, args []string) error {
 			return errors.New(coach.Printable(err.Error()))
 		}
 	} else if res, _, err = coach.LoadProposals(reports, *proposals); err != nil {
-		return err
+		return errors.New(coach.Printable(err.Error()))
 	}
 	ps, err := coach.Select(append(res.Proposals, res.Suppressed...), ids)
 	if err != nil {
@@ -76,18 +80,28 @@ func cmdCoachShow(w io.Writer, args []string) error {
 	return err
 }
 
-// showProposal finds the moments behind p in the sessions its evidence names.
-// The window is not worked out again: a run without --end ends at the time it
-// ran, and the proposals file keeps only the date.
+// showProposal finds what p rests on in the sessions its evidence names. The
+// window is not worked out again: a run without --end ends at the time it ran,
+// and the proposals file keeps only the date.
 func showProposal(paths store.Paths, p coach.Proposal) (coach.Shown, error) {
 	s := coach.Shown{Proposal: p}
 	// A proposals file is plain JSON on disk, so it is checked as apply does.
 	if err := coach.Validate(p); err != nil {
 		return s, fmt.Errorf("refusing an invalid proposal: %w", err)
 	}
-	match, err := coach.MomentMatch(p)
+	label, err := coach.FrictionLabel(p)
 	if err != nil {
 		return s, err
+	}
+	bySession := label != "" || p.Rule == coach.RuleCorrection
+	var match func(failures.Failure) bool
+	if !bySession {
+		if match, err = coach.MomentMatch(p); err != nil {
+			return s, err
+		}
+	}
+	if len(p.Evidence.SessionIDs) == 0 {
+		return s, coach.NoSessions(p)
 	}
 	// A file that names a session twice would show its moments twice.
 	p.Evidence.SessionIDs = slices.Compact(slices.Sorted(slices.Values(p.Evidence.SessionIDs)))
@@ -96,6 +110,11 @@ func showProposal(paths store.Paths, p coach.Proposal) (coach.Shown, error) {
 		if !store.ValidSessionID(session) {
 			return s, fmt.Errorf("refusing an invalid proposal: %q is not a session ID", session)
 		}
+	}
+	if bySession {
+		return s, showSessions(paths, &s, label)
+	}
+	for _, session := range p.Evidence.SessionIDs {
 		ids, files := failures.Transcripts(paths, session)
 		read := 0
 		for i, id := range ids {
@@ -114,4 +133,92 @@ func showProposal(paths store.Paths, p coach.Proposal) (coach.Shown, error) {
 		}
 	}
 	return s, nil
+}
+
+// showSessions fills s for a proposal that counts sessions. A session with no
+// transcript left is still listed for a friction label, from the caches.
+func showSessions(paths store.Paths, s *coach.Shown, label string) error {
+	all, err := paths.LoadAllMeta()
+	if err != nil {
+		return err
+	}
+	metas := map[string]model.SessionMeta{}
+	for _, m := range all {
+		metas[m.SessionID] = m
+	}
+	for _, session := range s.Proposal.Evidence.SessionIDs {
+		ids, files := failures.Transcripts(paths, session)
+		transcripts := map[string]string{}
+		for i, id := range ids {
+			transcripts[id] = files[i]
+		}
+		if label != "" {
+			ids = append(ids, cachedIDs(paths, metas, session)...)
+		}
+		var found, counted []coach.ShownSession
+		for _, id := range slices.Compact(slices.Sorted(slices.Values(ids))) {
+			x := showSession(paths, s.Proposal, id, transcripts[id], metas[id], label)
+			if label == "" && !x.Read {
+				continue
+			}
+			found = append(found, x)
+			if x.Label > 0 || (label == "" && len(x.Turns) > 0) {
+				counted = append(counted, x)
+			}
+		}
+		// Of several sessions with one short ID, those that fit are meant.
+		if len(counted) > 0 {
+			found = counted
+		}
+		if !slices.ContainsFunc(found, func(x coach.ShownSession) bool { return x.Read }) {
+			s.Lost = append(s.Lost, session)
+		}
+		if len(found) > 1 {
+			s.Shared = append(s.Shared, session)
+		}
+		s.Sessions = append(s.Sessions, found...)
+	}
+	return nil
+}
+
+// cachedIDs is the full IDs the caches hold for a short one.
+func cachedIDs(paths store.Paths, metas map[string]model.SessionMeta, session string) []string {
+	var out []string
+	for id := range metas {
+		out = append(out, id)
+	}
+	for _, dir := range []string{paths.WeeklyFacets(), paths.BuiltinFacets()} {
+		names, _ := filepath.Glob(filepath.Join(dir, session+"*.json"))
+		for _, n := range names {
+			out = append(out, strings.TrimSuffix(filepath.Base(n), ".json"))
+		}
+	}
+	return slices.DeleteFunc(out, func(id string) bool {
+		return snapshot.ShortID(id) != session || !store.ValidSessionID(id)
+	})
+}
+
+// showSession reads one session. path is empty when it has no transcript, and
+// m when the metadata cache has no record of it.
+func showSession(paths store.Paths, p coach.Proposal, id, path string, m model.SessionMeta, label string) coach.ShownSession {
+	x := coach.ShownSession{ID: id}
+	facets, _ := paths.LoadFacets(id)
+	if facets != nil {
+		x.Facets, x.Detail = true, strings.TrimSpace(facets.FrictionDetail)
+		if label != "" {
+			x.Label = snapshot.FrictionCount(facets, label)
+		}
+	}
+	var turns []failures.Turn
+	if path != "" {
+		var err error
+		turns, err = failures.Turns(path)
+		x.Read = err == nil
+		if m.SessionID == "" {
+			m, _ = transcript.Summarize(path)
+		}
+	}
+	x.Start, x.Project = m.StartTime, m.ProjectPath
+	x.Open(turns, coach.QuotesOf(p, facets))
+	return x
 }
