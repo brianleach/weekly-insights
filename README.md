@@ -168,6 +168,7 @@ weekly-insights coach show <id>             # the failed calls, corrections or s
 weekly-insights coach apply <id>            # dry run: the exact diff, nothing written
 weekly-insights coach apply <id> --write    # apply it to CLAUDE.md or settings.json
 weekly-insights coach check                 # later weeks: did the fix stick?
+weekly-insights coach show --after <id>     # what still happened since the fix was applied
 weekly-insights coach history               # what stuck, per fix and per kind of fix
 weekly-insights coach --draft --dry-run     # the exact input a model draft would send; nothing sent
 weekly-insights schedule install            # dry run of a weekly timer that runs week
@@ -624,7 +625,8 @@ weekly-insights coach show --project /work/demo-app 9d41e07c2b3a
 ```
 
 `coach show <id>` opens any proposal, so you can judge it before you apply it. IDs come from
-the newest proposals file unless `--proposals FILE` names one, suppressed ones included.
+the newest proposals file unless `--proposals FILE` names one, suppressed ones included. After
+`coach --root DIR`, give `coach show` the same `--root DIR`.
 
 For R3, R4, R5 and a fix drafted (M1) for a kind of failure it prints every failed call the
 proposal counted, the oldest first: when and in which session, the full command (or the file,
@@ -663,9 +665,10 @@ called since you last wrote:
 
 Quotes are compared with case, spacing and punctuation folded, as R1 compares them, and only
 with your own words: not with tool results, injected text, compaction summaries or subagents.
-The extraction model wrote the quote down, so it may not match. It is then printed as saved,
-marked `not found word for word in the transcript`. A quote that is in more than one turn
-is shown in each.
+The extraction model wrote the quote down, so it may not match, and a message you typed while
+Claude was working is stored apart from the turns and is not read. The quote is then printed as
+saved, marked `not found in the turns read`. A quote that is in more than one turn is shown in
+each.
 
 For R2 and a fix drafted for a kind of friction it lists the sessions of the window where that
 friction was counted, with the date, the full ID, the directory, what the extraction noted and
@@ -791,6 +794,36 @@ applied: once you apply the fix again or revert it, the older verdict no longer 
 or hides it, though the history still counts it. `week` makes this check for every
 project with a fix still applied; a project whose directory does not exist, on an
 unmounted disk for example, is not judged there and gets no verdict line.
+
+When a fix regressed, `coach check` prints the command that shows what still happened, with the
+flags the check was given:
+
+```
+weekly-insights coach show --after 3f9c2a7b1d04
+weekly-insights coach show --after 9d41e07c2b3a --project /work/demo-app
+```
+
+It works for any fix that is still applied, whatever its verdict, and prints the same moments as
+`coach show`, in groups:
+
+- One group per window `coach check` judges the fix on, the oldest first, with what was found next
+  to what `coach check` counts. If the two differ, or an earlier verdict counted something else
+  before files were deleted, it says so.
+- The days since the last of those windows, marked `not judged yet`, so there is something to read
+  a few days after the apply.
+- Days in no such window, marked `not judged`: from the apply to the next window's start, or a week
+  without a snapshot. They are left out when they have no sessions.
+
+A session belongs to the days it began in, as in `coach check`. One that began before the apply and
+ran on is in none of those: what it did after the apply comes first, in a group of its own. Friction
+has no time within a session, so for R2 and friction drafts there is no such group.
+
+Each group says how many of its transcripts could be read or, for R2 and friction drafts, how many
+sessions have facets; R1 needs both. When some are gone the line with the count says so too,
+as in `0 moments (5 of 10 sessions read)`. A group with nothing to read says `cannot be shown`,
+never that nothing happened. The head has the fix as applied, whether it is still in its file and the
+latest verdict since the apply. `coach show --after` gives no verdict and writes nothing. It takes
+`--config`, `--root` and `--claude-dir` as `coach check` does; `--proposals` is an error.
 
 Snapshots record per-session rates (so a busy week is not penalised), the three
 friction types that generic extractors miss (`unverified_claim`,

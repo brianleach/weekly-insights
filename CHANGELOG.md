@@ -26,6 +26,14 @@
   friction was counted, with what the extraction noted. For fixes drafted for a kind of
   failure it prints the failed calls. R2 and drafted proposals now save their session IDs, which are
   never sent to the model.
+- `coach show --after <id>`: what still happened after a fix was applied, in the windows `coach
+  check` judges it on, with its count beside each, and in the days not judged yet, with
+  `--project DIR` for a project's. A window whose files are gone says `cannot be shown`, and one
+  with some of them gone says so beside its count. `coach check` prints the command for every fix
+  that regressed.
+- `coach check --project DIR` spells out control characters in the path it prints.
+- `coach show` takes `--root`, as `coach` does, leaves out the words of other agents, prints a slash
+  command as it was typed, and says `not found in the turns read` for a quote it does not find.
 - A terminal escape in the name of a proposals file is spelled out in the error that names it.
 - `coach --projects`: every project worked on in the window, most avoidable failures
   per session first, each with its top fix and the exact `coach --project` command

@@ -35,6 +35,8 @@ func TestTurnsKeepsOnlyTheUsersWords(t *testing.T) {
 		"a reminder":             said("user", "", "<system-reminder>\nnot mine\n</system-reminder>", nil),
 		"a tag with attributes":  said("user", "", `<ide_selection file="a">not mine</ide_selection>`, nil),
 		"command output":         said("user", "", "<local-command-stdout>not mine</local-command-stdout>", nil),
+		"another agent":          said("user", "", "<teammate-message teammate_id=\"lead\">\nnot mine\n</teammate-message>", nil),
+		"a command's label":      said("user", "", "<command-message>not mine</command-message>", nil),
 		"an interruption":        said("user", "", "[Request interrupted by user for tool use]", nil),
 		"what Claude said":       said("assistant", "m", "not mine", nil),
 		"an entry of no content": `{"type":"user","message":{}}`,
@@ -46,11 +48,23 @@ func TestTurnsKeepsOnlyTheUsersWords(t *testing.T) {
 	got := turns(t, said("user", "", "<system-reminder>one</system-reminder>Use tabs.\nAlways.<system-reminder>two</system-reminder>", nil),
 		`{"type":"user","timestamp":"2026-01-08T12:30:00+02:00","message":{"content":"<command-args>no, the other one</command-args>"}}`,
 		`{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user] Wait."},{"type":"text","text":"Look."}]}}`)
-	if want := []string{"Use tabs.\nAlways.", "<command-args>no, the other one</command-args>", "Wait.\nLook."}; !reflect.DeepEqual(wordsOf(got), want) {
+	if want := []string{"Use tabs.\nAlways.", "no, the other one", "Wait.\nLook."}; !reflect.DeepEqual(wordsOf(got), want) {
 		t.Errorf("got  %q\nwant %q", wordsOf(got), want)
 	}
 	if at := got[1].At.Format("2006-01-02 15:04 MST"); at != "2026-01-08 10:30 UTC" || !got[0].At.IsZero() {
 		t.Errorf("times %s, %v", at, got[0].At)
+	}
+}
+
+func TestTurnsPrintsASlashCommandAsTyped(t *testing.T) {
+	for want, text := range map[string]string{
+		"/review the other\nfile":   "<command-message>review is running</command-message>\n<command-name>/review</command-name>\n<command-args>the other\nfile</command-args>",
+		"/clear":                    "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>",
+		"/review it\nAnd be brief.": "<command-name>/review</command-name><command-args>it</command-args>\nAnd be brief.",
+	} {
+		if got := wordsOf(turns(t, said("user", "", text, nil))); !reflect.DeepEqual(got, []string{want}) {
+			t.Errorf("got %q, want %q", got, want)
+		}
 	}
 }
 

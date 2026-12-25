@@ -67,7 +67,7 @@ func TestCoachShowOpensACorrection(t *testing.T) {
 	answer := "   before it, Claude said:\n      Building.\n   before it, Claude ran Bash:\n      go build ./...\n"
 	want := "\n1. 2026-01-01  session " + sessionID(3) + in + answer + "   you wrote, 2026-01-01 10:00 UTC:\n      Use make, not go build.\n" +
 		"\n2. 2026-01-08  session " + sessionID(1) + in + answer + "   you wrote, 2026-01-08 10:00 UTC:\n      please use MAKE -- not 'go build'!\n      It sets the version.\n" +
-		"\n3. 2026-01-08  session " + sessionID(2) + in + "   not found word for word in the transcript, as saved:\n      Use make, not go build.\n" +
+		"\n3. 2026-01-08  session " + sessionID(2) + in + "   not found in the turns read, as saved:\n      Use make, not go build.\n" +
 		"\nthe quote is shown in 2 of 3 sessions counted in the proposal\n"
 	if !strings.HasSuffix(out, want) {
 		t.Errorf("got\n%s\nwant the end\n%s", out, want)
@@ -231,6 +231,22 @@ func TestCoachShowFrictionFromWhatIsLeft(t *testing.T) {
 	writeFile(t, clashFacets, `{"friction_counts":{"unverified_claim":1}}`)
 	if out, err = show("--project", h.project, id); err != nil || !strings.Contains(out, clash) || !strings.Contains(out, "more than one session starts with 00000029") {
 		t.Errorf("a clash that carries the label: %v\n%s", err, out)
+	}
+}
+
+// TestCoachShowReadsTheRootOfTheCoach keeps the caches outside the default
+// place, as coach --root does.
+func TestCoachShowReadsTheRootOfTheCoach(t *testing.T) {
+	h := risingFriction(t)
+	h.facets(41, map[string]any{"friction_counts": map[string]int{"unverified_claim": 1}, "friction_detail": "Said it was done."})
+	moved := filepath.Join(h.home, "usage")
+	if err := os.Rename(h.root, moved); err != nil {
+		t.Fatal(err)
+	}
+	h.root = moved
+	id := byRule(h.coach(), coach.RuleFriction)[0].ID
+	if out, err := show(id, "--root", moved); err != nil || !strings.Contains(out, "Said it was done.") || strings.Contains(out, "no facets left") {
+		t.Errorf("%v\n%s", err, out)
 	}
 }
 

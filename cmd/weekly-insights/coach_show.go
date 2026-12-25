@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
 	"github.com/brianleach/weekly-insights/internal/failures"
@@ -19,11 +20,17 @@ import (
 )
 
 // cmdCoachShow is `coach show <id>`: the failed calls, corrections or sessions
-// behind a saved proposal, read from the local transcripts and facets. It writes nothing.
+// behind a saved proposal, read from the local transcripts and facets, or with
+// --after those since a fix was applied. It writes nothing.
 func cmdCoachShow(w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("coach show", flag.ContinueOnError)
 	proposals := fs.String("proposals", "", "proposals file (default the newest under ~/claude-weekly-insights/coach, or under coach/projects/<key> with --project)")
 	projectFlag := fs.String("project", "", "show a proposal for DIR/CLAUDE.md, from coach --project DIR")
+	after := fs.Bool("after", false, "show what still happened since the fix was applied, per window of coach check")
+	var cf commonFlags
+	fs.StringVar(&cf.root, "root", "", "override the usage-data directory (for testing), as given to coach")
+	fs.StringVar(&cf.config, "config", "", "with --after: path to a JSON config file, as given to coach check")
+	claudeDir := fs.String("claude-dir", "", "Claude config directory, as given to coach check (default $CLAUDE_CONFIG_DIR or ~/.claude)")
 	var ids []string
 	for {
 		if err := fs.Parse(args); err != nil {
@@ -39,9 +46,15 @@ func cmdCoachShow(w io.Writer, args []string) error {
 		return err
 	}
 	if len(ids) != 1 {
-		return errors.New("usage: weekly-insights coach show <id> [--project DIR] [--proposals FILE]")
+		return errors.New("usage: weekly-insights coach show <id> [--project DIR] [--proposals FILE] [--root DIR], or coach show --after <id> [--project DIR] [--config FILE] [--root DIR] [--claude-dir DIR]")
 	}
-	paths, err := store.DefaultPaths()
+	if *after && *proposals != "" {
+		return errors.New("--after does not take --proposals: it reads the record of the applied fix")
+	}
+	if !*after && cf.config != "" {
+		return errors.New("--config needs --after: a proposal names its own sessions")
+	}
+	paths, o, err := cf.resolve()
 	if err != nil {
 		return err
 	}
@@ -50,12 +63,22 @@ func cmdCoachShow(w io.Writer, args []string) error {
 		return err
 	}
 	reports := filepath.Join(home, "claude-weekly-insights")
-	var res coach.Result
+	cd, dir := resolveClaudeDir(*claudeDir, home), ""
 	if *projectFlag != "" {
-		dir, err := projectDir(*projectFlag, resolveClaudeDir("", home))
-		if err != nil {
+		if dir, err = projectDir(*projectFlag, cd); err != nil {
 			return err
 		}
+	}
+	if *after {
+		a, err := showAfter(paths, o.Config, reports, cd, dir, ids[0], time.Now().UTC())
+		if err != nil {
+			return errors.New(coach.Printable(err.Error()))
+		}
+		_, err = io.WriteString(w, coach.AfterText(a))
+		return err
+	}
+	var res coach.Result
+	if dir != "" {
 		res, _, err = coach.LoadProjectProposals(reports, dir, *proposals)
 		if err != nil {
 			// It can quote the file, which may hold anything.
@@ -112,7 +135,8 @@ func showProposal(paths store.Paths, p coach.Proposal) (coach.Shown, error) {
 		}
 	}
 	if bySession {
-		return s, showSessions(paths, &s, label)
+		err = showSessions(paths, &s, label)
+		return s, err
 	}
 	for _, session := range p.Evidence.SessionIDs {
 		ids, files := failures.Transcripts(paths, session)

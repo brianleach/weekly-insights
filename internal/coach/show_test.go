@@ -199,7 +199,7 @@ func TestShowTextSessions(t *testing.T) {
 		"   before it, Claude said:\n      Done.\n   before it, Claude ran Bash:\n      ls\n   you interrupted Claude\n" +
 		"   you wrote, time not recorded:\n      Use tabs.\n      " + strings.Repeat("t", maxShownRunes) + "\n" +
 		"   Claude had done nothing before this\n   you wrote, time not recorded:\n      Use tabs.\n"
-	missing := "   not found word for word in the transcript, as saved:\n      use tabs\n"
+	missing := "   not found in the turns read, as saved:\n      use tabs\n"
 	lost := "   no transcript left to read, as saved:\n      use tabs\n"
 	tied := "   corrections in this session, not tied to that friction:\n"
 	ev := Evidence{Count: 4, SessionIDs: []string{"aaaaaaaa", "bbbbbbbb", "cccccccc"}, Weeks: []WeekCount{{Rate: 0.3}, {Rate: 0.4}}}

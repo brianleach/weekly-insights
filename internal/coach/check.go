@@ -80,6 +80,32 @@ func Active(recs []Record) []Record {
 	return out
 }
 
+// WindowDays is the length of the windows the fix is judged on.
+func (r Record) WindowDays() int {
+	if r.Days == 0 {
+		return 7
+	}
+	return r.Days
+}
+
+// JudgedWindows picks the windows a fix is judged on: base, the one its
+// proposal came from, nil when snaps does not hold it, and after, those of the
+// same length that start at or after the apply.
+func JudgedWindows(rec Record, snaps []snapshot.Snapshot) (base *snapshot.Snapshot, after []snapshot.Snapshot) {
+	for i, s := range snaps {
+		if s.Window.Days != rec.WindowDays() {
+			continue
+		}
+		if s.Window.Label == rec.Label {
+			base = &snaps[i]
+		}
+		if st, ok := windowStart(s); ok && !st.Before(*rec.AppliedAt) {
+			after = append(after, s)
+		}
+	}
+	return base, after
+}
+
 // Check judges one applied record. snaps may hold every snapshot; the
 // baseline is the one at rec.Label and the compared windows are those of the
 // same length that start at or after applied_at. fails returns a compared
@@ -90,36 +116,20 @@ func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) 
 	if rec.Rule == RuleDrafted {
 		v.Metric = rec.Metric
 	}
-	days := rec.Days
-	if days == 0 {
-		days = 7
-	}
-	var base *snapshot.Snapshot
-	var after []snapshot.Snapshot
-	for i, s := range snaps {
-		if s.Window.Days != days {
-			continue
-		}
-		if s.Window.Label == rec.Label {
-			base = &snaps[i]
-		}
-		if st, ok := windowStart(s); ok && !st.Before(v.AppliedAt) {
-			after = append(after, s)
-		}
-	}
+	base, after := JudgedWindows(rec, snaps)
 	v.Weeks = len(after)
 	if rec.Baseline != nil && len(rec.Baseline.Weeks) > 0 {
 		b := rec.Baseline.Weeks[len(rec.Baseline.Weeks)-1]
 		v.Before = &b
 	}
 	var reason string
-	v.Present, reason = stillPresent(rec, files)
+	v.Present, reason = StillPresent(rec, files)
 	if !v.Present {
 		v.Outcome, v.Reason = OutcomeRemoved, reason
 		return v
 	}
 	for _, s := range after {
-		wc, err := metric(rec, s, fails)
+		wc, err := Measure(rec, s, fails)
 		if err != nil {
 			v.Outcome, v.Reason = OutcomeUnmeasurable, err.Error()
 			return v
@@ -128,7 +138,7 @@ func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) 
 	}
 	if len(after) == 0 {
 		v.Outcome = OutcomeNotYet
-		v.Reason = fmt.Sprintf("no complete %dd window since it was applied", days)
+		v.Reason = fmt.Sprintf("no complete %dd window since it was applied", rec.WindowDays())
 		return v
 	}
 	latest := after[len(after)-1]
@@ -136,7 +146,7 @@ func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) 
 	case v.Before == nil:
 		v.Outcome, v.Reason = OutcomeUnmeasurable, "the record has no baseline"
 	case base == nil:
-		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("baseline snapshot %s (%dd) not found", rec.Label, days)
+		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("baseline snapshot %s (%dd) not found", rec.Label, rec.WindowDays())
 	case sources(*base) != sources(latest):
 		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("facet source changed between %s (%s) and %s (%s)",
 			base.Window.Label, sources(*base), latest.Window.Label, sources(latest))
@@ -167,10 +177,7 @@ func ProjectWindowEnds(rec Record, now time.Time) (base time.Time, after []time.
 	if err != nil {
 		return time.Time{}, nil, fmt.Errorf("the record's label %q is not a date", rec.Label)
 	}
-	days := rec.Days
-	if days == 0 {
-		days = 7
-	}
+	days := rec.WindowDays()
 	if days < 0 {
 		return time.Time{}, nil, fmt.Errorf("the record's window length is %d days", days)
 	}
@@ -220,24 +227,16 @@ func judge(rate bool, before, after WeekCount) (string, string) {
 
 func num(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 
-// metric is the rule's own measurement over one window.
-func metric(rec Record, s snapshot.Snapshot, fails func(snapshot.Snapshot) []failures.Failure) (WeekCount, error) {
+// Measure is the rule's own measurement over one window.
+func Measure(rec Record, s snapshot.Snapshot, fails func(snapshot.Snapshot) []failures.Failure) (WeekCount, error) {
 	wc := WeekCount{Window: s.Window.Label}
 	switch rec.Rule {
 	case RuleCorrection:
-		q, err := strconv.Unquote(strings.TrimSpace(afterSep(rec.Change, ": ")))
-		if err != nil || fold(q) == "" {
-			return wc, errors.New("the change names no correction quote")
+		quotes, err := RepeatedQuotes(rec, s)
+		if err != nil {
+			return wc, err
 		}
-		key, prefix := fold(q), len([]rune(q)) >= maxQuoteRunes
-		seen := map[string]bool{}
-		for _, c := range s.UserCorrections {
-			f := fold(c.Quote)
-			if f == key || (prefix && strings.HasPrefix(f, key)) {
-				seen[c.Session] = true
-			}
-		}
-		wc.Count = len(seen)
+		wc.Count = len(quotes)
 	case RuleFriction:
 		for _, fr := range frictionRates {
 			if fold(fr.change) == fold(rec.Change) {
@@ -267,6 +266,24 @@ func metric(rec Record, s snapshot.Snapshot, fails func(snapshot.Snapshot) []fai
 		}
 	}
 	return wc, nil
+}
+
+// RepeatedQuotes is the quotes of s that repeat the correction an R1 fix is
+// about, by the short ID of their session.
+func RepeatedQuotes(rec Record, s snapshot.Snapshot) (map[string][]string, error) {
+	q, err := strconv.Unquote(strings.TrimSpace(afterSep(rec.Change, ": ")))
+	if err != nil || fold(q) == "" {
+		return nil, errors.New("the change names no correction quote")
+	}
+	key, prefix := fold(q), len([]rune(q)) >= maxQuoteRunes
+	out := map[string][]string{}
+	for _, c := range s.UserCorrections {
+		f := fold(c.Quote)
+		if f == key || (prefix && strings.HasPrefix(f, key)) {
+			out[c.Session] = append(out[c.Session], c.Quote)
+		}
+	}
+	return out, nil
 }
 
 // failureMatch says which failed calls a fix is about, for the rules that
@@ -334,8 +351,8 @@ func afterSep(s, sep string) string {
 	return ""
 }
 
-// stillPresent says whether the applied change is still in place, and why not.
-func stillPresent(rec Record, files Files) (bool, string) {
+// StillPresent says whether the applied change is still in place, and why not.
+func StillPresent(rec Record, files Files) (bool, string) {
 	if filepath.Base(rec.Target) == "settings.json" {
 		for _, a := range files.Allow {
 			if strings.TrimSpace(a) == rec.Change {

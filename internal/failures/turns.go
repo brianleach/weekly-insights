@@ -33,11 +33,27 @@ type Step struct {
 var injectedText = func() *regexp.Regexp {
 	var alts []string
 	for _, tag := range []string{"system-reminder", "local-command-caveat", "local-command-stdout", "local-command-stderr",
-		"bash-stdout", "bash-stderr", "task-notification", "ide_opened_file", "ide_selection"} {
+		"bash-stdout", "bash-stderr", "task-notification", "teammate-message", "ide_opened_file", "ide_selection"} {
 		alts = append(alts, "<"+tag+"(?:\\s[^>]*)?>.*?</"+tag+">")
 	}
 	return regexp.MustCompile("(?s)" + strings.Join(alts, "|"))
 }()
+
+// commandTag matches the tags a slash command is stored in.
+var commandTag = regexp.MustCompile(`(?s)<command-(message|name|args)>(.*?)</command-(?:message|name|args)>`)
+
+// ownWords is what the user wrote in a text block, a slash command as it was
+// typed. It is empty when none of the text is theirs.
+func ownWords(text string) string {
+	text = injectedText.ReplaceAllString(text, "")
+	parts := map[string]string{}
+	for _, m := range commandTag.FindAllStringSubmatch(text, -1) {
+		parts[m[1]] = strings.TrimSpace(m[2])
+	}
+	rest := strings.TrimSpace(commandTag.ReplaceAllString(text, ""))
+	command := strings.TrimSpace(parts["name"] + " " + parts["args"])
+	return strings.TrimSpace(command + "\n" + rest)
+}
 
 // Turns reads one transcript and returns every turn of the user's own words,
 // in order. Tool results, injected text, compaction summaries and the
@@ -72,7 +88,7 @@ func Turns(path string) ([]Turn, error) {
 				if b.Type != "text" {
 					continue
 				}
-				w := strings.TrimSpace(injectedText.ReplaceAllString(b.Text, ""))
+				w := ownWords(b.Text)
 				if strings.HasPrefix(w, interruptMark) {
 					interrupted = true
 					_, w, _ = strings.Cut(w, "]")

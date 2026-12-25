@@ -130,6 +130,15 @@ func TestSelectDefaultsToSevenDays(t *testing.T) {
 	}
 }
 
+func TestSelectStartOverridesDays(t *testing.T) {
+	start := windowEnd.AddDate(0, 0, -10)
+	p := newStore(t, meta("before", "/w", start.Add(-time.Second)), meta("at", "/w", start), meta("late", "/w", windowEnd.Add(-time.Hour)))
+	r, err := Select(p, Options{Days: 1, Start: start, End: windowEnd})
+	if err != nil || !r.Start.Equal(start) || !equal(ids(r.All), []string{"at", "late"}) {
+		t.Errorf("%v %v, %v", r.Start, ids(r.All), err)
+	}
+}
+
 func TestSelectSubstantiveFilter(t *testing.T) {
 	at := windowEnd.Add(-time.Hour)
 	short := meta("too-short", "/repo", at)
