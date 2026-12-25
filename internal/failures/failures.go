@@ -49,10 +49,17 @@ type Failure struct {
 	SelfInflicted  bool   `json:"self_inflicted"`
 }
 
-// entry is one transcript line. Only the fields pairing needs are decoded.
+// entry is one transcript line. ScanFile reads its type and content; the rest
+// is for Moments.
 type entry struct {
-	Type    string `json:"type"`
-	Message struct {
+	Type             string `json:"type"`
+	Timestamp        string `json:"timestamp"`
+	Cwd              string `json:"cwd"`
+	IsSidechain      bool   `json:"isSidechain"`
+	IsMeta           bool   `json:"isMeta"`
+	IsCompactSummary bool   `json:"isCompactSummary"`
+	Message          struct {
+		ID      string          `json:"id"`
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
 }
@@ -113,17 +120,7 @@ func ScanFile(path, sessionID, date, project string) ([]Failure, error) {
 	calls := map[string]call{}
 	var out []Failure
 
-	err := transcript.ForEachLine(path, func(raw string) {
-		raw = strings.TrimSpace(raw)
-		if raw == "" {
-			return
-		}
-		var e entry
-		// The file is appended to while the session runs, so its tail is
-		// routinely half-written; an unparseable line is skipped, not fatal.
-		if err := json.Unmarshal([]byte(raw), &e); err != nil {
-			return
-		}
+	err := forEachEntry(path, func(e entry) {
 		for _, b := range decodeBlocks(e.Message.Content) {
 			switch {
 			case e.Type == "assistant" && b.Type == "tool_use" && b.ID != "":
@@ -138,6 +135,23 @@ func ScanFile(path, sessionID, date, project string) ([]Failure, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// forEachEntry calls fn with every line of a transcript that parses.
+func forEachEntry(path string, fn func(entry)) error {
+	return transcript.ForEachLine(path, func(raw string) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return
+		}
+		var e entry
+		// The file is appended to while the session runs, so its tail is
+		// routinely half-written; an unparseable line is skipped, not fatal.
+		if err := json.Unmarshal([]byte(raw), &e); err != nil {
+			return
+		}
+		fn(e)
+	})
 }
 
 // newFailure applies the classification rules to one paired result.

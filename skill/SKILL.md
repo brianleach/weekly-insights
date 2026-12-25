@@ -37,12 +37,14 @@ For the coach on its own:
 
 ```bash
 weekly-insights coach --days 7          # ranked proposals with IDs; reads only
+weekly-insights coach show <id>         # the failed calls behind a proposal (R3, R4, R5), from the transcripts; reads only
 weekly-insights coach apply <id>        # dry run: prints the exact diff
 weekly-insights coach check             # verdicts on fixes already applied
 weekly-insights coach history           # what stuck, per fix and per kind; reads only
 weekly-insights coach history --projects  # the same for the fixes in every project; reads only
 weekly-insights coach --projects        # every project in the window, worst first, higher or lower than last week, with its top fix; writes nothing
 weekly-insights coach --project DIR     # proposals for DIR/CLAUDE.md from DIR's sessions; reads only
+weekly-insights coach show --project DIR <id>     # the failed calls behind a project proposal
 weekly-insights coach apply --project DIR <id>    # dry run of a project fix
 weekly-insights coach revert --project DIR <id>   # dry run of its undo
 weekly-insights coach check --project DIR         # verdicts on DIR's applied fixes, from DIR's sessions

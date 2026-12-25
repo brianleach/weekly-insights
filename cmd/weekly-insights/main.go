@@ -72,7 +72,8 @@ Commands:
   select      show what is in the window and how many sessions need facets
   failures    classify every failed tool call in the window (--json for the data)
   coach       ranked, evidence-backed changes to CLAUDE.md and the allow list
-              (coach apply <id> shows the diff, --write applies it; coach revert <id>;
+              (coach show <id> prints the failed calls behind one, --project DIR too;
+              coach apply <id> shows the diff, --write applies it; coach revert <id>;
               coach check judges each applied fix against the weeks after it;
               coach history shows what stuck, per fix and per kind of fix,
               coach history --projects in every project;

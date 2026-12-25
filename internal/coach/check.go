@@ -223,16 +223,6 @@ func num(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 // metric is the rule's own measurement over one window.
 func metric(rec Record, s snapshot.Snapshot, fails func(snapshot.Snapshot) []failures.Failure) (WeekCount, error) {
 	wc := WeekCount{Window: s.Window.Label}
-	count := func(match func(failures.Failure) bool) {
-		if fails == nil {
-			return
-		}
-		for _, f := range fails(s) {
-			if match(f) {
-				wc.Count++
-			}
-		}
-	}
 	switch rec.Rule {
 	case RuleCorrection:
 		q, err := strconv.Unquote(strings.TrimSpace(afterSep(rec.Change, ": ")))
@@ -256,46 +246,64 @@ func metric(rec Record, s snapshot.Snapshot, fails func(snapshot.Snapshot) []fai
 			}
 		}
 		return wc, errors.New("the change matches no watched friction rate")
+	default:
+		if m := rec.Metric; rec.Rule == RuleDrafted && m != nil && m.Kind == MetricFriction {
+			// The snapshot's own denominator for friction rates.
+			wc.Count = s.Sessions.Substantive
+			wc.Rate = math.Round(100*float64(s.Friction[m.Key])/float64(max(s.Sessions.WithFacets, 1))) / 100
+			return wc, nil
+		}
+		match, err := failureMatch(rec.Rule, rec.Change, rec.Metric)
+		if err != nil {
+			return wc, err
+		}
+		if fails == nil {
+			return wc, nil
+		}
+		for _, f := range fails(s) {
+			if match(f) {
+				wc.Count++
+			}
+		}
+	}
+	return wc, nil
+}
+
+// failureMatch says which failed calls a fix is about, for the rules that
+// count them.
+func failureMatch(rule, change string, m *Metric) (func(failures.Failure) bool, error) {
+	switch rule {
 	case RuleHarness, RuleShell:
 		fixes := harnessFixes
 		class, field := failures.ClassHarnessRule, func(f failures.Failure) string { return f.Detail }
-		if rec.Rule == RuleShell {
+		if rule == RuleShell {
 			fixes, class, field = shellFixes, failures.ClassShellError, func(f failures.Failure) string { return f.ShellSignature }
 		}
 		key := ""
 		for k, fix := range fixes {
-			if fold(fix.change) == fold(rec.Change) {
+			if fold(fix.change) == fold(change) {
 				key = k
 			}
 		}
 		if key == "" {
-			return wc, errors.New("the change matches no known signature")
+			return nil, errors.New("the change matches no known signature")
 		}
-		count(func(f failures.Failure) bool { return f.Class == class && field(f) == key })
+		return func(f failures.Failure) bool { return f.Class == class && field(f) == key }, nil
 	case RuleDenied:
-		key := deniedKey(rec.Change)
+		key := deniedKey(change)
 		if key == "" {
-			return wc, errors.New("the change names no command")
+			return nil, errors.New("the change names no command")
 		}
-		count(func(f failures.Failure) bool {
+		return func(f failures.Failure) bool {
 			return f.Class == failures.ClassClassifierDenied && f.Tool == "Bash" && commandKey(f.Command) == key
-		})
+		}, nil
 	case RuleDrafted:
-		m := rec.Metric
-		switch {
-		case m != nil && m.Kind == MetricFriction:
-			// The snapshot's own denominator for friction rates.
-			wc.Count = s.Sessions.Substantive
-			wc.Rate = math.Round(100*float64(s.Friction[m.Key])/float64(max(s.Sessions.WithFacets, 1))) / 100
-		case m != nil && m.Kind == MetricFailure:
-			count(func(f failures.Failure) bool { return f.Class == m.Class && gapFailureKey(f) == m.Key })
-		default:
-			return wc, errors.New("the drafted fix carries no metric")
+		if m == nil || m.Kind != MetricFailure {
+			return nil, errors.New("the drafted fix carries no metric")
 		}
-	default:
-		return wc, fmt.Errorf("unknown rule %q", rec.Rule)
+		return func(f failures.Failure) bool { return f.Class == m.Class && gapFailureKey(f) == m.Key }, nil
 	}
-	return wc, nil
+	return nil, fmt.Errorf("unknown rule %q", rule)
 }
 
 // deniedKey is the command an R4 change names: inside Bash(...:*) for an

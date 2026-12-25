@@ -1,0 +1,108 @@
+package coach
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/brianleach/weekly-insights/internal/failures"
+)
+
+// maxShownRunes caps an error or a message coach show prints. Commands are
+// never cut.
+const maxShownRunes = 2000
+
+// MomentMatch says which failed calls p rests on. A proposal that rests on
+// something else is an error.
+func MomentMatch(p Proposal) (func(failures.Failure) bool, error) {
+	if p.Rule == RuleCorrection || comparesRates(p.Rule, p.Metric) {
+		return nil, fmt.Errorf("%s is an %s proposal, which rests on corrections or friction, not on failed calls: coach show cannot open it yet", p.ID, p.Rule)
+	}
+	return failureMatch(p.Rule, p.Change, p.Metric)
+}
+
+// Shown is what coach show found behind one proposal.
+type Shown struct {
+	Proposal Proposal
+	Moments  []failures.Moment
+	// Lost are the sessions with no transcript left to read, and Shared those
+	// whose short ID fits more than one transcript.
+	Lost, Shared []string
+}
+
+// ShowText is the moments behind a proposal, the oldest first.
+func ShowText(s Shown) string {
+	var b strings.Builder
+	p := s.Proposal
+	fmt.Fprintf(&b, "[%s] %s%s %s  (%s)\n", p.ID, p.Rule, draftedTag(p), p.Title, p.Status)
+	fmt.Fprintf(&b, "   target:   %s\n   evidence: %s\n   change:   %s\n", Printable(targetLine(p)), p.Evidence.Summary(),
+		strings.ReplaceAll(strings.TrimRight(p.Change, "\n"), "\n", "\n             "))
+	ms := slices.Clone(s.Moments)
+	slices.SortStableFunc(ms, func(a, b failures.Moment) int { return a.At.Compare(b.At) })
+	for i, m := range ms {
+		at := "time not recorded"
+		if !m.At.IsZero() {
+			at = m.At.Format("2006-01-02 15:04 UTC")
+		}
+		fmt.Fprintf(&b, "\n%d. %s  session %s", i+1, at, m.SessionID)
+		if m.Project != "" {
+			fmt.Fprintf(&b, "  in %s", Printable(m.Project))
+		}
+		b.WriteString("\n")
+		writeShown(&b, "Claude ran "+toolName(m.Tool), m.Subject)
+		writeShown(&b, "it failed with", clip(m.Error))
+		n := m.Next
+		if n.Said != "" {
+			writeShown(&b, "next, Claude said", clip(n.Said))
+		}
+		switch {
+		case n.Tool != "":
+			writeShown(&b, "next, Claude ran "+toolName(n.Tool), n.Subject)
+		case n.User != "":
+			writeShown(&b, "next, you wrote", clip(n.User))
+		case n.Said == "":
+			b.WriteString("   next: nothing, the transcript ends here\n")
+		}
+	}
+	fmt.Fprintf(&b, "\n%s shown, %d counted in the proposal\n", plural(len(ms), "moment", "moments"), p.Evidence.Count)
+	if len(s.Lost) > 0 {
+		fmt.Fprintf(&b, "no transcript left to read for %d of %s: %s\n", len(s.Lost),
+			plural(len(p.Evidence.SessionIDs), "session", "sessions"), strings.Join(s.Lost, ", "))
+	}
+	if len(s.Shared) > 0 {
+		fmt.Fprintf(&b, "more than one transcript starts with %s: the moments of each are shown\n", strings.Join(s.Shared, ", "))
+	}
+	return b.String()
+}
+
+func toolName(tool string) string {
+	if tool == "" {
+		return "a tool the transcript does not name"
+	}
+	return Printable(tool)
+}
+
+// writeShown prints text indented under a label. It comes from a transcript,
+// so nothing in it may reach the terminal as a control character.
+func writeShown(b *strings.Builder, label, text string) {
+	if text == "" {
+		fmt.Fprintf(b, "   %s\n", label)
+		return
+	}
+	fmt.Fprintf(b, "   %s:\n", label)
+	for _, l := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
+		l = strings.ReplaceAll(strings.TrimRight(l, "\r"), "\t", "    ")
+		b.WriteString(strings.TrimRight("      "+Printable(l), " ") + "\n")
+	}
+}
+
+// clip keeps the start and the end of a long text and says how much it left
+// out.
+func clip(s string) string {
+	r := []rune(s)
+	if len(r) <= maxShownRunes {
+		return s
+	}
+	half := maxShownRunes / 2
+	return fmt.Sprintf("%s\n[... %d characters left out ...]\n%s", string(r[:half]), len(r)-2*half, string(r[len(r)-half:]))
+}
