@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
@@ -77,7 +78,7 @@ func cmdCoachCheck(w io.Writer, args []string) error {
 			text = "no applied fixes for project " + coach.Printable(project) + "\n"
 		}
 	}
-	_, err = io.WriteString(w, text+afterCommands(fs, project, vs)+coach.OwnChecksText(own)+startAgain(fs, project, own))
+	_, err = io.WriteString(w, text+afterCommands(fs, project, vs)+coach.OwnChecksText(own)+ownCommands(fs, project, own))
 	return err
 }
 
@@ -110,21 +111,48 @@ func afterCommands(fs *flag.FlagSet, project string, vs []coach.Verdict) string 
 	return out
 }
 
-// startAgain is a line for every tracked line that is not found, with the
-// commands that track it as it is now and stop looking for the old words.
-func startAgain(fs *flag.FlagSet, project string, own []coach.Verdict) string {
-	scope := ""
-	if project != "" {
-		scope = " --project " + coach.ShellQuote(project)
+// scopeFlag is --project for a project, else nothing.
+func scopeFlag(project string) string {
+	if project == "" {
+		return ""
 	}
-	flags := scope
+	return " --project " + coach.ShellQuote(project)
+}
+
+// givenFlags are those of names that were given to this command, as they were.
+func givenFlags(fs *flag.FlagSet, names ...string) string {
+	out := ""
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "config" || f.Name == "root" || f.Name == "claude-dir" {
-			flags += " --" + f.Name + " " + coach.ShellQuote(f.Value.String())
+		if slices.Contains(names, f.Name) {
+			out += " --" + f.Name + " " + coach.ShellQuote(f.Value.String())
 		}
 	})
+	return out
+}
+
+// fillFacets is the command that gives every session of a week its facets. A
+// global line is counted from the saved week, which has to be saved again.
+func fillFacets(fs *flag.FlagSet, project, week string) string {
+	window := " --days 7 --end " + coach.ShellQuote(week) + givenFlags(fs, "config", "root")
+	out := "weekly-insights extract --all" + window
+	if project == "" {
+		out += " && weekly-insights aggregate --quiet" + window
+	}
+	return out
+}
+
+// ownCommands is what to run next for the tracked lines that need it: for one
+// that is not found, the commands that track it as it is now and stop looking
+// for the old words, and for a correction whose last week has facets missing,
+// the command that fills them.
+func ownCommands(fs *flag.FlagSet, project string, own []coach.Verdict) string {
+	scope := scopeFlag(project)
+	flags := scope + givenFlags(fs, "config", "root", "claude-dir")
 	out := ""
 	for _, v := range own {
+		if week := v.NeedsFacets(); week != "" {
+			out += "unmeasurable, facets are missing; to fill them: " + fillFacets(fs, project, week) + "\n"
+		}
 		if v.Outcome == coach.OutcomeNotFound {
 			out += "not found, edited or taken out; to start again: weekly-insights coach track --line 'THE LINE NOW' --for " +
 				coach.ShellQuote(v.Title) + flags + "\n  and to stop looking for the old one: weekly-insights coach untrack " + v.ID + scope + "\n"

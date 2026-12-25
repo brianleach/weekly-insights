@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -37,7 +38,7 @@ func ownHome(t *testing.T, global bool, bad int) (h *projectHome, opt coach.Opti
 func (h *projectHome) track(opt coach.Options, since string) (string, error) {
 	h.t.Helper()
 	var out bytes.Buffer
-	err := trackLine(&out, h.paths(), store.Config{}, opt, ownLine, "edit_before_read", since)
+	err := trackLine(&out, flag.NewFlagSet("", flag.ContinueOnError), h.paths(), store.Config{}, opt, ownLine, "edit_before_read", since)
 	return out.String(), err
 }
 
@@ -84,6 +85,13 @@ func TestTrackedLineIsJudged(t *testing.T) {
 						t.Errorf("wrote %s", path)
 					}
 				}
+				toCheck := "\nunchecked, for a verdict: weekly-insights coach check"
+				if !global {
+					toCheck += " --project " + coach.ShellQuote(h.project)
+				}
+				if hist, err := h.history(scope...); err != nil || !strings.Contains(hist, toCheck+"\n") {
+					t.Errorf("history before a check: %s%v", hist, err)
+				}
 				vs := h.own(opt)
 				// A project's empty week between the two counts as one too.
 				weeks := map[bool]int{true: 1, false: 2}[global]
@@ -92,7 +100,7 @@ func TestTrackedLineIsJudged(t *testing.T) {
 				}
 				id := vs[0].ID
 				hist, err := h.history(scope...)
-				if err != nil || !strings.Contains(hist, "yours: ") || !strings.Contains(hist, want+", 6 to ") || !strings.Contains(hist, ownLine) {
+				if err != nil || strings.Contains(hist, toCheck) || !strings.Contains(hist, "yours: ") || !strings.Contains(hist, want+", 6 to ") || !strings.Contains(hist, ownLine) {
 					t.Errorf("history: %s%v", hist, err)
 				}
 				var data struct {
@@ -227,11 +235,97 @@ func TestTrackCommand(t *testing.T) {
 	if out, err := track(full...); err != nil || !strings.Contains(out, "dry run") {
 		t.Errorf("a dry run: %s%v", out, err)
 	}
-	if out, err := track(append(full, "--write")...); err != nil || !strings.Contains(out, "tracked: recorded") {
+	next := "weekly-insights coach check --config " + coach.ShellQuote(cfg) + " --root " + coach.ShellQuote(h.root) + "\n"
+	if out, err := track(append(full, "--write")...); err != nil || !strings.Contains(out, "tracked: recorded") || !strings.Contains(out, next) {
 		t.Errorf("--write: %s%v", out, err)
+	}
+	writeFile(t, filepath.Join(h.project, "CLAUDE.md"), ownLine+"\n")
+	if out, err := track(append(full, "--project", h.project, "--write")...); err != nil || !strings.Contains(out, "coach check --project "+coach.ShellQuote(h.project)+" --config ") {
+		t.Errorf("--write in a project: %s%v", out, err)
+	}
+	recs, err := coach.TrackedRecords(h.reports(), "")
+	if err != nil || len(recs) != 1 {
+		t.Fatalf("%+v, %v", recs, err)
+	}
+	if err := cmdCoachUntrack(&bytes.Buffer{}, []string{recs[0].ID, "--write"}); err != nil {
+		t.Fatal(err)
+	}
+	if hist, err := h.history(); err != nil || !strings.Contains(hist, "  unchecked  ") || strings.Contains(hist, "for a verdict") {
+		t.Errorf("history of an untracked line: %s%v", hist, err)
 	}
 	if err := cmdCoachUntrack(&bytes.Buffer{}, nil); err == nil || err.Error() != untrackUsage {
 		t.Errorf("untrack without an ID: %v", err)
+	}
+}
+
+// TestTrackCorrectionNeedsEveryFacet: a correction is refused, and later not
+// judged, until each session of the week has facets, and both times the command
+// that fills them is printed.
+func TestTrackCorrectionNeedsEveryFacet(t *testing.T) {
+	for _, global := range []bool{true, false} {
+		h, opt, _ := ownHome(t, global, 0)
+		cfg := filepath.Join(h.home, "config.json")
+		writeFile(t, cfg, `{"exclude_project_globs":[]}`)
+		files := " --config " + coach.ShellQuote(cfg) + " --root " + coach.ShellQuote(h.root)
+		var scope []string
+		if !global {
+			scope = []string{"--project", h.project}
+		}
+		fill := func(week, files string) string {
+			window := " --days 7 --end '" + week + "'" + files
+			if !global {
+				return "to fill them: weekly-insights extract --all" + window
+			}
+			return "to fill them: weekly-insights extract --all" + window + " && weekly-insights aggregate --quiet" + window
+		}
+		facets := func(from, to int, quote string) {
+			for n := from; n <= to; n++ {
+				h.facets(n, map[string]any{"user_corrections": []string{quote}})
+			}
+		}
+		track := func() (string, error) {
+			var out bytes.Buffer
+			err := cmdCoachTrack(&out, append([]string{"--root", h.root, "--config", cfg, "--line", ownLine, "--for", "correction:Use tabs.",
+				"--since", "2026-01-11", "--write"}, scope...))
+			return out.String(), err
+		}
+		refused := func(missing string) {
+			t.Helper()
+			if _, err := track(); err == nil || !strings.Contains(err.Error(), missing+" of 10 sessions have no facets") || !strings.HasSuffix(err.Error(), fill("2026-01-10", files)) {
+				t.Errorf("global %t: %v", global, err)
+			}
+			if _, err := os.Stat(filepath.Join(h.reports(), "coach", "tracked.jsonl")); err == nil {
+				t.Errorf("global %t: a refusal was recorded", global)
+			}
+		}
+		facets(1, 4, "Use tabs.")
+		facets(5, 5, "Stop.")
+		h.aggregate("2026-01-10")
+		refused("5")
+		facets(6, 10, "Stop.")
+		if global {
+			refused("5") // the saved week does not have them yet
+		}
+		h.aggregate("2026-01-10")
+		if out, err := track(); err != nil || !strings.Contains(out, "ended 2026-01-10, 4 sessions") {
+			t.Fatalf("global %t: %s%v", global, out, err)
+		}
+
+		facets(11, 15, "Stop.")
+		h.aggregate("2026-01-24")
+		check := func() (coach.Verdict, string) {
+			vs := h.own(opt)
+			return vs[0], ownCommands(flag.NewFlagSet("", flag.ContinueOnError), opt.Project, vs)
+		}
+		if v, next := check(); v.Outcome != coach.OutcomeUnmeasurable || v.Reason != "window 2026-01-24: 5 of 10 facets read" ||
+			next != "unmeasurable, facets are missing; "+fill("2026-01-24", "")+"\n" {
+			t.Errorf("global %t: %+v\n%s", global, v, next)
+		}
+		facets(16, 20, "Stop.")
+		h.aggregate("2026-01-24")
+		if v, next := check(); v.Outcome != coach.OutcomeStuck || v.Reason != "4 to 0" || next != "" {
+			t.Errorf("global %t: %+v\n%s", global, v, next)
+		}
 	}
 }
 
@@ -242,6 +336,14 @@ func TestTrackedLinesMoveNothing(t *testing.T) {
 	w := newWeekProjects(t)
 	dir := w.fix("demo-app", 5)
 	h, first := w.projectHome, w.base.Format("2006-01-02")
+	// What a draft is made for, in the last week: friction and failures that no
+	// rule covers. The week before has facets too, so the two can be compared.
+	for i, at := range []time.Time{w.base.AddDate(0, 0, -2), w.base.AddDate(0, 0, 11), w.base.AddDate(0, 0, 11), w.base.AddDate(0, 0, 11)} {
+		h.add(filepath.Join(h.home, "work", "other"), at.Add(10*time.Hour), nil, failure{"mcp__notes__search", `{}`, "the server did not answer"})
+		h.facets(h.sessions, map[string]any{"session_id": sessionID(h.sessions), "underlying_goal": "fix", "goal_categories": map[string]int{"bug_fixing": 1},
+			"outcome": "fully_achieved", "user_satisfaction_counts": map[string]int{"satisfied": 1}, "claude_helpfulness": "very_helpful",
+			"session_type": "single_task", "friction_counts": map[string]int{"wrong_approach": 2 * i}, "primary_success": "none", "brief_summary": "fixed"})
+	}
 	h.aggregate(first)
 	ps := byRule(h.coach("--end", first), coach.RuleHarness)
 	if _, err := coach.Apply(ps, w.options("", first)); err != nil || len(ps) != 1 {
@@ -283,6 +385,9 @@ func TestTrackedLinesMoveNothing(t *testing.T) {
 	without := outputs()
 	if !strings.Contains(without["history global"], ps[0].ID) {
 		t.Fatalf("the fixture has no fix:\n%s", without["history global"])
+	}
+	if d := without["draft"]; !strings.Contains(d, "\nGap: friction:wrong_approach\n") || !strings.Contains(d, "\nGap: failure:mcp_error:notes\n") {
+		t.Fatalf("the draft has no gaps:\n%s", d)
 	}
 	judged := func() {
 		for project := range mds {

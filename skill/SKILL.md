@@ -73,7 +73,8 @@ When the user asks whether a line of their own works, find the problem it is for
 --list`, ask them which day they added it, and show them the dry run of `coach track`. If nothing on
 the list fits, say that it cannot be measured; do not pick the nearest one. `coach check` then lists
 it under `yours`. When that says `not found`, the line was edited or taken out: show the user the
-`track` command it prints.
+`track` command it prints. When facets are missing, `track` and `check` print the command that fills
+them. It calls the model once per session, so ask the user before you run it.
 
 Show the user the dry-run diff. **Never run `coach apply <id> --write` (or
 `coach revert <id> --write`, `coach reword <id> --write`, `coach accept <id> --write`,

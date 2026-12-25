@@ -811,22 +811,36 @@ line in an HTML comment does not count. A line in the block of a coach fix is re
 
 `--since` is the day you added the line, in UTC. The baseline is the last saved 7 day week that
 ended before that day, and the whole weeks from that day on are judged. Without `--since` it is the
-last saved week that has ended, and measuring starts now. The baseline is counted again from that
-week's own sessions, for a project from the project's. `coach track` refuses, and writes nothing,
-when there is no such week, when it has fewer than 10 substantive sessions, or when files of it are
-missing: one transcript is enough, and of the facets at least 10 and half of the week must be there.
+last saved week that has ended, and measuring starts now. Failed calls (R3, R4 and R5) are counted
+again from the transcripts of that week's sessions. A correction (R1) and a rate (R2) of a global
+line are read from the saved week, as `aggregate` left it. For a project all of it is counted from
+the project's own sessions.
+
+`coach track` refuses, and writes nothing, when there is no such week, when it has fewer than 10
+substantive sessions, or when files of it are missing. One missing transcript is enough. For a rate
+at least 10 facets and half of the week must be there. For a correction every session needs its
+facets, since it is counted in sessions: half the facets give about half the count. The facets of
+the built-in `/insights` hold no corrections, so they do not count here. The refusal says how many
+are missing and prints the command that fills them: `extract --all` for that week, which calls the
+model, and for a global line `aggregate` after it, which saves the week again. A session whose
+transcript is gone cannot be filled, and then that week cannot be the baseline.
+
+A later week with facets missing gives a correction a verdict only when it would be the same
+whatever those sessions hold. Otherwise it is `unmeasurable`, and `coach check` prints the same
+command for that week.
 
 `coach check` and `coach history` list these lines apart, as `yours` (`yours` in the JSON too),
 with the verdicts below. They count nowhere else: the ranking, the drafts, `coach history
 --projects` and the pages of `week` do not read them, and `week` does not judge them, so run
-`coach check` for that. A line has no comment to find it by, so when you edit it, it is `not found`
-(`not_found` in the JSON), like one you took out. `coach check` then prints the commands to track
-it as it is now and to stop looking for the old words.
+`coach check` for that. Until then `coach history` says `unchecked` and prints that command, and
+after that it shows the day of the last check. A line has no comment to find it by, so when you edit
+it, it is `not found` (`not_found` in the JSON), like one you took out. `coach check` then prints the
+commands to track it as it is now and to stop looking for the old words.
 
 `coach untrack <id>` stops the measuring and leaves the file alone. `coach revert`, `coach reword`
-and `coach accept` refuse such a line: it is your own text. The lines are in
-`~/claude-weekly-insights/coach/tracked.jsonl` and their verdicts in `tracked-checks.jsonl` beside
-it (both 0600). A version from before `coach track` never opens them.
+and `coach accept` refuse such a line: it is your own text. `coach show --after` is for fixes only.
+The lines are in `~/claude-weekly-insights/coach/tracked.jsonl` and their verdicts in
+`tracked-checks.jsonl` beside it (both 0600). A version from before `coach track` never opens them.
 
 #### Did it stick?
 
@@ -889,8 +903,9 @@ sessions were read of how many there were. A fix that would have regressed whate
 sessions held is `regressed`. Beyond that, one missing transcript is enough for `unmeasurable`.
 Facets are often incomplete, since `week` extracts 20 sessions a run by default, so with at least
 10 sessions and half of the week read the verdict stands if the missing ones would not change it:
-unread sessions are taken to be no worse than before the fix. For a project fix, a session whose
-metadata is gone too leaves no trace and is not counted as missing.
+unread sessions are taken to be no worse than before the fix. A correction you track for a line of
+your own needs more, as said above. For a project fix, a session whose metadata is gone too leaves
+no trace and is not counted as missing.
 
 Each run appends one dated line per fix to
 `~/claude-weekly-insights/coach/checks.jsonl` (0600) and never rewrites earlier

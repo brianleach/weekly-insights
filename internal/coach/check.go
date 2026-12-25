@@ -12,6 +12,7 @@ import (
 
 	"github.com/brianleach/weekly-insights/internal/failures"
 	"github.com/brianleach/weekly-insights/internal/snapshot"
+	"github.com/brianleach/weekly-insights/internal/store"
 )
 
 // Outcomes of a did-it-stick check.
@@ -242,7 +243,17 @@ func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) 
 		// read. A count is that already, a rate is spread over them.
 		least := now
 		least.Rate = now.Rate * float64(lost.Read) / float64(lost.Expected)
-		if o, _ := judge(rate, *v.Before, least); o == OutcomeRegressed || (lost.enough() && filledOutcome(rate, *v.Before, now, *base, *lost) == v.Outcome) {
+		o, _ := judge(rate, *v.Before, least)
+		keep := o == OutcomeRegressed || (lost.enough() && filledOutcome(rate, *v.Before, now, *base, *lost) == v.Outcome)
+		if v.Yours && rec.Rule == RuleCorrection {
+			// The baseline is a full count, so the verdict only stands when it
+			// would with the correction in every session not read.
+			most := now
+			most.Count += lost.Expected - lost.Read
+			o, _ = judge(rate, *v.Before, most)
+			keep = o == v.Outcome
+		}
+		if keep {
 			v.Reason += ", " + lost.text()
 		} else {
 			v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("window %s: %s", lost.Window, lost.text())
@@ -280,6 +291,10 @@ func incomplete(rec Record, s snapshot.Snapshot, calls func(snapshot.Snapshot) C
 	if rec.Rule != RuleCorrection && !comparesRates(rec.Rule, rec.Metric) {
 		c := calls(s)
 		in.Of, in.Read, in.Expected = "transcripts", c.Read, c.Sessions
+	}
+	if rec.Rule == RuleCorrection && rec.Action == ActionTracked {
+		// Facets of the builtin hold no corrections.
+		in.Read = s.Sessions.FacetSource[store.SourceCanonical]
 	}
 	if in.Read >= in.Expected {
 		return nil

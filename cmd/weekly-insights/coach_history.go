@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
@@ -72,7 +73,11 @@ func cmdCoachHistory(w io.Writer, args []string) error {
 			text = "no applied fixes for project " + project + "\n"
 		}
 	}
-	_, err = io.WriteString(w, text+coach.OwnLinesText(own))
+	text += coach.OwnLinesText(own)
+	if slices.ContainsFunc(own, func(l coach.OwnLine) bool { return l.Outcome == coach.OutcomeUnchecked && l.UntrackedAt == nil }) {
+		text += "unchecked, for a verdict: weekly-insights coach check" + scopeFlag(project) + "\n"
+	}
+	_, err = io.WriteString(w, text)
 	return err
 }
 

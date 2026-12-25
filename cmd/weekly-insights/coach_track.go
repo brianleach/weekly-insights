@@ -70,11 +70,12 @@ func cmdCoachTrack(w io.Writer, args []string) error {
 			return err
 		}
 	}
-	return trackLine(w, p, o.Config, opt, *line, *forName, *since)
+	return trackLine(w, fs, p, o.Config, opt, *line, *forName, *since)
 }
 
 // trackLine finds the line, counts its baseline and, with opt.Write, records it.
-func trackLine(w io.Writer, p store.Paths, cfg store.Config, opt coach.Options, line, forName, since string) error {
+// The commands it prints read the same files as this one, by the flags of fs.
+func trackLine(w io.Writer, fs *flag.FlagSet, p store.Paths, cfg store.Config, opt coach.Options, line, forName, since string) error {
 	problem, err := coach.FindProblem(forName)
 	if err != nil {
 		return err
@@ -112,7 +113,11 @@ func trackLine(w io.Writer, p store.Paths, cfg store.Config, opt coach.Options, 
 			return err
 		}
 	}
-	if err := rec.SetBaseline(week, calls); err != nil {
+	err = rec.SetBaseline(week, calls)
+	if errors.Is(err, coach.ErrNoFacets) {
+		return fmt.Errorf("refusing to track the line: %w; to fill them: %s", err, fillFacets(fs, opt.Project, week.Window.Label))
+	}
+	if err != nil {
 		return fmt.Errorf("refusing to track the line: %w", err)
 	}
 	if opt.Write {
@@ -135,6 +140,7 @@ func trackLine(w io.Writer, p store.Paths, cfg store.Config, opt coach.Options, 
 	}
 	if opt.Write {
 		fmt.Fprintln(w, "tracked: recorded in tracked.jsonl; CLAUDE.md was not changed")
+		fmt.Fprintln(w, "for its verdict, since week gives none: weekly-insights coach check"+scopeFlag(opt.Project)+givenFlags(fs, "config", "root", "claude-dir"))
 	} else {
 		fmt.Fprintln(w, "dry run: nothing was written; add --write to track it")
 	}

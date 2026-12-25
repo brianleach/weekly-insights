@@ -131,13 +131,22 @@ func printsPlain(s string) bool {
 	return utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0
 }
 
-var htmlComment = regexp.MustCompile(`(?s)<!--.*?(-->|\z)`)
+// codeOrComment is what may hold "<!--": a fenced block, code in a line, and a
+// comment. Whichever starts first wins, so a comment sign in code opens none.
+var codeOrComment = regexp.MustCompile("(?m)" +
+	"^[ \\t]*```[^`\\n]*\\n(?s:.*?)(?:^[ \\t]*```|\\z)|" +
+	"^[ \\t]*~~~[^\\n]*\\n(?s:.*?)(?:^[ \\t]*~~~|\\z)|" +
+	"``.+?``|`[^`\\n]+`|" +
+	"(?s:<!--.*?(?:-->|\\z))")
 
 // likeLine is every line of a CLAUDE.md that says what text does, as it stands
 // there, and the fix whose block one of them is in. A line that is commented out
 // is no instruction and is passed over.
 func likeLine(md, text string) (lines []string, inFix string) {
-	shown := strings.Split(htmlComment.ReplaceAllStringFunc(md, func(c string) string {
+	shown := strings.Split(codeOrComment.ReplaceAllStringFunc(md, func(c string) string {
+		if !strings.HasPrefix(c, "<!--") {
+			return c
+		}
 		return strings.Repeat("\n", strings.Count(c, "\n"))
 	}), "\n")
 	raw := strings.SplitAfter(md, "\n")
@@ -245,14 +254,22 @@ func WeekBefore(snaps []snapshot.Snapshot, from time.Time, project bool) (snapsh
 	return best, !bestEnd.IsZero()
 }
 
+// ErrNoFacets is why a week with facets missing is no baseline for a correction.
+var ErrNoFacets = errors.New("have no facets, and a correction is only counted in sessions that have them")
+
 // SetBaseline counts the problem in the week before the line. It refuses a week
 // that could never be compared, or whose files are gone: a low count of it
-// would be an invented baseline.
+// would be an invented baseline. For the rates of R2 a part of the facets can
+// speak for the week. R1 counts sessions, so it needs them all.
 func (r *Record) SetBaseline(week snapshot.Snapshot, calls func(snapshot.Snapshot) Calls) error {
 	if n := week.Sessions.Substantive; n < MinRateSessions {
 		return fmt.Errorf("the week that ended %s has %d substantive sessions, fewer than %d", week.Window.Label, n, MinRateSessions)
 	}
-	if lost := incomplete(*r, week, calls); lost != nil && !lost.enough() {
+	lost := incomplete(*r, week, calls)
+	if lost != nil && r.Rule == RuleCorrection {
+		return fmt.Errorf("in the week that ended %s, %d of %d sessions %w", lost.Window, lost.Expected-lost.Read, lost.Expected, ErrNoFacets)
+	}
+	if lost != nil && !lost.enough() {
 		return fmt.Errorf("the week that ended %s cannot be counted: %s", lost.Window, lost.text())
 	}
 	wc, err := Measure(*r, week, func(s snapshot.Snapshot) []failures.Failure { return calls(s).Failures })
@@ -329,18 +346,19 @@ func Untrack(id string, opt Options) (Record, error) {
 		UntrackedAt: &now, Title: last.Title, Change: last.Change, Project: last.Project})
 }
 
+// isYours says whether id is a line the person tracks or tracked.
+func isYours(reportsDir, id string) (bool, error) {
+	recs, err := readRecords(reportsDir, trackedFile)
+	return slices.ContainsFunc(recs, func(r Record) bool { return r.ID == id }), err
+}
+
 // notYours refuses to verb a line the person wrote. It is nil for any other ID.
 func notYours(reportsDir, id, verb string) error {
-	recs, err := readRecords(reportsDir, trackedFile)
-	if err != nil {
-		return err
+	yours, err := isYours(reportsDir, id)
+	if yours {
+		return fmt.Errorf("refusing to %s %s: it is your own line, not a fix of the coach; coach untrack stops measuring it and leaves the file alone", verb, id)
 	}
-	for _, r := range recs {
-		if r.ID == id {
-			return fmt.Errorf("refusing to %s %s: it is your own line, not a fix of the coach; coach untrack stops measuring it and leaves the file alone", verb, id)
-		}
-	}
-	return nil
+	return err
 }
 
 // AppendTrackedChecks saves the verdicts on tracked lines, global and project.
@@ -357,6 +375,9 @@ type OwnLine struct {
 	// Since is the day measuring starts.
 	Since       time.Time  `json:"since"`
 	UntrackedAt *time.Time `json:"untracked_at,omitempty"`
+	// CheckedAt is the last check of the line since it was last tracked, also
+	// when that one could not be measured and Outcome is of an earlier one.
+	CheckedAt *time.Time `json:"checked_at,omitempty"`
 	// Outcome is the latest verdict since the line was last tracked, passing
 	// over an unmeasurable one as Episode does, else unchecked.
 	Outcome string   `json:"outcome"`
@@ -403,6 +424,9 @@ func OwnLines(reportsDir, project string) ([]OwnLine, error) {
 				measured = &v
 			}
 		}
+		if best != nil {
+			l.CheckedAt = &best.CheckedAt
+		}
 		if best != nil && best.Outcome == OutcomeUnmeasurable && measured != nil {
 			best = measured
 		}
@@ -442,20 +466,37 @@ func OwnLinesText(ls []OwnLine) string {
 	var b strings.Builder
 	b.WriteString("\nyours: lines you wrote, never counted for or against the coach's own fixes\n")
 	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tFOR\tSINCE\tLAST OUTCOME\tLINE")
+	fmt.Fprintln(tw, "ID\tFOR\tSINCE\tLAST CHECK\tLAST OUTCOME\tLINE")
 	for _, l := range ls {
 		since := l.Since.Format("2006-01-02")
 		if l.UntrackedAt != nil {
 			since += ", untracked " + l.UntrackedAt.Format("2006-01-02")
 		}
+		checked := "never"
+		if l.CheckedAt != nil {
+			checked = l.CheckedAt.Format("2006-01-02")
+		}
 		o := outcomeWords(l.Outcome)
 		if l.Verdict != nil && l.Verdict.measured() {
 			o += ", " + l.Verdict.Reason
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", l.ID, Printable(l.For), since, o, Printable(l.Line))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", l.ID, Printable(l.For), since, checked, o, Printable(l.Line))
 	}
 	tw.Flush()
 	return b.String()
+}
+
+// NeedsFacets is the week a tracked correction could not be judged on because
+// facets of it are missing, else empty.
+func (v Verdict) NeedsFacets() string {
+	if v.Rule != RuleCorrection || v.Outcome != OutcomeUnmeasurable || len(v.Incomplete) == 0 {
+		return ""
+	}
+	week := v.Incomplete[len(v.Incomplete)-1].Window
+	if week != v.After[len(v.After)-1].Window {
+		return ""
+	}
+	return week
 }
 
 func outcomeWords(o string) string {
