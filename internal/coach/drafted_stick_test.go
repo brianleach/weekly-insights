@@ -47,9 +47,11 @@ func TestCheckDraftedOutcomes(t *testing.T) {
 	frMD, hkMD := Files{ClaudeMD: mdDrafted("aaaaaaaaaaaa", fr)}, Files{ClaudeMD: mdDrafted("aaaaaaaaaaaa", hk)}
 	hook := failures.Failure{Class: failures.ClassHookBlocked, Detail: "/home/u/.claude/hooks/guard.sh/"}
 	otherHook := failures.Failure{Class: failures.ClassHookBlocked, Detail: "/home/u/.claude/hooks/lint.sh"}
-	mixed := func(n int) func(snapshot.Snapshot) []failures.Failure {
-		return func(s snapshot.Snapshot) []failures.Failure {
-			return append(failing(n, hook)(s), otherHook, otherHook, otherHook, otherHook)
+	mixed := func(n int) func(snapshot.Snapshot) Calls {
+		return func(s snapshot.Snapshot) Calls {
+			c := failing(n, hook)(s)
+			c.Failures = append(c.Failures, otherHook, otherHook, otherHook, otherHook)
+			return c
 		}
 	}
 	hkWeek := func(src string) []snapshot.Snapshot {
@@ -64,7 +66,7 @@ func TestCheckDraftedOutcomes(t *testing.T) {
 		// sessions.
 		{"friction stuck", frRec(), frictionWeek("canonical", 10, 10, 1), nil, frMD, OutcomeStuck, "0.4/session to 0.1/session"},
 		{"friction two events is noise", frRec(), frictionWeek("canonical", 10, 10, 2), nil, frMD, OutcomeHolding, "0.4/session to 0.2/session, within the noise floor"},
-		{"friction rounds to 2 places", frRec(), frictionWeek("canonical", 12, 9, 1), nil, frMD, OutcomeStuck, "0.4/session to 0.11/session"},
+		{"friction rounds to 2 places", frRec(), frictionWeek("canonical", 12, 12, 1), nil, frMD, OutcomeStuck, "0.4/session to 0.08/session"},
 		{"friction regressed", frRec(), frictionWeek("canonical", 10, 10, 8), nil, frMD, OutcomeRegressed, "0.4/session to 0.8/session"},
 		{"friction not yet", frRec(), frictionWeek("canonical", 10, 10, 1)[:1], nil, frMD, OutcomeNotYet, "no complete 7d window"},
 		{"friction facet source changed", frRec(), frictionWeek("builtin", 10, 10, 1), nil, frMD, OutcomeUnmeasurable, "facet source changed"},
@@ -86,7 +88,7 @@ func TestCheckDraftedOutcomes(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			v := Check(c.rec, c.snaps, c.fails, c.files)
+			v := Check(c.rec, c.snaps, c.calls, c.files)
 			if v.Outcome != c.want || !strings.Contains(v.Reason, c.inWhy) {
 				t.Fatalf("got %s (%s), want %s containing %q", v.Outcome, v.Reason, c.want, c.inWhy)
 			}
@@ -97,12 +99,12 @@ func TestCheckDraftedOutcomes(t *testing.T) {
 // MCP and residue failures count by the same key the gap grouped them by.
 func TestCheckDraftedFailureKeys(t *testing.T) {
 	snaps := []snapshot.Snapshot{checkSnap("2026-11-29", 12, "canonical"), checkSnap("2026-12-08", 12, "canonical")}
-	fs := func(snapshot.Snapshot) []failures.Failure {
-		return []failures.Failure{
+	calls := func(snapshot.Snapshot) Calls {
+		return Calls{Read: 12, Sessions: 12, Failures: []failures.Failure{
 			{Class: failures.ClassMCPError, Detail: "tracker"}, {Class: failures.ClassMCPError, Detail: "wiki"},
 			{Class: failures.ClassOther, Signature: "exit status N"}, {Class: failures.ClassOther, Signature: "exit status N"},
 			{Class: failures.ClassHookBlocked, Detail: ""},
-		}
+		}}
 	}
 	for m, want := range map[Metric]int{
 		{Kind: MetricFailure, Class: failures.ClassMCPError, Key: "tracker"}:     1,
@@ -111,7 +113,7 @@ func TestCheckDraftedFailureKeys(t *testing.T) {
 	} {
 		m := m
 		rec := draftedRec(&m, "- x", WeekCount{Count: 9})
-		v := Check(rec, snaps, fs, Files{ClaudeMD: mdDrafted("aaaaaaaaaaaa", "- x")})
+		v := Check(rec, snaps, calls, Files{ClaudeMD: mdDrafted("aaaaaaaaaaaa", "- x")})
 		if len(v.After) != 1 || v.After[0].Count != want || v.Metric == nil || *v.Metric != m {
 			t.Errorf("%s: after %+v metric %+v, want count %d", m.GapKey(), v.After, v.Metric, want)
 		}

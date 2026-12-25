@@ -117,26 +117,32 @@ func runCoachCheck(p store.Paths, cfg store.Config, reports, claudeDir string, n
 	if err != nil {
 		return nil, err
 	}
-	cache := map[string][]failures.Failure{}
-	fails := func(s snapshot.Snapshot) []failures.Failure {
+	cache := map[string]coach.Calls{}
+	calls := func(s snapshot.Snapshot) coach.Calls {
 		key := fmt.Sprintf("%s/%d", s.Window.Label, s.Window.Days)
-		if fs, ok := cache[key]; ok {
-			return fs
+		if c, ok := cache[key]; ok {
+			return c
 		}
-		var fs []failures.Failure
-		if r, err := window.Select(p, savedWindow(s, cfg)); err == nil {
-			fs = failures.Collect(p, r.Substantive)
-		}
-		cache[key] = fs
-		return fs
+		// On an error r is empty, so every saved session counts as not read.
+		r, _ := window.Select(p, savedWindow(s, cfg))
+		fs, read := failures.CollectCounted(p, r.Substantive)
+		cache[key] = coach.Calls{Failures: fs, Read: read, Sessions: len(r.Substantive) + goneSessions(s, r)}
+		return cache[key]
 	}
 	vs := make([]coach.Verdict, 0, len(active))
 	for _, rec := range active {
-		v := coach.Check(rec, snaps, fails, files)
+		v := coach.Check(rec, snaps, calls, files)
 		v.CheckedAt = now
 		vs = append(vs, v)
 	}
 	return vs, coach.AppendChecks(reports, vs)
+}
+
+// goneSessions is at most how many sessions saved in s are not in r because
+// their metadata is gone as well. Sessions the config leaves out by now are
+// still in r.All, so on their own they are not taken for gone.
+func goneSessions(s snapshot.Snapshot, r window.Result) int {
+	return max(0, min(s.Sessions.InWindow-len(r.All), s.Sessions.Substantive-len(r.Substantive)))
 }
 
 // savedWindow selects the sessions of a saved snapshot's window again.
@@ -166,16 +172,16 @@ func runCoachCheckProject(p store.Paths, cfg store.Config, sel selectFunc, repor
 	}
 	type built struct {
 		snap  snapshot.Snapshot
-		fails []failures.Failure
+		calls coach.Calls
 	}
 	cache := map[string]built{}
 	key := func(label string, days int) string { return fmt.Sprintf("%s/%d", label, days) }
-	fails := func(s snapshot.Snapshot) []failures.Failure {
-		return cache[key(s.Window.Label, s.Window.Days)].fails
+	calls := func(s snapshot.Snapshot) coach.Calls {
+		return cache[key(s.Window.Label, s.Window.Days)].calls
 	}
 	vs := []coach.Verdict{}
 	for _, rec := range coach.Active(recs) {
-		v, err := checkProjectFix(rec, now, fails, func(end time.Time) (snapshot.Snapshot, error) {
+		v, err := checkProjectFix(rec, now, calls, func(end time.Time) (snapshot.Snapshot, error) {
 			days := rec.WindowDays()
 			k := key(end.Format("2006-01-02"), days)
 			if b, ok := cache[k]; ok {
@@ -185,8 +191,8 @@ func runCoachCheckProject(p store.Paths, cfg store.Config, sel selectFunc, repor
 			if err != nil {
 				return snapshot.Snapshot{}, err
 			}
-			fs := failures.Collect(p, r.Substantive)
-			cache[k] = built{projectSnapshot(p, days, r, fs), fs}
+			fs, read := failures.CollectCounted(p, r.Substantive)
+			cache[k] = built{projectSnapshot(p, days, r, fs), coach.Calls{Failures: fs, Read: read, Sessions: len(r.Substantive)}}
 			return cache[k].snap, nil
 		})
 		if err != nil {
@@ -199,8 +205,8 @@ func runCoachCheckProject(p store.Paths, cfg store.Config, sel selectFunc, repor
 }
 
 // checkProjectFix judges one project record. snap builds the project's window
-// ending at a time, and fails returns the failures of one it built.
-func checkProjectFix(rec coach.Record, now time.Time, fails func(snapshot.Snapshot) []failures.Failure,
+// ending at a time, and calls returns the failed calls of one it built.
+func checkProjectFix(rec coach.Record, now time.Time, calls func(snapshot.Snapshot) coach.Calls,
 	snap func(end time.Time) (snapshot.Snapshot, error)) (coach.Verdict, error) {
 	base, after, err := coach.ProjectWindowEnds(rec, now)
 	if err != nil {
@@ -219,7 +225,7 @@ func checkProjectFix(rec coach.Record, now time.Time, fails func(snapshot.Snapsh
 	if err != nil {
 		return coach.Verdict{}, err
 	}
-	return coach.Check(rec, snaps, fails, files), nil
+	return coach.Check(rec, snaps, calls, files), nil
 }
 
 // targetFile reads the file a project fix was applied to, empty when it is gone.

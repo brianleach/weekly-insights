@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 )
@@ -192,7 +193,12 @@ func (v Verdict) beforeText() string {
 func (v Verdict) afterText() string {
 	var parts []string
 	for _, w := range v.After {
-		parts = append(parts, v.value(w))
+		text := v.value(w)
+		if slices.ContainsFunc(v.Incomplete, func(in Incomplete) bool { return in.Window == w.Window && in.Read == 0 }) {
+			// Nothing was read, so the 0 is no count.
+			text = "-"
+		}
+		parts = append(parts, text)
 	}
 	if len(parts) == 0 {
 		return "-"

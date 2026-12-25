@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,51 @@ func revertRec(id, rule, at string) Record {
 
 func verdictAt(id, outcome, at string) Verdict {
 	return Verdict{ID: id, Outcome: outcome, CheckedAt: day(at), Reason: "r " + at}
+}
+
+// TestUnmeasurableNeverCounts: a week that could not be measured leaves the
+// history and the learned factor as the last measured verdict made them. Latest
+// still is the newest line. A removed fix that is judged again was put back.
+func TestUnmeasurableNeverCounts(t *testing.T) {
+	at := day("2026-11-01")
+	recs := []Record{{Action: ActionApplied, ID: "a", Rule: RuleHarness, Target: "/c/CLAUDE.md", AppliedAt: &at}}
+	for _, measured := range []string{OutcomeStuck, OutcomeHolding, OutcomeRegressed} {
+		before := []Verdict{verdictAt("a", measured, "2026-11-09")}
+		lost := append(before[:1:1], verdictAt("a", OutcomeUnmeasurable, "2026-11-16"), verdictAt("a", OutcomeUnmeasurable, "2026-11-23"))
+		want, got := BuildHistory(recs, before, nil), BuildHistory(recs, lost, nil)
+		if !reflect.DeepEqual(got.Kinds, want.Kinds) || !reflect.DeepEqual(got.Fixes[0].Episodes, want.Fixes[0].Episodes) {
+			t.Errorf("%s: %+v, want %+v", measured, got, want)
+		}
+		if got.Fixes[0].Latest.Outcome != OutcomeUnmeasurable {
+			t.Errorf("%s: latest %+v", measured, got.Fixes[0].Latest)
+		}
+		slices.Reverse(lost)
+		if again := BuildHistory(recs, lost, nil); !reflect.DeepEqual(again, got) {
+			t.Errorf("%s: the order of the verdicts matters", measured)
+		}
+	}
+	lost := verdictAt("a", OutcomeUnmeasurable, "2026-11-23")
+	for _, c := range []struct {
+		name string
+		vs   []Verdict
+		want string
+	}{
+		{"the later of two, whatever order they are read in", []Verdict{verdictAt("a", OutcomeRegressed, "2026-11-16"), verdictAt("a", OutcomeStuck, "2026-11-09"), lost}, OutcomeRegressed},
+		{"removed, then put back", []Verdict{verdictAt("a", OutcomeRemoved, "2026-11-16"), lost}, OutcomeUnmeasurable},
+		{"measured, removed, then put back", []Verdict{verdictAt("a", OutcomeStuck, "2026-11-09"), verdictAt("a", OutcomeRemoved, "2026-11-16"), lost}, OutcomeStuck},
+	} {
+		if got := outcomes(BuildHistory(recs, c.vs, nil).Fixes[0]); got[0] != c.want {
+			t.Errorf("%s: got %v, want %s", c.name, got, c.want)
+		}
+	}
+	notYet := []Verdict{verdictAt("a", OutcomeStuck, "2026-11-09"), verdictAt("a", OutcomeNotYet, "2026-11-10")}
+	if got := outcomes(BuildHistory(recs, notYet, nil).Fixes[0]); got[0] != OutcomeNotYet {
+		t.Errorf("only an unmeasurable verdict is passed over, got %v", got)
+	}
+	h := BuildHistory(recs, []Verdict{verdictAt("a", OutcomeUnmeasurable, "2026-11-09")}, nil)
+	if k := h.Kinds[0]; k.Unmeasurable != 1 || k.Decided != 0 {
+		t.Errorf("never measured: %+v", k)
+	}
 }
 
 func outcomes(f FixHistory) []string {

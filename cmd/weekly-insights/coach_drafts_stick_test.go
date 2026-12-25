@@ -101,7 +101,7 @@ func TestCoachCheckDraftedFixes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v := latest["d00000000001"]; v.Outcome != coach.OutcomeStuck || v.Reason != "0.4/session to 0.1/session" {
+	if v := latest["d00000000001"]; v.Outcome != coach.OutcomeStuck || v.Reason != "0.4/session to 0.1/session, 10 of 12 facets read" {
 		t.Errorf("friction draft %+v", v)
 	}
 	if v := latest["d00000000002"]; v.Outcome != coach.OutcomeRemoved || !strings.Contains(v.Reason, "keeps the comment but its block is gone") {

@@ -461,7 +461,7 @@ func TestLearnsDemo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v := latest[m1.ID]; v.Outcome != coach.OutcomeStuck || v.Reason != "0.4/session to 0.1/session" {
+	if v := latest[m1.ID]; v.Outcome != coach.OutcomeStuck || v.Reason != "0.4/session to 0.1/session, 10 of 12 facets read" {
 		t.Errorf("drafted fix verdict %+v", v)
 	}
 	hist = history()
