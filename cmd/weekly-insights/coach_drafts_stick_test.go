@@ -65,7 +65,7 @@ func stickFixture(t *testing.T) (string, []string) {
 		snap := snapshot.Snapshot{
 			Window: snapshot.Window{Label: s.label, Days: 7,
 				Start: end.AddDate(0, 0, -7).Format(time.RFC3339), End: end.Format(time.RFC3339)},
-			Sessions: snapshot.Sessions{Substantive: 10, WithFacets: 10, FacetSource: map[string]int{"canonical": 10}},
+			Sessions: snapshot.Sessions{Substantive: 12, WithFacets: 10, FacetSource: map[string]int{"canonical": 12}},
 			Friction: map[string]int{"wrong_approach": s.events},
 			Rates:    map[string]float64{},
 		}
@@ -101,7 +101,7 @@ func TestCoachCheckDraftedFixes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v := latest["d00000000001"]; v.Outcome != coach.OutcomeStuck || v.Reason != "0.4/session to 0.1/session" {
+	if v := latest["d00000000001"]; v.Outcome != coach.OutcomeStuck || v.Reason != "0.4/session to 0.1/session, 10 of 12 facets read" {
 		t.Errorf("friction draft %+v", v)
 	}
 	if v := latest["d00000000002"]; v.Outcome != coach.OutcomeRemoved || !strings.Contains(v.Reason, "keeps the comment but its block is gone") {

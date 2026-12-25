@@ -447,10 +447,7 @@ func TestLearnsDemo(t *testing.T) {
 	}
 
 	t.Log("step 5: a week later wrong_approach fell; coach check, coach history and the next draft learn from it")
-	next := demoWindow(demoNext, 1)
-	// Every session of it has facets, or the rate would not be judged.
-	next.Sessions.Substantive = next.Sessions.WithFacets
-	b, _ := json.Marshal(next)
+	b, _ := json.Marshal(demoWindow(demoNext, 1))
 	writeFile(t, filepath.Join(root, "weekly", snapshot.FileName(demoNext, 7)), string(b))
 	var check bytes.Buffer
 	if err := cmdCoachCheck(&check, []string{"--root", root}); err != nil {
@@ -464,7 +461,7 @@ func TestLearnsDemo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v := latest[m1.ID]; v.Outcome != coach.OutcomeStuck || v.Reason != "0.4/session to 0.1/session" {
+	if v := latest[m1.ID]; v.Outcome != coach.OutcomeStuck || v.Reason != "0.4/session to 0.1/session, 10 of 12 facets read" {
 		t.Errorf("drafted fix verdict %+v", v)
 	}
 	hist = history()

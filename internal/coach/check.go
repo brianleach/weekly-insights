@@ -195,14 +195,37 @@ func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) 
 		}
 		// The least the whole window can have: nothing in the sessions not
 		// read. A count is that already, a rate is spread over them.
-		now.Rate = now.Rate * float64(lost.Read) / float64(lost.Expected)
-		if least, _ := judge(rate, *v.Before, now); least == OutcomeRegressed {
+		least := now
+		least.Rate = now.Rate * float64(lost.Read) / float64(lost.Expected)
+		if o, _ := judge(rate, *v.Before, least); o == OutcomeRegressed || (lost.enough() && filledOutcome(rate, *v.Before, now, *base, *lost) == v.Outcome) {
 			v.Reason += ", " + lost.text()
 		} else {
 			v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("window %s: %s", lost.Window, lost.text())
 		}
 	}
 	return v
+}
+
+// enough says whether the sessions read can speak for the window. Transcripts
+// never can: extract leaves facets out of a busy week by default, but a
+// transcript is only missing when it was deleted.
+func (in Incomplete) enough() bool {
+	return in.Of == "facets" && in.Read >= MinRateSessions && 2*in.Read >= in.Expected
+}
+
+// filledOutcome is the outcome when the sessions not read are taken to be as
+// they were before the fix: at the baseline rate, or for a correction at the
+// baseline count per baseline session with facets. base has facets, since its
+// facet source is that of a window with some.
+func filledOutcome(rate bool, before, now WeekCount, base snapshot.Snapshot, lost Incomplete) string {
+	unread := float64(lost.Expected - lost.Read)
+	if rate {
+		all := (now.Rate*float64(lost.Read) + before.Rate*unread) / float64(lost.Expected)
+		return outcome(before.Rate, all, (all-before.Rate)*float64(now.Count))
+	}
+	b := float64(before.Count)
+	all := float64(now.Count) + b/float64(base.Sessions.WithFacets)*unread
+	return outcome(b, all, all-b)
 }
 
 // incomplete says how much of a window the fix is measured from is gone, nil
@@ -270,15 +293,24 @@ func judge(rate bool, before, after WeekCount) (string, string) {
 		b, a, unit = before.Rate, after.Rate, "/session"
 		events = (after.Rate - before.Rate) * float64(after.Count)
 	}
-	d := a - b
 	desc := fmt.Sprintf("%s%s to %s%s", num(b), unit, num(a), unit)
+	o := outcome(b, a, events)
+	if o == OutcomeHolding {
+		desc += ", within the noise floor"
+	}
+	return o, desc
+}
+
+// outcome compares b before with a after, a shift of that many events.
+func outcome(b, a, events float64) string {
+	d := a - b
 	if math.Abs(events) <= NoiseEvents || math.Abs(d) < NoiseFraction*b {
-		return OutcomeHolding, desc + ", within the noise floor"
+		return OutcomeHolding
 	}
 	if d < 0 {
-		return OutcomeStuck, desc
+		return OutcomeStuck
 	}
-	return OutcomeRegressed, desc
+	return OutcomeRegressed
 }
 
 func num(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
@@ -480,7 +512,7 @@ func AppendProjectChecks(reportsDir, project string, vs []Verdict) error {
 }
 
 // LatestVerdicts reads checks.jsonl and returns the newest verdict per ID,
-// passing over an unmeasurable one when the same apply was decided before. A
+// passing over an unmeasurable one when the same apply was measured before. A
 // missing file is no verdicts.
 func LatestVerdicts(reportsDir string) (map[string]Verdict, error) {
 	return latest(AllVerdicts(reportsDir))
@@ -495,23 +527,24 @@ func latest(vs []Verdict, err error) (map[string]Verdict, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, decided := map[string]Verdict{}, map[string]Verdict{}
+	out, measured := map[string]Verdict{}, map[string]Verdict{}
 	for _, v := range vs {
-		if v.decided() {
-			decided[v.ID] = v
+		if v.measured() {
+			measured[v.ID] = v
 		}
-		if d, ok := decided[v.ID]; ok && v.Outcome == OutcomeUnmeasurable && d.AppliedAt.Equal(v.AppliedAt) {
-			v = d
+		if m, ok := measured[v.ID]; ok && v.Outcome == OutcomeUnmeasurable && m.AppliedAt.Equal(v.AppliedAt) {
+			v = m
 		}
 		out[v.ID] = v
 	}
 	return out, nil
 }
 
-// decided says whether the verdict says something about the fix.
-func (v Verdict) decided() bool {
+// measured says whether the verdict compares two windows. A removed one does
+// not: a later verdict that is not removed means the fix was put back.
+func (v Verdict) measured() bool {
 	switch v.Outcome {
-	case OutcomeStuck, OutcomeHolding, OutcomeRegressed, OutcomeRemoved:
+	case OutcomeStuck, OutcomeHolding, OutcomeRegressed:
 		return true
 	}
 	return false

@@ -167,3 +167,42 @@ func TestLostWeekKeepsTheEarlierVerdict(t *testing.T) {
 		})
 	}
 }
+
+// TestLostWeekAfterAFixIsPutBack takes the fix out of CLAUDE.md, checks, puts it
+// back and loses the week: the coach no longer calls the fix removed.
+func TestLostWeekAfterAFixIsPutBack(t *testing.T) {
+	for _, global := range []bool{true, false} {
+		t.Run(fmt.Sprintf("global %t", global), func(t *testing.T) {
+			h, _, project := lostHome(t, global, 4)
+			scope, md := []string{}, filepath.Join(h.claude, "CLAUDE.md")
+			load := func() (coach.History, error) { return loadHistory(h.reports()) }
+			if !global {
+				scope, md = []string{"--project", project}, filepath.Join(project, "CLAUDE.md")
+				load = func() (coach.History, error) { return loadProjectHistory(h.reports(), project) }
+			}
+			state := func(outcome, status string, removed int) {
+				t.Helper()
+				hist, err := load()
+				if err != nil || len(hist.Kinds) != 1 || hist.Kinds[0].Removed != removed || hist.Fixes[0].Episodes[0].Outcome != outcome {
+					t.Errorf("history: %v %+v", err, hist)
+				}
+				if ps := byRule(h.coach(scope...), coach.RuleHarness); len(ps) != 1 || ps[0].Status != status {
+					t.Errorf("want %s, proposals %+v", status, ps)
+				}
+			}
+			applied := readFile(t, md)
+			writeFile(t, md, "# Mine\n")
+			if v := h.checkScope(project, projectNow); v.Outcome != coach.OutcomeRemoved {
+				t.Fatalf("%+v", v)
+			}
+			state(coach.OutcomeRemoved, coach.StatusReapplySuggested, 1)
+
+			writeFile(t, md, applied)
+			h.lose(11, 20, false)
+			if v := h.checkScope(project, projectNow.AddDate(0, 0, 1)); v.Outcome != coach.OutcomeUnmeasurable {
+				t.Fatalf("%+v", v)
+			}
+			state(coach.OutcomeUnmeasurable, coach.StatusAlreadyPresent, 0)
+		})
+	}
+}

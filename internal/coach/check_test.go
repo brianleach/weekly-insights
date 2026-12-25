@@ -145,6 +145,7 @@ func TestCheckIncompleteWindow(t *testing.T) {
 	}{
 		{"failures full, stuck", r3, 12, 0, OutcomeStuck, "5 to 0"},
 		{"failures full, regressed", r3, 12, 9, OutcomeRegressed, "5 to 9"},
+		{"failures all but one, quiet", r3, 11, 0, OutcomeUnmeasurable, "window 2026-12-08: 11 of 12 transcripts read"},
 		{"failures half, quiet", r3, 6, 0, OutcomeUnmeasurable, "window 2026-12-08: 6 of 12 transcripts read"},
 		{"failures half, like before", r3, 6, 5, OutcomeUnmeasurable, "window 2026-12-08: 6 of 12 transcripts read"},
 		{"failures half, already worse", r3, 6, 9, OutcomeRegressed, "5 to 9, 6 of 12 transcripts read"},
@@ -200,6 +201,62 @@ func TestCheckIncompleteWindow(t *testing.T) {
 	}
 }
 
+// TestCheckPartOfTheFacets judges weeks with part of their facets: a verdict
+// needs enough of them, and must stay the same with the rest as they were
+// before the fix.
+func TestCheckPartOfTheFacets(t *testing.T) {
+	corr := `- Recurring correction, follow it without being reminded: "Use the Makefile targets."`
+	drafted := "- State the approach first."
+	rate := draftedRec(&frictionGap, drafted, WeekCount{Count: 25, Rate: 0.4})
+	quote := checkRec(RuleCorrection, corr, WeekCount{Count: 10})
+	for _, c := range []struct {
+		rec                    Record
+		read, of, events, base int // base is the baseline's sessions with facets, of 25
+		want                   string
+	}{
+		{rate, 25, 25, 1, 25, OutcomeStuck},
+		{rate, 24, 25, 1, 25, OutcomeStuck},
+		{rate, 20, 25, 1, 25, OutcomeStuck},
+		{rate, 20, 25, 8, 25, OutcomeHolding},
+		{rate, 20, 25, 12, 25, OutcomeRegressed},
+		{rate, 20, 25, 16, 25, OutcomeRegressed},
+		// Half is enough, and here the rest does not change it.
+		{rate, 20, 40, 0, 25, OutcomeStuck},
+		// 0.25 is stuck and 0.55 regressed, but with the rest at 0.4 both hold.
+		{rate, 20, 40, 5, 25, OutcomeUnmeasurable},
+		{rate, 20, 40, 11, 25, OutcomeUnmeasurable},
+		{rate, 10, 12, 0, 25, OutcomeStuck},
+		{rate, 9, 12, 0, 25, OutcomeUnmeasurable},
+		{rate, 10, 21, 0, 25, OutcomeUnmeasurable},
+		{rate, 10, 100, 0, 25, OutcomeUnmeasurable},
+		{rate, 0, 25, 0, 25, OutcomeUnmeasurable},
+		{quote, 20, 25, 1, 25, OutcomeStuck},
+		{quote, 20, 25, 10, 25, OutcomeHolding},
+		{quote, 20, 25, 16, 25, OutcomeRegressed},
+		// 5 and 2 more is stuck. Ten in 10 sessions before makes it 5 more.
+		{quote, 20, 25, 5, 25, OutcomeStuck},
+		{quote, 20, 25, 5, 10, OutcomeUnmeasurable},
+		{quote, 9, 12, 0, 25, OutcomeUnmeasurable},
+		{quote, 0, 25, 0, 25, OutcomeUnmeasurable},
+	} {
+		t.Run(fmt.Sprintf("%s %d of %d, %d events, %d before", c.rec.Rule, c.read, c.of, c.events, c.base), func(t *testing.T) {
+			base, week := checkSnap("2026-11-29", 25, "canonical"), checkSnap("2026-12-08", c.of, "canonical")
+			base.Sessions.WithFacets, week.Sessions.WithFacets = c.base, c.read
+			week.Friction = map[string]int{frictionGap.Key: c.events}
+			for i := 0; i < c.events; i++ {
+				week.UserCorrections = append(week.UserCorrections, snapshot.UserCorrection{Session: fmt.Sprint(i), Quote: "Use the Makefile targets."})
+			}
+			v := Check(c.rec, []snapshot.Snapshot{base, week}, nil, Files{ClaudeMD: mdWith("aaaaaaaaaaaa", c.rec.Change)})
+			if v.Outcome != c.want {
+				t.Errorf("got %s (%s), want %s", v.Outcome, v.Reason, c.want)
+			}
+			if read := fmt.Sprintf("%d of %d facets read", c.read, c.of); strings.HasSuffix(v.Reason, read) != (c.read < c.of) {
+				t.Errorf("reason %q", v.Reason)
+			}
+		})
+	}
+}
+
 // TestCheckLostWeekBeforeAWholeOne judges on the latest window, whatever is
 // gone from an earlier one.
 func TestCheckLostWeekBeforeAWholeOne(t *testing.T) {
@@ -216,9 +273,10 @@ func TestCheckLostWeekBeforeAWholeOne(t *testing.T) {
 	}
 }
 
-// TestLatestVerdictsKeepADecidedOne: an unmeasurable line does not hide what
-// an earlier one decided for the same apply, and hides one for another apply.
-func TestLatestVerdictsKeepADecidedOne(t *testing.T) {
+// TestLatestVerdictsKeepAMeasuredOne: an unmeasurable line does not hide what
+// an earlier one measured for the same apply. It hides one for another apply,
+// and a removed one, since the fix was put back.
+func TestLatestVerdictsKeepAMeasuredOne(t *testing.T) {
 	line := func(outcome string, apply, checked int) Verdict {
 		return Verdict{ID: "a", Outcome: outcome, AppliedAt: applyNow.AddDate(0, 0, apply), CheckedAt: applyNow.AddDate(0, 0, checked)}
 	}
@@ -227,9 +285,11 @@ func TestLatestVerdictsKeepADecidedOne(t *testing.T) {
 		vs   []Verdict
 		want int // index of the latest
 	}{
-		{"decided, then twice unmeasurable", []Verdict{line(OutcomeRegressed, 0, 7), line(OutcomeUnmeasurable, 0, 14), line(OutcomeUnmeasurable, 0, 21)}, 0},
-		{"decided again", []Verdict{line(OutcomeRegressed, 0, 7), line(OutcomeUnmeasurable, 0, 14), line(OutcomeStuck, 0, 21)}, 2},
-		{"nothing decided", []Verdict{line(OutcomeNotYet, 0, 1), line(OutcomeUnmeasurable, 0, 7)}, 1},
+		{"measured, then twice unmeasurable", []Verdict{line(OutcomeRegressed, 0, 7), line(OutcomeUnmeasurable, 0, 14), line(OutcomeUnmeasurable, 0, 21)}, 0},
+		{"measured again", []Verdict{line(OutcomeRegressed, 0, 7), line(OutcomeUnmeasurable, 0, 14), line(OutcomeStuck, 0, 21)}, 2},
+		{"removed, then put back", []Verdict{line(OutcomeRemoved, 0, 7), line(OutcomeUnmeasurable, 0, 14)}, 1},
+		{"measured, removed, then put back", []Verdict{line(OutcomeRegressed, 0, 7), line(OutcomeRemoved, 0, 14), line(OutcomeUnmeasurable, 0, 21)}, 0},
+		{"nothing measured", []Verdict{line(OutcomeNotYet, 0, 1), line(OutcomeUnmeasurable, 0, 7)}, 1},
 		{"not yet, after one", []Verdict{line(OutcomeRegressed, 0, 7), line(OutcomeNotYet, 0, 8)}, 1},
 		{"applied again", []Verdict{line(OutcomeRegressed, 0, 7), line(OutcomeUnmeasurable, 8, 15)}, 1},
 	} {
