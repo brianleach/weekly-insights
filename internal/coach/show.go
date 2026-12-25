@@ -12,13 +12,14 @@ import (
 // never cut.
 const maxShownRunes = 2000
 
-// MomentMatch says which failed calls p rests on. A proposal that rests on
-// something else is an error.
+// MomentMatch says which failed calls p rests on. Only R3, R4 and R5 name the
+// sessions of their failed calls; any other proposal is an error.
 func MomentMatch(p Proposal) (func(failures.Failure) bool, error) {
-	if p.Rule == RuleCorrection || comparesRates(p.Rule, p.Metric) {
-		return nil, fmt.Errorf("%s is an %s proposal, which rests on corrections or friction, not on failed calls: coach show cannot open it yet", p.ID, p.Rule)
+	switch p.Rule {
+	case RuleHarness, RuleDenied, RuleShell:
+		return failureMatch(p.Rule, p.Change, nil)
 	}
-	return failureMatch(p.Rule, p.Change, p.Metric)
+	return nil, fmt.Errorf("%s is an %s proposal: coach show opens R3, R4 and R5, which name the sessions of the failed calls they count", p.ID, p.Rule)
 }
 
 // Shown is what coach show found behind one proposal.
@@ -34,7 +35,7 @@ type Shown struct {
 func ShowText(s Shown) string {
 	var b strings.Builder
 	p := s.Proposal
-	fmt.Fprintf(&b, "[%s] %s%s %s  (%s)\n", p.ID, p.Rule, draftedTag(p), p.Title, p.Status)
+	fmt.Fprintf(&b, "[%s] %s %s  (%s)\n", p.ID, p.Rule, p.Title, p.Status)
 	fmt.Fprintf(&b, "   target:   %s\n   evidence: %s\n   change:   %s\n", Printable(targetLine(p)), p.Evidence.Summary(),
 		strings.ReplaceAll(strings.TrimRight(p.Change, "\n"), "\n", "\n             "))
 	ms := slices.Clone(s.Moments)

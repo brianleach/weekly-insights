@@ -646,8 +646,8 @@ wrote if you got there first. IDs come from the newest proposals file unless
       ls config
 ```
 
-It opens the proposals that rest on failed calls: R3, R4, R5 and a draft made for a kind of
-failure. R1, R2 and drafts made for friction are refused for now. An error or a message over
+It opens R3, R4 and R5, the rules that count failed calls. R1, R2 and model-drafted (M1)
+proposals are refused for now. An error or a message over
 2000 characters is cut in the middle, and says so; a command never is. The last lines
 compare the moments found with the count in the proposal and name the sessions whose
 transcript is gone. It reads the transcripts of the sessions the proposal names, writes
