@@ -74,7 +74,9 @@ When the user asks whether a line of their own works, find the problem it is for
 the list fits, say that it cannot be measured; do not pick the nearest one. `coach check` then lists
 it under `yours`. When that says `not found`, the line was edited or taken out: show the user the
 `track` command it prints. When facets are missing, `track` and `check` print the command that fills
-them. It calls the model once per session, so ask the user before you run it.
+them, or why that week cannot be used. The command calls the model once per session, so ask the user
+before you run it. When there is none, do not run `aggregate` for that week yourself: it would save
+the week again without the sessions that are gone.
 
 Show the user the dry-run diff. **Never run `coach apply <id> --write` (or
 `coach revert <id> --write`, `coach reword <id> --write`, `coach accept <id> --write`,

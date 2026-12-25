@@ -101,9 +101,17 @@ func trackLine(w io.Writer, fs *flag.FlagSet, p store.Paths, cfg store.Config, o
 	if !ok {
 		return fmt.Errorf("refusing to track the line: no saved week ended before %s, so there is nothing to compare with", from.Format("2006-01-02"))
 	}
-	calls := savedCalls(p, cfg)
+	saved, calls := week, savedCalls(p, cfg)
 	if opt.Project != "" {
 		win := projectWindows{p: p, cfg: cfg, sel: loadedOnce(p), built: map[string]builtWindow{}}
+		was, err := win.sel(savedWindow(saved, cfg))
+		if err != nil {
+			return err
+		}
+		if gone := goneSessions(saved, was); gone > 0 {
+			return fmt.Errorf("refusing to track the line: %d of the %d sessions saved for the week that ended %s are gone, transcript and metadata, and some may be of this project, so this week cannot be used",
+				gone, saved.Sessions.Substantive, saved.Window.Label)
+		}
 		calls = win.calls
 		day, err := time.Parse("2006-01-02", week.Window.Label)
 		if err != nil {
@@ -115,7 +123,7 @@ func trackLine(w io.Writer, fs *flag.FlagSet, p store.Paths, cfg store.Config, o
 	}
 	err = rec.SetBaseline(week, calls)
 	if errors.Is(err, coach.ErrNoFacets) {
-		return fmt.Errorf("refusing to track the line: %w; to fill them: %s", err, fillFacets(fs, opt.Project, week.Window.Label))
+		return fmt.Errorf("refusing to track the line: %w; %s", err, fillFacets(fs, p, cfg, opt.Project, saved, opt.Now))
 	}
 	if err != nil {
 		return fmt.Errorf("refusing to track the line: %w", err)

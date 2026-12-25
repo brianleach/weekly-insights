@@ -76,6 +76,9 @@ type Verdict struct {
 	// names the problem and AppliedAt is the day the line counts from.
 	Yours bool   `json:"yours,omitempty"`
 	Line  string `json:"line,omitempty"`
+	// NeedsFacets is the week a correction could be judged on if every session
+	// of it had facets. It is for showing, and is not saved.
+	NeedsFacets string `json:"-"`
 }
 
 // Incomplete is a window with sessions whose files are gone. Of is the files
@@ -215,6 +218,10 @@ func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) 
 		return v
 	}
 	latest := after[len(after)-1]
+	if rec.Rule == RuleCorrection && lost != nil && v.Before != nil && base != nil && sources(*base) == store.SourceCanonical &&
+		min(base.Sessions.Substantive, latest.Sessions.Substantive) >= MinRateSessions {
+		v.NeedsFacets = lost.Window
+	}
 	switch {
 	case v.Before == nil:
 		v.Outcome, v.Reason = OutcomeUnmeasurable, "the record has no baseline"
@@ -254,6 +261,7 @@ func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) 
 			keep = o == v.Outcome
 		}
 		if keep {
+			v.NeedsFacets = ""
 			v.Reason += ", " + lost.text()
 		} else {
 			v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("window %s: %s", lost.Window, lost.text())

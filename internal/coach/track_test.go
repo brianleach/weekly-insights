@@ -146,34 +146,49 @@ func TestFindProblemRefuses(t *testing.T) {
 func TestNewTrackedFindsTheLine(t *testing.T) {
 	fix := "<!-- weekly-insights:abc 2026-11-30 -->\n- Theirs.\n"
 	for name, c := range map[string]struct{ md, text, want, err string }{
-		"as it stands":            {"# Mine\n" + ownText + "\n", ownText, ownText, ""},
-		"by its words":            {"  * read the FILE first\n", ownText, "* read the FILE first", ""},
-		"a last line":             {"x\n" + ownText, ownText, ownText, ""},
-		"windows line ends":       {"x\r\n" + ownText + "\r\n", ownText, ownText, ""},
-		"beside a comment":        {ownText + " <!-- why -->\n", ownText, ownText, ""},
-		"after a comment":         {"<!-- a\n\nb -->\n" + ownText + "\n", ownText, ownText, ""},
-		"once more in comments":   {"<!--\n" + ownText + "\n-->\n" + ownText + "\n", ownText, ownText, ""},
-		"after a fix":             {fix + "\n" + ownText + "\n", ownText, ownText, ""},
-		"not there":               {"# Mine\n", ownText, "", "no whole line"},
-		"part of a line":          {ownText + " Then edit it.\n", ownText, "", "no whole line"},
-		"commented out":           {"<!-- " + ownText + " -->\n", ownText, "", "no whole line"},
-		"in an open comment":      {"<!--\n" + ownText + "\n", ownText, "", "no whole line"},
-		"twice":                   {ownText + "\n\nread the file first\n", ownText, "", "2 lines"},
-		"in a fix":                {fix, "- Theirs.", "", "the fix abc, which coach check already judges"},
-		"right under a fix":       {fix + ownText + "\n", ownText, "", "the fix abc"},
-		"a comment sign in code":  {"Write `<!--` first.\n" + ownText + "\n", ownText, ownText, ""},
-		"in two backticks":        {"Write ``a ` <!--`` first.\n" + ownText + "\n", ownText, ownText, ""},
-		"in a block of code":      {"```html\n<!-- a\n```\n" + ownText + "\n", ownText, ownText, ""},
-		"in one of tildes":        {"~~~\n<!-- a\n~~~\n" + ownText + "\n", ownText, ownText, ""},
-		"in an open block":        {"```\n<!-- a\n" + ownText + "\n", ownText, ownText, ""},
-		"code, then a comment":    {"`x` <!--\n" + ownText + "\n", ownText, "", "no whole line"},
-		"a backtick in a comment": {"<!-- a`b\n" + ownText + "\n--> `\n", ownText, "", "no whole line"},
-		"a commented block":       {"<!--\n```\n" + ownText + "\n```\n-->\n", ownText, "", "no whole line"},
-		"two lines":               {"- a\n- b\n", "- a\n- b", "", "more than one line"},
-		"no words":                {"---\n", "---", "", "no words"},
-		"a control character":     {"- a\x1b[2J\n", "- a\x1b[2J", "", "a control character"},
-		"one in the file":         {"- a\x07b\n", "- a b", "", "a control character"},
-		"not UTF-8":               {"- a\xff\n", "- a\xff", "", "not UTF-8"},
+		"as it stands":                      {"# Mine\n" + ownText + "\n", ownText, ownText, ""},
+		"by its words":                      {"  * read the FILE first\n", ownText, "* read the FILE first", ""},
+		"a last line":                       {"x\n" + ownText, ownText, ownText, ""},
+		"windows line ends":                 {"x\r\n" + ownText + "\r\n", ownText, ownText, ""},
+		"beside a comment":                  {ownText + " <!-- why -->\n", ownText, ownText, ""},
+		"after a comment":                   {"<!-- a\n\nb -->\n" + ownText + "\n", ownText, ownText, ""},
+		"once more in comments":             {"<!--\n" + ownText + "\n-->\n" + ownText + "\n", ownText, ownText, ""},
+		"after a fix":                       {fix + "\n" + ownText + "\n", ownText, ownText, ""},
+		"not there":                         {"# Mine\n", ownText, "", "no whole line"},
+		"part of a line":                    {ownText + " Then edit it.\n", ownText, "", "no whole line"},
+		"commented out":                     {"<!-- " + ownText + " -->\n", ownText, "", "no whole line"},
+		"in an open comment":                {"<!--\n" + ownText + "\n", ownText, "", "no whole line"},
+		"twice":                             {ownText + "\n\nread the file first\n", ownText, "", "2 lines"},
+		"in a fix":                          {fix, "- Theirs.", "", "the fix abc, which coach check already judges"},
+		"right under a fix":                 {fix + ownText + "\n", ownText, "", "the fix abc"},
+		"a comment sign in code":            {"Write `<!--` first.\n" + ownText + "\n", ownText, ownText, ""},
+		"in two backticks":                  {"Write ``a ` <!--`` first.\n" + ownText + "\n", ownText, ownText, ""},
+		"in a block of code":                {"```html\n<!-- a\n```\n" + ownText + "\n", ownText, ownText, ""},
+		"in one of tildes":                  {"~~~\n<!-- a\n~~~\n" + ownText + "\n", ownText, ownText, ""},
+		"in an open block":                  {"```\n<!-- a\n" + ownText + "\n", ownText, ownText, ""},
+		"in an open one of tildes":          {"~~~\n<!-- a\n" + ownText + "\n", ownText, ownText, ""},
+		"in a block of four":                {"````\n```\n<!-- a\n```\n<!-- b\n````\n" + ownText + "\n", ownText, ownText, ""},
+		"in a block in a list":              {"- ```\n  <!-- a\n  ```\n" + ownText + "\n", ownText, ownText, ""},
+		"in a numbered list":                {"1. x\n2) ```\n   <!-- a\n   ```\n" + ownText + "\n", ownText, ownText, ""},
+		"in a block in a quote":             {"> ```\n> <!-- a\n> ```\n" + ownText + "\n", ownText, ownText, ""},
+		"in a list in a quote":              {"> - ```\n>   <!-- a\n>   ```\n" + ownText + "\n", ownText, ownText, ""},
+		"code of three marks":               {"Write ``` `` <!-- ``` first.\n" + ownText + "\n", ownText, ownText, ""},
+		"after a block closed late":         {"```\n```go\n```\n<!--\n" + ownText + "\n", ownText, "", "no whole line"},
+		"after a block of four":             {"````\n```\n````\n<!--\n" + ownText + "\n", ownText, "", "no whole line"},
+		"after an open quoted block":        {"> ```\n> x\n<!--\n" + ownText + "\n", ownText, "", "no whole line"},
+		"after an open block in a list":     {"- ```\n  x\n\n<!--\n" + ownText + "\n", ownText, "", "no whole line"},
+		"an open mark, then a comment":      {"a ` b <!--\n" + ownText + "\n", ownText, "", "no whole line"},
+		"code of one mark on a line":        {"```x```\n<!--\n" + ownText + "\n", ownText, "", "no whole line"},
+		"a blank line in a block in a list": {"- ```\n  x\n\n  <!-- a\n  ```\n" + ownText + "\n", ownText, ownText, ""},
+		"after a block in a quote":          {"> ```\n> x\n> ```\n> <!--\n> " + ownText + "\n> -->\n", ownText, "", "no whole line"},
+		"code, then a comment":              {"`x` <!--\n" + ownText + "\n", ownText, "", "no whole line"},
+		"a backtick in a comment":           {"<!-- a`b\n" + ownText + "\n--> `\n", ownText, "", "no whole line"},
+		"a commented block":                 {"<!--\n```\n" + ownText + "\n```\n-->\n", ownText, "", "no whole line"},
+		"two lines":                         {"- a\n- b\n", "- a\n- b", "", "more than one line"},
+		"no words":                          {"---\n", "---", "", "no words"},
+		"a control character":               {"- a\x1b[2J\n", "- a\x1b[2J", "", "a control character"},
+		"one in the file":                   {"- a\x07b\n", "- a b", "", "a control character"},
+		"not UTF-8":                         {"- a\xff\n", "- a\xff", "", "not UTF-8"},
 	} {
 		for _, project := range []bool{false, true} {
 			opt, target := trackOptions(t, c.md)
@@ -380,12 +395,41 @@ func TestCheckTrackedCorrection(t *testing.T) {
 		}
 		snaps := []snapshot.Snapshot{base, week("2026-12-07", c.with, c.hits)}
 		v := Check(rec, snaps, nil, Files{ClaudeMD: ownText})
-		if v.Outcome != c.want || v.Reason != c.reason || (v.NeedsFacets() == "2026-12-07") != c.needs {
-			t.Errorf("%s: %+v, needs %q", name, v, v.NeedsFacets())
+		if v.Outcome != c.want || v.Reason != c.reason || (v.NeedsFacets == "2026-12-07") != c.needs {
+			t.Errorf("%s: %+v, needs %q", name, v, v.NeedsFacets)
 		}
 		// Too few sessions in the last week: facets of the one before do not help.
-		if v := Check(rec, append(snaps, checkSnap("2026-12-14", 3, "canonical")), nil, Files{ClaudeMD: ownText}); v.NeedsFacets() != "" {
-			t.Errorf("%s, then a short week: needs %q", name, v.NeedsFacets())
+		if v := Check(rec, append(snaps, checkSnap("2026-12-14", 3, "canonical")), nil, Files{ClaudeMD: ownText}); v.NeedsFacets != "" {
+			t.Errorf("%s, then a short week: needs %q", name, v.NeedsFacets)
+		}
+	}
+	// Facets would not help when something else is in the way as well.
+	rec, err := NewTracked(ownText, problem(t, "correction:Use tabs."), midnight("2026-11-30"), opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := week("2026-11-29", 24, 4)
+	if err := rec.SetBaseline(base, nil); err != nil {
+		t.Fatal(err)
+	}
+	short, shortBase, mixed := week("2026-12-07", 5, 0), base, week("2026-11-29", 24, 4)
+	short.Sessions.Substantive, shortBase.Sessions.Substantive = 9, 9
+	mixed.Sessions.FacetSource = map[string]int{"canonical": 23, "builtin": 1}
+	bare := rec
+	bare.Baseline = nil
+	half := week("2026-12-07", 12, 0)
+	for name, c := range map[string]struct {
+		rec   Record
+		snaps []snapshot.Snapshot
+	}{
+		"a short week":       {rec, []snapshot.Snapshot{base, short}},
+		"no saved baseline":  {rec, []snapshot.Snapshot{half}},
+		"a short baseline":   {rec, []snapshot.Snapshot{shortBase, half}},
+		"a baseline of both": {rec, []snapshot.Snapshot{mixed, half}},
+		"none in the record": {bare, []snapshot.Snapshot{base, half}},
+	} {
+		if v := Check(c.rec, c.snaps, nil, Files{ClaudeMD: ownText}); v.Outcome != OutcomeUnmeasurable || v.NeedsFacets != "" {
+			t.Errorf("%s: %+v", name, v)
 		}
 	}
 }
@@ -423,8 +467,8 @@ func TestCheckTrackedLineWithFilesMissing(t *testing.T) {
 			t.Fatal(err)
 		}
 		v := Check(rec, []snapshot.Snapshot{c.base, c.after}, lose, Files{ClaudeMD: ownText})
-		if v.Outcome != c.want || v.Reason != c.reason || v.NeedsFacets() != "" {
-			t.Errorf("%s: %+v, needs %q", name, v, v.NeedsFacets())
+		if v.Outcome != c.want || v.Reason != c.reason || v.NeedsFacets != "" {
+			t.Errorf("%s: %+v, needs %q", name, v, v.NeedsFacets)
 		}
 	}
 }

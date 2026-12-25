@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,7 +14,9 @@ import (
 	"time"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
+	"github.com/brianleach/weekly-insights/internal/snapshot"
 	"github.com/brianleach/weekly-insights/internal/store"
+	"github.com/brianleach/weekly-insights/internal/window"
 )
 
 const ownLine = "- Read the file first."
@@ -120,6 +123,8 @@ func TestTrackedLineIsJudged(t *testing.T) {
 					again += " --project " + coach.ShellQuote(h.project)
 					stop += " --project " + coach.ShellQuote(h.project)
 				}
+				again += " --claude-dir " + coach.ShellQuote(h.claude) + " --config " + coach.ShellQuote(filepath.Join(h.home, "config.json")) +
+					" --root " + coach.ShellQuote(h.root) + "\n"
 				if err != nil || !strings.Contains(text, "  not found  ") || !strings.Contains(text, again) || !strings.Contains(text, stop+"\n") {
 					t.Errorf("check after an edit: %s%v", text, err)
 				}
@@ -258,12 +263,168 @@ func TestTrackCommand(t *testing.T) {
 	}
 }
 
+// said gives sessions from to to a transcript with something to read in it.
+func (h *projectHome) said(from, to int) {
+	h.t.Helper()
+	for n := from; n <= to; n++ {
+		writeFile(h.t, h.transcript(n), `{"type":"user","message":{"content":"Build it."}}`+"\n")
+	}
+}
+
+// corrections gives sessions from to to facets with the quote.
+func (h *projectHome) corrections(from, to int, quote string) {
+	h.t.Helper()
+	for n := from; n <= to; n++ {
+		h.facets(n, map[string]any{"user_corrections": []string{quote}})
+	}
+}
+
+// TestFillFacetsKeepsTheSavedWeek: the command is printed only when saving the
+// week again, which it does, cannot lose anything that is saved.
+func TestFillFacetsKeepsTheSavedWeek(t *testing.T) {
+	const label = "2026-01-10"
+	inDay := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		prepare func(*projectHome) // after the week was saved
+		end     time.Time          // of the saved week, else the end of its day
+		early   bool               // a session on the first day, before the time of day of end
+		cfg     store.Config
+		now     time.Time
+		want    string // the reason, else the command is expected
+	}{
+		"all there":                      {},
+		"every session gone":             {prepare: func(h *projectHome) { h.lose(1, 10, true) }, want: "10 of the 10 sessions saved for it are gone"},
+		"the ones with facets gone":      {prepare: func(h *projectHome) { h.lose(1, 5, true) }, want: "5 of the 10 sessions saved for it are gone"},
+		"the ones without gone":          {prepare: func(h *projectHome) { h.lose(6, 10, true) }, want: "5 of the 10 sessions saved for it are gone"},
+		"their transcripts gone":         {prepare: func(h *projectHome) { h.lose(6, 8, false) }, want: "facets cannot be made for 3 of its sessions"},
+		"an empty transcript":            {prepare: func(h *projectHome) { writeFile(h.t, h.transcript(6), "{}\n") }, want: "facets cannot be made for 1 of its sessions"},
+		"other transcripts gone":         {prepare: func(h *projectHome) { h.lose(3, 5, false) }},
+		"transcripts with failures gone": {prepare: func(h *projectHome) { h.lose(1, 2, false) }, want: "6 of the failed calls saved for it are in transcripts that are gone"},
+		"left out by the config":         {cfg: store.Config{ExcludeProjectGlobs: []string{"*/demo-app"}}, want: "the config now leaves out 10 of the 10 sessions"},
+		"saved during a day":             {end: inDay},
+		"and a session at its start":     {end: inDay, early: true, want: "would drop 1 of its sessions"},
+		"its last day not over":          {end: inDay, now: inDay.Add(time.Hour), want: "its last day is not over"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newProjectHome(t)
+			h.week(h.project, baseWeek, 10, 2)
+			h.said(3, 10)
+			h.corrections(1, 5, "Use tabs.")
+			if c.early {
+				h.add(h.project, inDay.AddDate(0, 0, -7).Add(time.Hour), nil)
+				h.corrections(11, 11, "Stop.")
+			}
+			if c.end.IsZero() {
+				c.end = time.Date(2026, 1, 10, 23, 59, 59, 0, time.UTC)
+			}
+			if _, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: c.end}); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := snapshot.LoadWindow(h.paths(), label, 7)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.prepare != nil {
+				c.prepare(h)
+			}
+			if c.now.IsZero() {
+				c.now = projectNow
+			}
+			got := fillFacets(flag.NewFlagSet("", flag.ContinueOnError), h.paths(), c.cfg, "", saved, c.now)
+			if c.want != "" {
+				if c.early {
+					// The count of a project does not come from the saved week.
+					extract := "to fill them: weekly-insights extract --all --days 7 --end '2026-01-10'"
+					if got := fillFacets(flag.NewFlagSet("", flag.ContinueOnError), h.paths(), c.cfg, h.project, saved, c.now); got != extract {
+						t.Errorf("for a project: %s", got)
+					}
+				}
+				if !strings.HasPrefix(got, "this week cannot be used: ") || !strings.Contains(got, c.want) || strings.Contains(got, "weekly-insights") {
+					t.Error(got)
+				}
+				return
+			}
+			if got != "to fill them: weekly-insights extract --all --days 7 --end '2026-01-10' && weekly-insights aggregate --quiet --days 7 --end '2026-01-10'" {
+				t.Fatal(got)
+			}
+			h.corrections(6, 10, "Use tabs.")
+			h.aggregate(label)
+			again, err := snapshot.LoadWindow(h.paths(), label, 7)
+			if err != nil || again.Sessions.Substantive != saved.Sessions.Substantive || again.Sessions.WithFacets != 10 ||
+				len(again.UserCorrections) != 10 || again.Failures.Total != saved.Failures.Total {
+				t.Errorf("saved again as %+v, %+v, %v", again.Sessions, again.Failures, err)
+			}
+		})
+	}
+}
+
+// TestGoneSessionsEraseNoWeek follows what track and check print when sessions
+// of a saved week are gone, all or half. The week stays as it was saved.
+func TestGoneSessionsEraseNoWeek(t *testing.T) {
+	for _, global := range []bool{true, false} {
+		for _, from := range []int{1, 6} { // the first five sessions of a week have facets
+			for _, later := range []bool{false, true} {
+				h, opt, _ := ownHome(t, global, 0)
+				h.said(1, 20)
+				label, first := "2026-01-10", 1
+				if later {
+					h.corrections(1, 10, "Use tabs.")
+					label, first = "2026-01-24", 11
+				}
+				h.corrections(first, first+4, "Use tabs.")
+				h.aggregate("2026-01-10", "2026-01-24")
+				week := filepath.Join(h.root, "weekly", label+".json")
+				track := func() string {
+					var out bytes.Buffer
+					err := trackLine(&out, flag.NewFlagSet("", flag.ContinueOnError), h.paths(), store.Config{}, opt, ownLine, "correction:Use tabs.", "2026-01-11")
+					return fmt.Sprint(out.String(), err)
+				}
+				if later {
+					if out := track(); !strings.Contains(out, "tracked: ") {
+						t.Fatal(out)
+					}
+				}
+				before := readFile(t, week)
+				h.lose(first+from-1, first+9, true)
+				var said, want string
+				if gone := fmt.Sprint(11 - from); later {
+					vs := h.own(opt)
+					said = ownCommands(flag.NewFlagSet("", flag.ContinueOnError), h.paths(), store.Config{}, opt.Project, vs, projectNow)
+					want = "this week cannot be used: " + gone + " of the 10 sessions saved for it are gone"
+					if !global {
+						want = "" // the project's own window is short now, and facets are no help
+					}
+					if vs[0].Outcome != coach.OutcomeUnmeasurable {
+						t.Errorf("global %t, from %d: %+v", global, from, vs[0])
+					}
+				} else {
+					said = track()
+					want = "this week cannot be used: " + gone + " of the 10 sessions saved for it are gone"
+					if !global {
+						want = gone + " of the 10 sessions saved for the week that ended 2026-01-10 are gone"
+					}
+				}
+				if !strings.Contains(said, want) || (want == "" && said != "") || strings.Contains(said, "to fill them") {
+					t.Errorf("global %t, from %d, later %t: %s", global, from, later, said)
+				}
+				if strings.Contains(said, "weekly-insights aggregate") {
+					h.aggregate(label)
+				}
+				if readFile(t, week) != before {
+					t.Errorf("global %t, from %d, later %t: the saved week changed", global, from, later)
+				}
+			}
+		}
+	}
+}
+
 // TestTrackCorrectionNeedsEveryFacet: a correction is refused, and later not
 // judged, until each session of the week has facets, and both times the command
 // that fills them is printed.
 func TestTrackCorrectionNeedsEveryFacet(t *testing.T) {
 	for _, global := range []bool{true, false} {
 		h, opt, _ := ownHome(t, global, 0)
+		h.said(1, 20)
 		cfg := filepath.Join(h.home, "config.json")
 		writeFile(t, cfg, `{"exclude_project_globs":[]}`)
 		files := " --config " + coach.ShellQuote(cfg) + " --root " + coach.ShellQuote(h.root)
@@ -277,11 +438,6 @@ func TestTrackCorrectionNeedsEveryFacet(t *testing.T) {
 				return "to fill them: weekly-insights extract --all" + window
 			}
 			return "to fill them: weekly-insights extract --all" + window + " && weekly-insights aggregate --quiet" + window
-		}
-		facets := func(from, to int, quote string) {
-			for n := from; n <= to; n++ {
-				h.facets(n, map[string]any{"user_corrections": []string{quote}})
-			}
 		}
 		track := func() (string, error) {
 			var out bytes.Buffer
@@ -298,11 +454,11 @@ func TestTrackCorrectionNeedsEveryFacet(t *testing.T) {
 				t.Errorf("global %t: a refusal was recorded", global)
 			}
 		}
-		facets(1, 4, "Use tabs.")
-		facets(5, 5, "Stop.")
+		h.corrections(1, 4, "Use tabs.")
+		h.corrections(5, 5, "Stop.")
 		h.aggregate("2026-01-10")
 		refused("5")
-		facets(6, 10, "Stop.")
+		h.corrections(6, 10, "Stop.")
 		if global {
 			refused("5") // the saved week does not have them yet
 		}
@@ -311,17 +467,23 @@ func TestTrackCorrectionNeedsEveryFacet(t *testing.T) {
 			t.Fatalf("global %t: %s%v", global, out, err)
 		}
 
-		facets(11, 15, "Stop.")
+		h.corrections(11, 15, "Stop.")
 		h.aggregate("2026-01-24")
+		if !global {
+			// A project needs no saved week after the baseline.
+			if err := os.Remove(filepath.Join(h.root, "weekly", "2026-01-24.json")); err != nil {
+				t.Fatal(err)
+			}
+		}
 		check := func() (coach.Verdict, string) {
 			vs := h.own(opt)
-			return vs[0], ownCommands(flag.NewFlagSet("", flag.ContinueOnError), opt.Project, vs)
+			return vs[0], ownCommands(flag.NewFlagSet("", flag.ContinueOnError), h.paths(), store.Config{}, opt.Project, vs, projectNow)
 		}
 		if v, next := check(); v.Outcome != coach.OutcomeUnmeasurable || v.Reason != "window 2026-01-24: 5 of 10 facets read" ||
 			next != "unmeasurable, facets are missing; "+fill("2026-01-24", "")+"\n" {
 			t.Errorf("global %t: %+v\n%s", global, v, next)
 		}
-		facets(16, 20, "Stop.")
+		h.corrections(16, 20, "Stop.")
 		h.aggregate("2026-01-24")
 		if v, next := check(); v.Outcome != coach.OutcomeStuck || v.Reason != "4 to 0" || next != "" {
 			t.Errorf("global %t: %+v\n%s", global, v, next)

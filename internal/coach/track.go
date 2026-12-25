@@ -131,24 +131,89 @@ func printsPlain(s string) bool {
 	return utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0
 }
 
-// codeOrComment is what may hold "<!--": a fenced block, code in a line, and a
-// comment. Whichever starts first wins, so a comment sign in code opens none.
-var codeOrComment = regexp.MustCompile("(?m)" +
-	"^[ \\t]*```[^`\\n]*\\n(?s:.*?)(?:^[ \\t]*```|\\z)|" +
-	"^[ \\t]*~~~[^\\n]*\\n(?s:.*?)(?:^[ \\t]*~~~|\\z)|" +
-	"``.+?``|`[^`\\n]+`|" +
-	"(?s:<!--.*?(?:-->|\\z))")
+// lead is what stands before the text of a line in a quote or a list.
+var lead = regexp.MustCompile("^(?:[ \\t]*(?:>|(?:[-*+]|[0-9]{1,9}[.)])[ \\t]))*[ \\t]*")
+
+// uncommented is the lines of md without its HTML comments. "<!--" in code, in a
+// line or in a fenced block, opens none.
+func uncommented(md string) []string {
+	lines := strings.Split(md, "\n")
+	var fence string // the marks that opened the block this line is in
+	var quoted, comment bool
+	var indent int // of the list item the block is in
+	for i, line := range lines {
+		before := lead.FindString(line)
+		text := strings.TrimSpace(line)
+		if fence != "" && quoted && !strings.HasPrefix(text, ">") {
+			fence = ""
+		}
+		if fence != "" && text != "" && len(line)-len(strings.TrimLeft(line, " \t")) < indent {
+			fence = ""
+		}
+		if fence != "" {
+			end := strings.TrimLeft(text, "> \t")
+			if strings.HasPrefix(end, fence) && strings.Trim(end, fence[:1]) == "" {
+				fence = ""
+			}
+			continue
+		}
+		if marks := fenceMarks(line[len(before):]); marks != "" && !comment {
+			fence, quoted, indent = marks, strings.Contains(before, ">"), 0
+			if !quoted && strings.TrimSpace(before) != "" {
+				indent = len(before)
+			}
+			continue
+		}
+		var shown strings.Builder
+		for rest := line; rest != ""; {
+			if comment {
+				_, after, closed := strings.Cut(rest, "-->")
+				comment, rest = !closed, after
+				continue
+			}
+			if after, opens := strings.CutPrefix(rest, "<!--"); opens {
+				comment, rest = true, after
+				continue
+			}
+			n := max(1, codeSpan(rest))
+			shown.WriteString(rest[:n])
+			rest = rest[n:]
+		}
+		lines[i] = shown.String()
+	}
+	return lines
+}
+
+// fenceMarks is the marks with which text opens a fenced block, else empty.
+func fenceMarks(text string) string {
+	for _, c := range []string{"`", "~"} {
+		info := strings.TrimLeft(text, c)
+		if n := len(text) - len(info); n >= 3 && (c == "~" || !strings.Contains(info, c)) {
+			return text[:n]
+		}
+	}
+	return ""
+}
+
+// codeSpan is the length of the code that text starts with. Marks that nothing
+// closes on the line are passed over as they are.
+func codeSpan(text string) int {
+	marks := len(text) - len(strings.TrimLeft(text, "`"))
+	for i := marks; marks > 0 && i < len(text); {
+		n := len(text[i:]) - len(strings.TrimLeft(text[i:], "`"))
+		if n == marks {
+			return i + n
+		}
+		i += max(1, n)
+	}
+	return marks
+}
 
 // likeLine is every line of a CLAUDE.md that says what text does, as it stands
 // there, and the fix whose block one of them is in. A line that is commented out
 // is no instruction and is passed over.
 func likeLine(md, text string) (lines []string, inFix string) {
-	shown := strings.Split(codeOrComment.ReplaceAllStringFunc(md, func(c string) string {
-		if !strings.HasPrefix(c, "<!--") {
-			return c
-		}
-		return strings.Repeat("\n", strings.Count(c, "\n"))
-	}), "\n")
+	shown := uncommented(md)
 	raw := strings.SplitAfter(md, "\n")
 	want, fix := fold(text), ""
 	for i := range raw {
@@ -484,19 +549,6 @@ func OwnLinesText(ls []OwnLine) string {
 	}
 	tw.Flush()
 	return b.String()
-}
-
-// NeedsFacets is the week a tracked correction could not be judged on because
-// facets of it are missing, else empty.
-func (v Verdict) NeedsFacets() string {
-	if v.Rule != RuleCorrection || v.Outcome != OutcomeUnmeasurable || len(v.Incomplete) == 0 {
-		return ""
-	}
-	week := v.Incomplete[len(v.Incomplete)-1].Window
-	if week != v.After[len(v.After)-1].Window {
-		return ""
-	}
-	return week
 }
 
 func outcomeWords(o string) string {

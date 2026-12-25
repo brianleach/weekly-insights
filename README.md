@@ -821,13 +821,28 @@ substantive sessions, or when files of it are missing. One missing transcript is
 at least 10 facets and half of the week must be there. For a correction every session needs its
 facets, since it is counted in sessions: half the facets give about half the count. The facets of
 the built-in `/insights` hold no corrections, so they do not count here. The refusal says how many
-are missing and prints the command that fills them: `extract --all` for that week, which calls the
-model, and for a global line `aggregate` after it, which saves the week again. A session whose
-transcript is gone cannot be filled, and then that week cannot be the baseline.
+are missing and, when they can all be filled, prints the command for it: `extract --all` for that
+week, which calls the model, and for a global line `aggregate` after it, which saves the week again.
+
+Saving a week again counts it from what is on disk now. So there is no command, and the refusal says
+why that week cannot be used, when:
+
+- sessions saved for it are gone, transcript and metadata, or the config now leaves some out;
+- the transcript of a session without facets is gone or empty;
+- failed calls saved for it were in transcripts that are gone;
+- it was saved during a day, as `week` and `aggregate` do without `--end`, and saving it again as
+  whole days would drop sessions of its first day, or its last day is not over.
+
+Only the second of these can apply to a line of a project, since the saved week is not used for its
+count. But when the saved week shows that sessions are gone, `coach track --project` refuses that
+week for any problem, since some of them may be of the project.
 
 A later week with facets missing gives a correction a verdict only when it would be the same
 whatever those sessions hold. Otherwise it is `unmeasurable`, and `coach check` prints the same
-command for that week.
+command for that week, or why there is none. It prints neither when facets would not help, for
+example when that week or the baseline week has fewer than 10 sessions, or when the baseline week is
+not saved any more. In a later week of a project, a session whose transcript and metadata are gone
+leaves no trace, as for a project fix below: it is not counted as missing, and the count is too low.
 
 `coach check` and `coach history` list these lines apart, as `yours` (`yours` in the JSON too),
 with the verdicts below. They count nowhere else: the ranking, the drafts, `coach history
