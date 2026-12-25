@@ -430,6 +430,31 @@ func TestTrackTwiceAndUntrack(t *testing.T) {
 	}
 }
 
+// A line of tracked.jsonl without its times is passed over, and breaks nothing.
+func TestTrackedLineWithoutTimes(t *testing.T) {
+	opt, _ := trackOptions(t, ownText+"\n")
+	at := midnight("2026-11-30")
+	for id, r := range map[string]Record{"dddddddddddd": {}, "eeeeeeeeeeee": {AppliedAt: &at}, "ffffffffffff": {TrackedAt: &at}} {
+		r.Action, r.ID, r.Change = ActionTracked, id, ownText
+		if err := SaveTracked(opt.ReportsDir, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := AppendTrackedChecks(opt.ReportsDir, []Verdict{{ID: "eeeeeeeeeeee", Outcome: OutcomeStuck, CheckedAt: at}}); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := TrackedRecords(opt.ReportsDir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if active := ActiveTracked(recs); len(active) != 1 || active[0].ID != "eeeeeeeeeeee" {
+		t.Errorf("active: %+v", active)
+	}
+	if ls, err := OwnLines(opt.ReportsDir, ""); err != nil || len(ls) != 0 {
+		t.Errorf("own lines: %+v, %v", ls, err)
+	}
+}
+
 func TestOwnLines(t *testing.T) {
 	opt, _ := trackOptions(t, ownText+"\n")
 	opt.Write = true
