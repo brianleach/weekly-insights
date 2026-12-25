@@ -88,8 +88,10 @@ func Moments(path, sessionID string, keep func(Failure) bool) ([]Moment, error) 
 						Moment: Moment{Failure: f, SessionID: sessionID, At: at.UTC(), Subject: c.subject, Error: failed}}
 					found = append(found, m)
 					open[side] = append(open[side], m)
-				case b.Type == "text" && !injected && strings.TrimSpace(b.Text) != "":
-					open[side] = followUser(open[side], b.Text)
+				case b.Type == "text" && !injected:
+					if words := ownWords(b.Text); words != "" {
+						open[side] = followUser(open[side], words)
+					}
 				}
 			}
 		}
@@ -136,7 +138,6 @@ func followAssistant(open []*openMoment, message string, blocks []block) []*open
 // Claude had not answered yet. An interruption is not the user's words, so a
 // moment it finds unanswered stays open for them.
 func followUser(open []*openMoment, words string) []*openMoment {
-	words = strings.TrimSpace(words)
 	var still []*openMoment
 	for _, m := range open {
 		switch {
