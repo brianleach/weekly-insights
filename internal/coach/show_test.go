@@ -224,6 +224,17 @@ func TestShowTextSessions(t *testing.T) {
 			t.Errorf("%s:\n%s\nwant\n%s", name, out, c.want+tail)
 		}
 	}
+	// A session without corrections has no heading for them, and an edited file
+	// without weeks has no rate.
+	bare := ShowText(Shown{Proposal: Proposal{Rule: RuleFriction, Change: frictionRates[0].change, Evidence: Evidence{SessionIDs: []string{"a"}}},
+		Sessions: []ShownSession{{ID: "a", Start: "2026-01-08", Facets: true, Label: 1, Read: true}}})
+	if want := "\n1. 2026-01-08  session a\n   the extraction noted no detail\n" +
+		"\n1 of 1 session named in the proposal shown; their facets count unverified_claim 1 time, the proposal 0.00 a session with facets\n"; !strings.HasSuffix(bare, want) {
+		t.Errorf("%s", bare)
+	}
+	if text := ShowText(Shown{Proposal: Proposal{Rule: RuleCorrection}}); strings.Contains(text, "friction") {
+		t.Errorf("a correction speaks of friction:\n%s", text)
+	}
 	// Two sessions with one short ID are one session of the proposal.
 	out := ShowText(Shown{Proposal: Proposal{Rule: RuleCorrection, Evidence: Evidence{Count: 1}},
 		Sessions: []ShownSession{{ID: "bbbbbbbb-1", Turns: sessions[0].Turns}, {ID: "bbbbbbbb-2", Turns: sessions[0].Turns}}})

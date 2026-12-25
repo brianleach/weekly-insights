@@ -57,7 +57,7 @@ func TestTurnsKeepsOnlyTheUsersWords(t *testing.T) {
 func TestTurnsBefore(t *testing.T) {
 	long := "echo " + strings.Repeat("long ", 100) + "end"
 	ts := turns(t, said("user", "", "Build it.", nil),
-		said("assistant", "m1", "Building.", nil), ran("m1", "a", "Bash", `{"command":"`+long+`"}`, nil), toolResult("a", "ok", false),
+		said("assistant", "m1", "Building.", nil), said("assistant", "m1", " \n", nil), ran("m1", "a", "Bash", `{"command":"`+long+`"}`, nil), toolResult("a", "ok", false),
 		said("assistant", "s1", "a subagent speaks", map[string]any{"isSidechain": true}),
 		said("user", "", "a reminder", map[string]any{"isMeta": true}),
 		ran("m2", "b", "Edit", `{"file_path":"/work/a.go"}`, nil),

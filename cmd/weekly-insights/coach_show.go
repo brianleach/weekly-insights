@@ -205,18 +205,12 @@ func showSession(paths store.Paths, p coach.Proposal, id, path string, m model.S
 	facets, _ := paths.LoadFacets(id)
 	if facets != nil {
 		x.Facets, x.Detail = true, strings.TrimSpace(facets.FrictionDetail)
-		if label != "" {
-			x.Label = snapshot.FrictionCount(facets, label)
-		}
+		x.Label = snapshot.FrictionCount(facets, label)
 	}
-	var turns []failures.Turn
-	if path != "" {
-		var err error
-		turns, err = failures.Turns(path)
-		x.Read = err == nil
-		if m.SessionID == "" {
-			m, _ = transcript.Summarize(path)
-		}
+	turns, err := failures.Turns(path)
+	x.Read = err == nil
+	if m.SessionID == "" {
+		m, _ = transcript.Summarize(path)
 	}
 	x.Start, x.Project = m.StartTime, m.ProjectPath
 	x.Open(turns, coach.QuotesOf(p, facets))
