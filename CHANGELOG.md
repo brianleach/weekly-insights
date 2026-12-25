@@ -65,6 +65,9 @@
   measuring it, with `--project DIR` for a project's. The new words are judged by the weeks after
   them, apart from the old ones, in `coach check` and `coach history`. For a fix that regressed and
   is still in the file, `coach` now says `reword or revert`, with both commands.
+- Edit a fix in your own editor and keep measuring it. `coach check` now says `edited`, not
+  `removed`, and `coach accept <id>` takes your words as the fix, with `--project DIR` for a
+  project's. It never changes `CLAUDE.md`. The weeks after you accept them judge the new words.
 
 ## v0.2.0
 

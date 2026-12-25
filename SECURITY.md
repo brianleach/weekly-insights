@@ -29,6 +29,11 @@
   other byte, with the same copy and the same refusals. It reads the file again just before the
   write and refuses when it changed. The words come from you and are saved in `applied.jsonl`. A
   later `coach --draft` does not send them; `progress` sends the whole global file, as above.
+  `coach` and `week` save the words of a fix you edited by hand with their proposals and show them on
+  the coach pages, all under the reports directory; no model input holds them but the whole file
+  `progress` sends.
+  `coach accept`, global or project, reads the `CLAUDE.md` a fix is in and never writes it. With
+  `--write` it saves the lines it prints, the words you gave that fix by hand, in `applied.jsonl`.
   `coach check --project DIR` opens no `CLAUDE.md` but the target file recorded at
   apply time, judges from that project's sessions only, and sends nothing. If that
   target was later replaced by a symlink, the check reads the file it points to, the

@@ -108,6 +108,8 @@ func TestRevertHeadingGoesOnlyWhenEmpty(t *testing.T) {
 		"text above the block":       {"x\n\n" + ManagedHeading + "\n\nmine\n\n" + block, "x\n\n" + ManagedHeading + "\n\nmine\n"},
 		"block moved elsewhere":      {ManagedHeading + "\n\n## Later\n\n" + block, ManagedHeading + "\n\n## Later\n"},
 		"no blank line above either": {"x\n" + ManagedHeading + "\n" + block + "\ny\n", "x\n" + ManagedHeading + "\n\ny\n"},
+		"a heading right under it":   {"x\n\n" + ManagedHeading + "\n\n" + block + "## Mine\n", "x\n## Mine\n"},
+		"another fix right under it": {"x\n\n" + ManagedHeading + "\n\n" + block + markdown(threeFixes[1]), "x\n\n" + ManagedHeading + "\n" + markdown(threeFixes[1])},
 		"final newline taken off":    {"x\n\n" + ManagedHeading + "\n\n" + strings.TrimSuffix(block, "\n"), "x\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -237,7 +239,6 @@ func TestRevertRefusesAnotherBlock(t *testing.T) {
 		"a line gone":             {"- It ends here.\n", "", "-- It ends here."},
 		"a line inside":           {"- It goes", "- mine\n- It goes", "+- mine"},
 		"a line under":            {block, block + "  and mine\n", "+  and mine"},
-		"a heading under":         {block, block + "## Mine\n", "+## Mine"},
 		"a note in the comment":   {comment, comment + " mine", "+" + comment + " mine"},
 		"text before the comment": {comment, "mine " + comment, "+mine " + comment},
 		"comment missing":         {comment + "\n", "", "-" + comment},

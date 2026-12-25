@@ -35,6 +35,9 @@ func cmdCoach(args []string) error {
 	if len(args) > 0 && args[0] == "reword" {
 		return cmdCoachReword(os.Stdout, os.Stdin, args[1:])
 	}
+	if len(args) > 0 && args[0] == "accept" {
+		return cmdCoachAccept(os.Stdout, args[1:])
+	}
 	if len(args) > 0 && args[0] == "check" {
 		return cmdCoachCheck(os.Stdout, args[1:])
 	}

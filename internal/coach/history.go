@@ -175,6 +175,7 @@ type KindHistory struct {
 	Unmeasurable int    `json:"unmeasurable"`
 	NotYet       int    `json:"not_yet"`
 	Unchecked    int    `json:"unchecked"`
+	Edited       int    `json:"edited"`
 	// Decided counts the outcomes that say something about the fix: stuck,
 	// holding, regressed, removed and reverted.
 	Decided int `json:"decided"`
@@ -366,16 +367,19 @@ func (k *KindHistory) add(f FixHistory) {
 	k.Unmeasurable += f.Outcomes[OutcomeUnmeasurable]
 	k.NotYet += f.Outcomes[OutcomeNotYet]
 	k.Unchecked += f.Outcomes[OutcomeUnchecked]
+	k.Edited += f.Outcomes[OutcomeEdited]
 	k.Decided = k.Stuck + k.Holding + k.Regressed + k.Removed + k.Reverted
 }
 
 // episodes walks one ID's records in time order. An apply opens an episode
 // and closes any open one, and so does a rewording, which leaves the words
 // before it the verdict they had; a revert closes the open one. An apply
-// without a time is skipped, as Active skips it.
+// without a time is skipped, as Active skips it. Words edited by hand and
+// accepted were never removed: a check from before `edited` calls them that.
 func episodes(rs []Record, vs []Verdict) []Episode {
 	out := []Episode{}
 	open := -1
+	edited := map[int]bool{}
 	closeOpen := func(at time.Time, reverted bool) {
 		if open < 0 {
 			return
@@ -396,6 +400,7 @@ func episodes(rs []Record, vs []Verdict) []Episode {
 			out = append(out, Episode{AppliedAt: r.AppliedAt.UTC(), Label: r.Label})
 			open = len(out) - 1
 		case r.Action == ActionReworded && r.RewordedAt != nil:
+			edited[open] = r.ByHand
 			closeOpen(*r.RewordedAt, false)
 			out = append(out, Episode{AppliedAt: r.RewordedAt.UTC(), Reworded: true, Label: r.Label})
 			open = len(out) - 1
@@ -411,6 +416,9 @@ func episodes(rs []Record, vs []Verdict) []Episode {
 			if v.CheckedAt.Before(e.AppliedAt) || (e.ClosedAt != nil && !v.CheckedAt.Before(*e.ClosedAt)) {
 				continue
 			}
+			if edited[i] && v.Outcome == OutcomeRemoved {
+				continue
+			}
 			v := v
 			if best == nil || laterVerdict(v, *best) {
 				best = &v
@@ -419,7 +427,7 @@ func episodes(rs []Record, vs []Verdict) []Episode {
 				measured = &v
 			}
 		}
-		if best != nil && best.Outcome == OutcomeUnmeasurable && measured != nil {
+		if best != nil && (best.Outcome == OutcomeUnmeasurable || best.Outcome == OutcomeEdited) && measured != nil {
 			best = measured
 		}
 		e.Outcome = OutcomeUnchecked
@@ -497,7 +505,7 @@ const kindColumns = "KIND\tFIXES\tDECIDED\tSTUCK\tHOLDING\tREGRESSED\tREMOVED\tR
 // counts is the kind's cells under kindColumns, after its name.
 func (k KindHistory) counts() string {
 	return fmt.Sprintf("%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d", k.Fixes, k.Decided, k.Stuck, k.Holding,
-		k.Regressed, k.Removed, k.Reverted, k.NotYet+k.Unmeasurable+k.Unchecked)
+		k.Regressed, k.Removed, k.Reverted, k.NotYet+k.Unmeasurable+k.Unchecked+k.Edited)
 }
 
 // HistoryText is the two tables coach history prints: one row per kind,
@@ -539,7 +547,7 @@ func HistoryText(h History) string {
 			}
 		}
 	}
-	b.WriteString("\nOTHER counts not_yet, unmeasurable and unchecked. WEEKS IGNORED is shown, never scored.\n")
+	b.WriteString("\nOTHER counts not_yet, unmeasurable, edited and unchecked. WEEKS IGNORED is shown, never scored.\n")
 	return b.String()
 }
 
@@ -635,6 +643,7 @@ func BuildProjectsHistory(projects []ProjectHistory) ProjectsHistory {
 			sum.Unmeasurable += k.Unmeasurable
 			sum.NotYet += k.NotYet
 			sum.Unchecked += k.Unchecked
+			sum.Edited += k.Edited
 			sum.Decided += k.Decided
 		}
 	}
@@ -701,7 +710,7 @@ func ProjectsHistoryText(h ProjectsHistory) string {
 		if said {
 			b.WriteString("\n")
 		}
-		b.WriteString("OTHER counts not_yet, unmeasurable and unchecked.\n")
+		b.WriteString("OTHER counts not_yet, unmeasurable, edited and unchecked.\n")
 	}
 	b.WriteString("For reading only: each project still learns only from its own fixes.\n")
 	return b.String()

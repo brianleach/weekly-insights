@@ -93,12 +93,15 @@ type Proposal struct {
 	// removed, the evidence for StatusReapplySuggested.
 	Verdict *Verdict `json:"verdict,omitempty"`
 	// Next is the commands for a fix of StatusReapplySuggested that is still in
-	// its file, where applying it again does nothing.
+	// its file, where applying it again does nothing, or for an edited one.
 	Next []string `json:"next,omitempty"`
 	// Words is what the file says now for a fix reworded at RewordedAt. Change
 	// stays the text the rule proposes, which the ID is made from.
 	Words      string     `json:"words,omitempty"`
 	RewordedAt *time.Time `json:"reworded_at,omitempty"`
+	// Edited says Words were written by hand and not accepted yet. Next is
+	// then the command that accepts them.
+	Edited bool `json:"edited,omitempty"`
 	// Learning is how the history moved the score, set only when the input
 	// carries a History.
 	Learning *Learning `json:"learning,omitempty"`
@@ -230,13 +233,16 @@ func Propose(in Input) Result {
 		p.Score = p.Evidence.Count * weights[p.Rule]
 		p.Status = StatusNew
 		standing, inPlace := in.InPlace[p.ID]
-		if r, ok := rewordedFrom(p, in.InPlace); ok {
+		if r, ok := rewordedFrom(p, in.InPlace); ok && r.edited != "" {
+			p.Status, p.Words, p.Edited, p.Next = StatusAlreadyPresent, r.edited, true, []string{r.acceptCommand()}
+		} else if ok {
 			p.Status, p.Words, p.RewordedAt = StatusAlreadyPresent, r.Change, r.RewordedAt
 		} else if present(&p, claudeMD, allow) {
 			p.Status = StatusAlreadyPresent
 		}
 		reapply := false
-		if v, ok := in.Verdicts[p.ID]; ok {
+		// A verdict on the words before an edit by hand says nothing about it.
+		if v, ok := in.Verdicts[p.ID]; ok && !p.Edited {
 			switch v.Outcome {
 			case OutcomeStuck:
 				continue

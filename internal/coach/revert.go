@@ -76,27 +76,16 @@ func editsSince(rec Record, cur []byte) string {
 }
 
 // findBlock is cur as lines, and where rec's block starts and ends in them.
-// The block runs from its comment to the next blank line, so a line added
-// right under it, which may be part of a rewording, makes it differ.
+// A line added right under it, which may be part of a rewording, makes it
+// differ.
 func findBlock(cur string, rec Record) (lines []string, start, end int, err error) {
 	block := rec.block()
-	lines = splitLines(cur)
-	var found strings.Builder
-	for i := 0; i < len(lines); i++ {
-		if !strings.Contains(lines[i], managedMarker(rec.ID)) {
-			continue
-		}
-		start = i
-		for ; i < len(lines) && !isBlank(lines[i]); i++ {
-			found.WriteString(lines[i])
-		}
-		end = i
-	}
+	b := blockOf(cur, rec.ID)
 	// A block that ends the file may have lost its final newline.
-	if strings.TrimSuffix(found.String(), "\n") != strings.TrimSuffix(block, "\n") {
-		return nil, 0, 0, fmt.Errorf("its block is not as applied:\n%s", unifiedDiff("applied", "current", []byte(block), []byte(found.String())))
+	if strings.TrimSuffix(b.text, "\n") != strings.TrimSuffix(block, "\n") {
+		return nil, 0, 0, fmt.Errorf("its block is not as applied:\n%s", unifiedDiff("applied", "current", []byte(block), []byte(b.text)))
 	}
-	return lines, start, end, nil
+	return b.lines, b.start, b.end, nil
 }
 
 // removeBlock takes rec's block out of cur, with the blank line above it and
