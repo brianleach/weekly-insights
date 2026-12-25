@@ -58,6 +58,28 @@ type Verdict struct {
 	// Project is the project directory of a project fix, as its record names
 	// it; empty for a global fix.
 	Project string `json:"project,omitempty"`
+	// Incomplete are the windows of After whose count is missing sessions.
+	Incomplete []Incomplete `json:"incomplete,omitempty"`
+}
+
+// Incomplete is a window with sessions whose files are gone. Of is the files
+// the fix is measured from: transcripts or facets.
+type Incomplete struct {
+	Window   string `json:"window"`
+	Of       string `json:"of"`
+	Read     int    `json:"read"`
+	Expected int    `json:"expected"`
+}
+
+func (in Incomplete) text() string {
+	return fmt.Sprintf("%d of %d %s read", in.Read, in.Expected, in.Of)
+}
+
+// Calls is a window's failed calls, and how many of its sessions had a
+// transcript to read them from.
+type Calls struct {
+	Failures       []failures.Failure
+	Read, Sessions int
 }
 
 // Active is the latest applied record of every ID not reverted since, in
@@ -108,10 +130,10 @@ func JudgedWindows(rec Record, snaps []snapshot.Snapshot) (base *snapshot.Snapsh
 
 // Check judges one applied record. snaps may hold every snapshot; the
 // baseline is the one at rec.Label and the compared windows are those of the
-// same length that start at or after applied_at. fails returns a compared
-// window's failures and is called only by R3, R4 and R5. Check never reads
-// a file itself.
-func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) []failures.Failure, files Files) Verdict {
+// same length that start at or after applied_at. calls returns a compared
+// window's failures and is called only for a fix that counts them. Check never
+// reads a file itself.
+func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) Calls, files Files) Verdict {
 	v := Verdict{ID: rec.ID, Rule: rec.Rule, Title: rec.Title, AppliedAt: *rec.AppliedAt}
 	if rec.Rule == RuleDrafted {
 		v.Metric = rec.Metric
@@ -128,6 +150,8 @@ func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) 
 		v.Outcome, v.Reason = OutcomeRemoved, reason
 		return v
 	}
+	fails := func(s snapshot.Snapshot) []failures.Failure { return calls(s).Failures }
+	var lost *Incomplete
 	for _, s := range after {
 		wc, err := Measure(rec, s, fails)
 		if err != nil {
@@ -135,6 +159,9 @@ func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) 
 			return v
 		}
 		v.After = append(v.After, wc)
+		if lost = incomplete(rec, s, calls); lost != nil {
+			v.Incomplete = append(v.Incomplete, *lost)
+		}
 	}
 	if len(after) == 0 {
 		v.Outcome = OutcomeNotYet
@@ -147,6 +174,9 @@ func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) 
 		v.Outcome, v.Reason = OutcomeUnmeasurable, "the record has no baseline"
 	case base == nil:
 		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("baseline snapshot %s (%dd) not found", rec.Label, rec.WindowDays())
+	case lost != nil && lost.Read == 0:
+		// Before the facet source, which a window without facets lacks too.
+		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("window %s: %s", lost.Window, lost.text())
 	case sources(*base) != sources(latest):
 		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("facet source changed between %s (%s) and %s (%s)",
 			base.Window.Label, sources(*base), latest.Window.Label, sources(latest))
@@ -158,9 +188,58 @@ func Check(rec Record, snaps []snapshot.Snapshot, fails func(snapshot.Snapshot) 
 				return v
 			}
 		}
-		v.Outcome, v.Reason = judge(comparesRates(rec.Rule, rec.Metric), *v.Before, v.After[len(v.After)-1])
+		rate, now := comparesRates(rec.Rule, rec.Metric), v.After[len(v.After)-1]
+		v.Outcome, v.Reason = judge(rate, *v.Before, now)
+		if lost == nil {
+			return v
+		}
+		// The least the whole window can have: nothing in the sessions not
+		// read. A count is that already, a rate is spread over them.
+		least := now
+		least.Rate = now.Rate * float64(lost.Read) / float64(lost.Expected)
+		if o, _ := judge(rate, *v.Before, least); o == OutcomeRegressed || (lost.enough() && filledOutcome(rate, *v.Before, now, *base, *lost) == v.Outcome) {
+			v.Reason += ", " + lost.text()
+		} else {
+			v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("window %s: %s", lost.Window, lost.text())
+		}
 	}
 	return v
+}
+
+// enough says whether the sessions read can speak for the window. Transcripts
+// never can: extract leaves facets out of a busy week by default, but a
+// transcript is only missing when it was deleted.
+func (in Incomplete) enough() bool {
+	return in.Of == "facets" && in.Read >= MinRateSessions && 2*in.Read >= in.Expected
+}
+
+// filledOutcome is the outcome when the sessions not read are taken to be as
+// they were before the fix: at the baseline rate, or for a correction at the
+// baseline count per baseline session with facets. base has facets, since its
+// facet source is that of a window with some.
+func filledOutcome(rate bool, before, now WeekCount, base snapshot.Snapshot, lost Incomplete) string {
+	unread := float64(lost.Expected - lost.Read)
+	if rate {
+		all := (now.Rate*float64(lost.Read) + before.Rate*unread) / float64(lost.Expected)
+		return outcome(before.Rate, all, (all-before.Rate)*float64(now.Count))
+	}
+	b := float64(before.Count)
+	all := float64(now.Count) + b/float64(base.Sessions.WithFacets)*unread
+	return outcome(b, all, all-b)
+}
+
+// incomplete says how much of a window the fix is measured from is gone, nil
+// when nothing is.
+func incomplete(rec Record, s snapshot.Snapshot, calls func(snapshot.Snapshot) Calls) *Incomplete {
+	in := Incomplete{Window: s.Window.Label, Of: "facets", Read: s.Sessions.WithFacets, Expected: s.Sessions.Substantive}
+	if rec.Rule != RuleCorrection && !comparesRates(rec.Rule, rec.Metric) {
+		c := calls(s)
+		in.Of, in.Read, in.Expected = "transcripts", c.Read, c.Sessions
+	}
+	if in.Read >= in.Expected {
+		return nil
+	}
+	return &in
 }
 
 // maxWindowDays bounds a recorded window length, so a hand-edited one cannot
@@ -214,15 +293,24 @@ func judge(rate bool, before, after WeekCount) (string, string) {
 		b, a, unit = before.Rate, after.Rate, "/session"
 		events = (after.Rate - before.Rate) * float64(after.Count)
 	}
-	d := a - b
 	desc := fmt.Sprintf("%s%s to %s%s", num(b), unit, num(a), unit)
+	o := outcome(b, a, events)
+	if o == OutcomeHolding {
+		desc += ", within the noise floor"
+	}
+	return o, desc
+}
+
+// outcome compares b before with a after, a shift of that many events.
+func outcome(b, a, events float64) string {
+	d := a - b
 	if math.Abs(events) <= NoiseEvents || math.Abs(d) < NoiseFraction*b {
-		return OutcomeHolding, desc + ", within the noise floor"
+		return OutcomeHolding
 	}
 	if d < 0 {
-		return OutcomeStuck, desc
+		return OutcomeStuck
 	}
-	return OutcomeRegressed, desc
+	return OutcomeRegressed
 }
 
 func num(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
@@ -423,7 +511,8 @@ func AppendProjectChecks(reportsDir, project string, vs []Verdict) error {
 	return nil
 }
 
-// LatestVerdicts reads checks.jsonl and returns the newest verdict per ID. A
+// LatestVerdicts reads checks.jsonl and returns the newest verdict per ID,
+// passing over an unmeasurable one when the same apply was measured before. A
 // missing file is no verdicts.
 func LatestVerdicts(reportsDir string) (map[string]Verdict, error) {
 	return latest(AllVerdicts(reportsDir))
@@ -438,11 +527,27 @@ func latest(vs []Verdict, err error) (map[string]Verdict, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]Verdict{}
+	out, measured := map[string]Verdict{}, map[string]Verdict{}
 	for _, v := range vs {
+		if v.measured() {
+			measured[v.ID] = v
+		}
+		if m, ok := measured[v.ID]; ok && v.Outcome == OutcomeUnmeasurable && m.AppliedAt.Equal(v.AppliedAt) {
+			v = m
+		}
 		out[v.ID] = v
 	}
 	return out, nil
+}
+
+// measured says whether the verdict compares two windows. A removed one does
+// not: a later verdict that is not removed means the fix was put back.
+func (v Verdict) measured() bool {
+	switch v.Outcome {
+	case OutcomeStuck, OutcomeHolding, OutcomeRegressed:
+		return true
+	}
+	return false
 }
 
 // TrendMetric is the trend chart a fix targets: the rate R2 watches, the

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -46,7 +47,7 @@ func checkFixture(t *testing.T) (string, []string) {
 		snap := snapshot.Snapshot{
 			Window: snapshot.Window{Label: s.label, Days: 7,
 				Start: end.AddDate(0, 0, -7).Format(time.RFC3339), End: end.Format(time.RFC3339)},
-			Sessions: snapshot.Sessions{Substantive: 12, FacetSource: map[string]int{s.src: 12}},
+			Sessions: snapshot.Sessions{Substantive: 12, WithFacets: 12, FacetSource: map[string]int{s.src: 12}},
 			Rates:    map[string]float64{snapshot.RateUnverifiedClaim: s.rate},
 		}
 		for i := 0; i < s.corrs; i++ {
@@ -55,6 +56,17 @@ func checkFixture(t *testing.T) (string, []string) {
 		}
 		b, _ := json.Marshal(snap)
 		writeFile(t, filepath.Join(root, "weekly", snapshot.FileName(s.label, 7)), string(b))
+	}
+	// The sessions of the last window, their transcripts without a failure.
+	transcripts := filepath.Join(claude, "projects", "-work-demo")
+	if err := os.MkdirAll(transcripts, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 12; i++ {
+		id := sessionID(i)
+		writeFile(t, filepath.Join(root, "session-meta", id+".json"), fmt.Sprintf(
+			`{"session_id":%q,"project_path":"/work/demo","start_time":"2026-12-05T10:00:00Z","duration_minutes":30,"user_message_count":10}`, id))
+		writeFile(t, filepath.Join(transcripts, id+".jsonl"), "{}\n")
 	}
 	applied := time.Date(2026, 11, 30, 9, 15, 0, 0, time.UTC)
 	late := time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC)

@@ -1,8 +1,11 @@
 package coach
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +20,7 @@ func checkSnap(label string, n int, src string) snapshot.Snapshot {
 	return snapshot.Snapshot{
 		Window: snapshot.Window{Label: label, Days: 7,
 			Start: end.AddDate(0, 0, -7).Format(time.RFC3339), End: end.Format(time.RFC3339)},
-		Sessions: snapshot.Sessions{Substantive: n, FacetSource: map[string]int{src: n}},
+		Sessions: snapshot.Sessions{Substantive: n, WithFacets: n, FacetSource: map[string]int{src: n}},
 		Rates:    map[string]float64{},
 	}
 }
@@ -35,14 +38,19 @@ func mdWith(id, change string) string {
 	return "# Mine\n\n" + ManagedHeading + "\n\n<!-- weekly-insights:" + id + " 2026-11-30 -->\n" + change + "\n"
 }
 
-// failing returns n failures of one kind for every window.
-func failing(n int, f failures.Failure) func(snapshot.Snapshot) []failures.Failure {
-	return func(snapshot.Snapshot) []failures.Failure {
+// failing returns n failures of one kind for every window, all of it read.
+func failing(n int, f failures.Failure) func(snapshot.Snapshot) Calls {
+	return failingIn(12, n, f)
+}
+
+// failingIn is failing with read of 12 transcripts left.
+func failingIn(read, n int, f failures.Failure) func(snapshot.Snapshot) Calls {
+	return func(snapshot.Snapshot) Calls {
 		out := make([]failures.Failure, n)
 		for i := range out {
 			out[i] = f
 		}
-		return out
+		return Calls{Failures: out, Read: read, Sessions: 12}
 	}
 }
 
@@ -50,7 +58,7 @@ type checkCase struct {
 	name  string
 	rec   Record
 	snaps []snapshot.Snapshot
-	fails func(snapshot.Snapshot) []failures.Failure
+	calls func(snapshot.Snapshot) Calls
 	files Files
 	want  string
 	inWhy string
@@ -107,11 +115,202 @@ func TestCheckOutcomes(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			v := Check(c.rec, c.snaps, c.fails, c.files)
+			v := Check(c.rec, c.snaps, c.calls, c.files)
 			if v.Outcome != c.want || !strings.Contains(v.Reason, c.inWhy) {
 				t.Fatalf("got %s (%s), want %s containing %q", v.Outcome, v.Reason, c.want, c.inWhy)
 			}
 		})
+	}
+}
+
+// TestCheckIncompleteWindow judges each kind of fix with all, half and none of
+// the files it is measured from: no fix is called stuck or holding on a part.
+func TestCheckIncompleteWindow(t *testing.T) {
+	harness := harnessFixes["edit_before_read"].change
+	unverified := frictionRates[0].change
+	corr := `- Recurring correction, follow it without being reminded: "Use the Makefile targets."`
+	drafted := "- State the approach first."
+	edit := failures.Failure{Class: failures.ClassHarnessRule, Detail: "edit_before_read"}
+	r3 := checkRec(RuleHarness, harness, WeekCount{Count: 5})
+	r2 := checkRec(RuleFriction, unverified, WeekCount{Count: 12, Rate: 0.5})
+	r1 := checkRec(RuleCorrection, corr, WeekCount{Count: 4})
+	m1 := draftedRec(&frictionGap, drafted, WeekCount{Count: 12, Rate: 0.5})
+	// count is the failures, sessions or, for a rate, hundredths found in the
+	// sessions read.
+	for _, c := range []struct {
+		name        string
+		rec         Record
+		read, count int
+		want, why   string
+	}{
+		{"failures full, stuck", r3, 12, 0, OutcomeStuck, "5 to 0"},
+		{"failures full, regressed", r3, 12, 9, OutcomeRegressed, "5 to 9"},
+		{"failures all but one, quiet", r3, 11, 0, OutcomeUnmeasurable, "window 2026-12-08: 11 of 12 transcripts read"},
+		{"failures half, quiet", r3, 6, 0, OutcomeUnmeasurable, "window 2026-12-08: 6 of 12 transcripts read"},
+		{"failures half, like before", r3, 6, 5, OutcomeUnmeasurable, "window 2026-12-08: 6 of 12 transcripts read"},
+		{"failures half, already worse", r3, 6, 9, OutcomeRegressed, "5 to 9, 6 of 12 transcripts read"},
+		{"failures none", r3, 0, 0, OutcomeUnmeasurable, "window 2026-12-08: 0 of 12 transcripts read"},
+		{"corrections full", r1, 12, 0, OutcomeStuck, "4 to 0"},
+		{"corrections half, quiet", r1, 6, 0, OutcomeUnmeasurable, "window 2026-12-08: 6 of 12 facets read"},
+		{"corrections half, already worse", r1, 6, 9, OutcomeRegressed, "4 to 9, 6 of 12 facets read"},
+		{"corrections none", r1, 0, 0, OutcomeUnmeasurable, "window 2026-12-08: 0 of 12 facets read"},
+		{"rate full", r2, 12, 100, OutcomeRegressed, "0.5/session to 1/session"},
+		{"rate half, quiet", r2, 6, 0, OutcomeUnmeasurable, "window 2026-12-08: 6 of 12 facets read"},
+		{"rate half, worse only if the rest is too", r2, 6, 100, OutcomeUnmeasurable, "window 2026-12-08: 6 of 12 facets read"},
+		{"rate half, worse whatever the rest is", r2, 6, 200, OutcomeRegressed, "0.5/session to 2/session, 6 of 12 facets read"},
+		{"rate none", r2, 0, 0, OutcomeUnmeasurable, "window 2026-12-08: 0 of 12 facets read"},
+		{"drafted friction full", m1, 12, 0, OutcomeStuck, "0.5/session to 0/session"},
+		{"drafted friction half", m1, 6, 0, OutcomeUnmeasurable, "window 2026-12-08: 6 of 12 facets read"},
+		{"drafted friction none", m1, 0, 0, OutcomeUnmeasurable, "window 2026-12-08: 0 of 12 facets read"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			week := checkSnap("2026-12-08", 12, "canonical")
+			transcripts, of := c.read, "transcripts"
+			if c.rec.Rule != RuleHarness {
+				// The files the fix is not measured from are all lost.
+				transcripts, of = 0, "facets"
+				week.Sessions.WithFacets, week.Sessions.FacetSource = c.read, map[string]int{"canonical": c.read}
+				if c.read == 0 {
+					week.Sessions.FacetSource = nil
+				}
+			}
+			week.Rates[snapshot.RateUnverifiedClaim] = float64(c.count) / 100
+			for i := 0; i < c.count; i++ {
+				week.UserCorrections = append(week.UserCorrections, snapshot.UserCorrection{Session: fmt.Sprint(i), Quote: "Use the Makefile targets."})
+			}
+			v := Check(c.rec, []snapshot.Snapshot{checkSnap("2026-11-29", 12, "canonical"), week},
+				failingIn(transcripts, c.count, edit), Files{ClaudeMD: mdWith("aaaaaaaaaaaa", c.rec.Change)})
+			if v.Outcome != c.want || v.Reason != c.why {
+				t.Errorf("got %s (%s), want %s (%s)", v.Outcome, v.Reason, c.want, c.why)
+			}
+			var want []Incomplete
+			if c.read < 12 {
+				want = []Incomplete{{Window: "2026-12-08", Of: of, Read: c.read, Expected: 12}}
+			}
+			if !reflect.DeepEqual(v.Incomplete, want) {
+				t.Errorf("incomplete %+v, want %+v", v.Incomplete, want)
+			}
+			b, err := json.Marshal(v)
+			if err != nil || strings.Contains(string(b), `"incomplete"`) != (c.read < 12) {
+				t.Errorf("%v %s", err, b)
+			}
+			if got := v.afterText() == "-"; got != (c.read == 0) {
+				t.Errorf("after reads %q", v.afterText())
+			}
+		})
+	}
+}
+
+// TestCheckPartOfTheFacets judges weeks with part of their facets: a verdict
+// needs enough of them, and must stay the same with the rest as they were
+// before the fix.
+func TestCheckPartOfTheFacets(t *testing.T) {
+	corr := `- Recurring correction, follow it without being reminded: "Use the Makefile targets."`
+	drafted := "- State the approach first."
+	rate := draftedRec(&frictionGap, drafted, WeekCount{Count: 25, Rate: 0.4})
+	quote := checkRec(RuleCorrection, corr, WeekCount{Count: 10})
+	for _, c := range []struct {
+		rec                    Record
+		read, of, events, base int // base is the baseline's sessions with facets, of 25
+		want                   string
+	}{
+		{rate, 25, 25, 1, 25, OutcomeStuck},
+		{rate, 24, 25, 1, 25, OutcomeStuck},
+		{rate, 20, 25, 1, 25, OutcomeStuck},
+		{rate, 20, 25, 8, 25, OutcomeHolding},
+		{rate, 20, 25, 12, 25, OutcomeRegressed},
+		{rate, 20, 25, 16, 25, OutcomeRegressed},
+		// Half is enough, and here the rest does not change it.
+		{rate, 20, 40, 0, 25, OutcomeStuck},
+		// 0.25 is stuck and 0.55 regressed, but with the rest at 0.4 both hold.
+		{rate, 20, 40, 5, 25, OutcomeUnmeasurable},
+		{rate, 20, 40, 11, 25, OutcomeUnmeasurable},
+		{rate, 10, 12, 0, 25, OutcomeStuck},
+		{rate, 9, 12, 0, 25, OutcomeUnmeasurable},
+		{rate, 10, 21, 0, 25, OutcomeUnmeasurable},
+		{rate, 10, 100, 0, 25, OutcomeUnmeasurable},
+		{rate, 0, 25, 0, 25, OutcomeUnmeasurable},
+		{quote, 20, 25, 1, 25, OutcomeStuck},
+		{quote, 20, 25, 10, 25, OutcomeHolding},
+		{quote, 20, 25, 16, 25, OutcomeRegressed},
+		// 5 and 2 more is stuck. Ten in 10 sessions before makes it 5 more.
+		{quote, 20, 25, 5, 25, OutcomeStuck},
+		{quote, 20, 25, 5, 10, OutcomeUnmeasurable},
+		{quote, 9, 12, 0, 25, OutcomeUnmeasurable},
+		{quote, 0, 25, 0, 25, OutcomeUnmeasurable},
+	} {
+		t.Run(fmt.Sprintf("%s %d of %d, %d events, %d before", c.rec.Rule, c.read, c.of, c.events, c.base), func(t *testing.T) {
+			base, week := checkSnap("2026-11-29", 25, "canonical"), checkSnap("2026-12-08", c.of, "canonical")
+			base.Sessions.WithFacets, week.Sessions.WithFacets = c.base, c.read
+			week.Friction = map[string]int{frictionGap.Key: c.events}
+			for i := 0; i < c.events; i++ {
+				week.UserCorrections = append(week.UserCorrections, snapshot.UserCorrection{Session: fmt.Sprint(i), Quote: "Use the Makefile targets."})
+			}
+			v := Check(c.rec, []snapshot.Snapshot{base, week}, nil, Files{ClaudeMD: mdWith("aaaaaaaaaaaa", c.rec.Change)})
+			if v.Outcome != c.want {
+				t.Errorf("got %s (%s), want %s", v.Outcome, v.Reason, c.want)
+			}
+			if read := fmt.Sprintf("%d of %d facets read", c.read, c.of); strings.HasSuffix(v.Reason, read) != (c.read < c.of) {
+				t.Errorf("reason %q", v.Reason)
+			}
+		})
+	}
+}
+
+// TestCheckLostWeekBeforeAWholeOne judges on the latest window, whatever is
+// gone from an earlier one.
+func TestCheckLostWeekBeforeAWholeOne(t *testing.T) {
+	h := harnessFixes["edit_before_read"].change
+	snaps := []snapshot.Snapshot{checkSnap("2026-11-29", 12, "canonical"), checkSnap("2026-12-08", 12, "canonical"), checkSnap("2026-12-15", 12, "canonical")}
+	v := Check(checkRec(RuleHarness, h, WeekCount{Count: 6}), snaps, func(s snapshot.Snapshot) Calls {
+		if s.Window.Label == "2026-12-08" {
+			return Calls{Sessions: 12}
+		}
+		return Calls{Read: 12, Sessions: 12}
+	}, Files{ClaudeMD: mdWith("aaaaaaaaaaaa", h)})
+	if v.Outcome != OutcomeStuck || v.Reason != "6 to 0" || len(v.Incomplete) != 1 || v.Incomplete[0].Window != "2026-12-08" || v.afterText() != "-,0" {
+		t.Fatalf("after %q, %+v", v.afterText(), v)
+	}
+}
+
+// TestLatestVerdictsKeepAMeasuredOne: an unmeasurable line does not hide what
+// an earlier one measured for the same apply. It hides one for another apply,
+// and a removed one, since the fix was put back.
+func TestLatestVerdictsKeepAMeasuredOne(t *testing.T) {
+	line := func(outcome string, apply, checked int) Verdict {
+		return Verdict{ID: "a", Outcome: outcome, AppliedAt: applyNow.AddDate(0, 0, apply), CheckedAt: applyNow.AddDate(0, 0, checked)}
+	}
+	for _, c := range []struct {
+		name string
+		vs   []Verdict
+		want int // index of the latest
+	}{
+		{"measured, then twice unmeasurable", []Verdict{line(OutcomeRegressed, 0, 7), line(OutcomeUnmeasurable, 0, 14), line(OutcomeUnmeasurable, 0, 21)}, 0},
+		{"measured again", []Verdict{line(OutcomeRegressed, 0, 7), line(OutcomeUnmeasurable, 0, 14), line(OutcomeStuck, 0, 21)}, 2},
+		{"removed, then put back", []Verdict{line(OutcomeRemoved, 0, 7), line(OutcomeUnmeasurable, 0, 14)}, 1},
+		{"measured, removed, then put back", []Verdict{line(OutcomeRegressed, 0, 7), line(OutcomeRemoved, 0, 14), line(OutcomeUnmeasurable, 0, 21)}, 0},
+		{"nothing measured", []Verdict{line(OutcomeNotYet, 0, 1), line(OutcomeUnmeasurable, 0, 7)}, 1},
+		{"not yet, after one", []Verdict{line(OutcomeRegressed, 0, 7), line(OutcomeNotYet, 0, 8)}, 1},
+		{"applied again", []Verdict{line(OutcomeRegressed, 0, 7), line(OutcomeUnmeasurable, 8, 15)}, 1},
+	} {
+		dir := t.TempDir()
+		if err := AppendChecks(dir, c.vs); err != nil {
+			t.Fatal(err)
+		}
+		if err := AppendProjectChecks(dir, "/work/demo", c.vs); err != nil {
+			t.Fatal(err)
+		}
+		global, err := LatestVerdicts(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		project, err := LatestProjectVerdicts(dir, "/work/demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !global["a"].CheckedAt.Equal(c.vs[c.want].CheckedAt) || !project["a"].CheckedAt.Equal(c.vs[c.want].CheckedAt) {
+			t.Errorf("%s: global %+v, project %+v", c.name, global["a"], project["a"])
+		}
 	}
 }
 
