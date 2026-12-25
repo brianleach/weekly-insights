@@ -67,7 +67,7 @@ func TestCoachShowOpensACorrection(t *testing.T) {
 	answer := "   before it, Claude said:\n      Building.\n   before it, Claude ran Bash:\n      go build ./...\n"
 	want := "\n1. 2026-01-01  session " + sessionID(3) + in + answer + "   you wrote, 2026-01-01 10:00 UTC:\n      Use make, not go build.\n" +
 		"\n2. 2026-01-08  session " + sessionID(1) + in + answer + "   you wrote, 2026-01-08 10:00 UTC:\n      please use MAKE -- not 'go build'!\n      It sets the version.\n" +
-		"\n3. 2026-01-08  session " + sessionID(2) + in + "   not found word for word in the transcript, as saved:\n      Use make, not go build.\n" +
+		"\n3. 2026-01-08  session " + sessionID(2) + in + "   not found in the turns read, as saved:\n      Use make, not go build.\n" +
 		"\nthe quote is shown in 2 of 3 sessions counted in the proposal\n"
 	if !strings.HasSuffix(out, want) {
 		t.Errorf("got\n%s\nwant the end\n%s", out, want)

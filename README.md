@@ -663,9 +663,10 @@ called since you last wrote:
 
 Quotes are compared with case, spacing and punctuation folded, as R1 compares them, and only
 with your own words: not with tool results, injected text, compaction summaries or subagents.
-The extraction model wrote the quote down, so it may not match. It is then printed as saved,
-marked `not found word for word in the transcript`. A quote that is in more than one turn
-is shown in each.
+The extraction model wrote the quote down, so it may not match, and a message you typed while
+Claude was working is stored apart from the turns and is not read. The quote is then printed as
+saved, marked `not found in the turns read`. A quote that is in more than one turn is shown in
+each.
 
 For R2 and a fix drafted for a kind of friction it lists the sessions of the window where that
 friction was counted, with the date, the full ID, the directory, what the extraction noted and

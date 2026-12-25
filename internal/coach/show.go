@@ -295,7 +295,7 @@ func writeTurns(b *strings.Builder, x ShownSession) {
 		writeShown(b, "you wrote, "+timeText(t.At), t.Words)
 	}
 	for _, q := range x.Missing {
-		label := "not found word for word in the transcript, as saved"
+		label := "not found in the turns read, as saved"
 		if !x.Read {
 			label = "no transcript left to read, as saved"
 		}
