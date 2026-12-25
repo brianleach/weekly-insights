@@ -7,6 +7,7 @@ import (
 
 	"github.com/brianleach/weekly-insights/internal/failures"
 	"github.com/brianleach/weekly-insights/internal/snapshot"
+	"github.com/brianleach/weekly-insights/internal/taxonomy"
 )
 
 // R1 thresholds. A correction counts as recurring when the same normalized
@@ -31,14 +32,14 @@ const (
 // R3 threshold: the same harness guardrail tripped this many times.
 const MinHarnessRepeats = 3
 
-// frictionRates are the rates R2 watches, each with the fixed instruction it
-// proposes.
-var frictionRates = []struct{ key, title, change string }{
-	{snapshot.RateUnverifiedClaim, "Verify before reporting done",
+// frictionRates are the rates R2 watches, each with the friction label it
+// counts and the fixed instruction it proposes.
+var frictionRates = []struct{ key, label, title, change string }{
+	{snapshot.RateUnverifiedClaim, taxonomy.FrictionUnverifiedClaim, "Verify before reporting done",
 		"- Before reporting a task done, state how you verified it: the command you ran and what it showed. If you could not verify it, say so."},
-	{snapshot.RateUnsanctionedAction, "Ask before acting beyond the request",
+	{snapshot.RateUnsanctionedAction, taxonomy.FrictionUnsanctionedAction, "Ask before acting beyond the request",
 		"- Do not take actions the user did not ask for, such as commits, pushes, deletions, installs or config changes. Propose them and wait for a yes."},
-	{snapshot.RateIgnoredPreference, "Keep stated preferences",
+	{snapshot.RateIgnoredPreference, taxonomy.FrictionIgnoredPreference, "Keep stated preferences",
 		"- When the user states a preference, follow it for the rest of the session instead of going back to your default."},
 }
 

@@ -8,7 +8,8 @@
   `prepare` writes rendered transcripts to a directory you name; treat that
   directory as sensitive and delete it when extraction is done.
   `coach show` prints parts of them to your terminal: whole commands, errors, and what
-  you or Claude wrote next, with any secret they hold. It saves and sends nothing.
+  you or Claude wrote before or after, with any secret they hold. It also prints the
+  friction note and the correction quotes in a session's facets. It saves and sends nothing.
 - **Your global `~/.claude/CLAUDE.md`.** `progress` reads it and sends it to the
   model as part of the prompt (see Network below).
 - **A project's `CLAUDE.md`.** `coach --project DIR` reads `DIR/CLAUDE.md` locally

@@ -117,11 +117,15 @@ func LoadProposals(reportsDir, file string) (Result, string, error) {
 	}
 	b, err := os.ReadFile(file)
 	if err != nil {
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			err = &fs.PathError{Op: pe.Op, Path: Printable(pe.Path), Err: pe.Err}
+		}
 		return Result{}, "", err
 	}
 	var r Result
 	if err := json.Unmarshal(b, &r); err != nil {
-		return Result{}, "", fmt.Errorf("reading %s: %w", file, err)
+		return Result{}, "", fmt.Errorf("reading %s: %w", Printable(file), err)
 	}
 	return r, file, nil
 }
@@ -181,7 +185,7 @@ func LoadProjectProposals(reportsDir, project, file string) (Result, string, err
 		if owner == "" {
 			owner = "no project (global proposals)"
 		}
-		return Result{}, "", fmt.Errorf("%s holds proposals for %s, not %s", path, owner, project)
+		return Result{}, "", fmt.Errorf("%s holds proposals for %s, not %s", Printable(path), Printable(owner), project)
 	}
 	return r, path, nil
 }

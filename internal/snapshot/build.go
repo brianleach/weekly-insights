@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -30,8 +31,9 @@ const sessionPrefixLen = 8
 // a single argumentative session cannot dominate next week's follow-up list.
 const maxCorrectionsPerSession = 6
 
-// maxQuoteChars trims a quote to something that fits a report row.
-const maxQuoteChars = 160
+// MaxQuoteChars trims a quote to something that fits a report row. A quote this
+// long may have lost its end.
+const MaxQuoteChars = 160
 
 // Build aggregates a window.Result into a Snapshot, normalizing every label.
 // collapses, when non-nil, records canonical -> set of raw labels seen, for --explain.
@@ -137,7 +139,7 @@ func Build(r window.Result, days int, collapses map[string]map[string]bool) Snap
 
 		if detail := strings.TrimSpace(f.FrictionDetail); detail != "" {
 			s.FrictionDetails = append(s.FrictionDetails, FrictionDetail{
-				Session: shortID(m.SessionID),
+				Session: ShortID(m.SessionID),
 				Date:    dateOf(m),
 				Project: filepath.Base(orQuestion(m.ProjectPath)),
 				Detail:  detail,
@@ -148,14 +150,14 @@ func Build(r window.Result, days int, collapses map[string]map[string]bool) Snap
 			quotes = quotes[:maxCorrectionsPerSession]
 		}
 		for _, q := range quotes {
-			q = strings.TrimSpace(q)
+			q, _ = SavedQuote(q)
 			if q == "" {
 				continue
 			}
 			s.UserCorrections = append(s.UserCorrections, UserCorrection{
-				Session: shortID(m.SessionID),
+				Session: ShortID(m.SessionID),
 				Date:    dateOf(m),
-				Quote:   truncate(q, maxQuoteChars),
+				Quote:   q,
 			})
 		}
 	}
@@ -297,11 +299,57 @@ func dateOf(m model.SessionMeta) string {
 	return m.StartTime[:dateLen]
 }
 
-func shortID(id string) string {
+// ShortID is the start of a session ID, the form snapshots and proposals keep.
+func ShortID(id string) string {
 	if len(id) <= sessionPrefixLen {
 		return id
 	}
 	return id[:sessionPrefixLen]
+}
+
+// SavedQuote is a correction as Build saves it, and whether its end was cut
+// off. A blank one is not saved.
+func SavedQuote(q string) (string, bool) {
+	q = strings.TrimSpace(q)
+	saved := truncate(q, MaxQuoteChars)
+	return saved, saved != q
+}
+
+// FrictionCount is how often f counts the friction label, raw labels
+// normalized as Build normalizes them.
+func FrictionCount(f *model.Facets, label string) int {
+	total := 0
+	for raw, n := range f.FrictionCounts {
+		if n > 0 && taxonomy.NormFriction(raw) == label {
+			total += n
+		}
+	}
+	return total
+}
+
+// FrictionSessions is the short IDs of the sessions behind each label of
+// Snapshot.Friction, sorted. It is no part of a snapshot, whose format stays.
+func FrictionSessions(sessions []model.Session) map[string][]string {
+	out := map[string][]string{}
+	for _, s := range sessions {
+		if s.Facets == nil {
+			continue
+		}
+		labels := map[string]bool{}
+		for raw, n := range s.Facets.FrictionCounts {
+			if n > 0 {
+				labels[taxonomy.NormFriction(raw)] = true
+			}
+		}
+		for l := range labels {
+			out[l] = append(out[l], ShortID(s.Meta.SessionID))
+		}
+	}
+	for l, ids := range out {
+		slices.Sort(ids)
+		out[l] = slices.Compact(ids)
+	}
+	return out
 }
 
 // truncate cuts on rune boundaries. A byte slice would split a multi-byte
