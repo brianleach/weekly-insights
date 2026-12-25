@@ -123,6 +123,32 @@ func TestRevertHeadingGoesOnlyWhenEmpty(t *testing.T) {
 	}
 }
 
+// Only an empty line above the block or its heading is dropped, the kind
+// apply adds. One that holds spaces or a carriage return is the user's own.
+func TestRevertDropsOnlyAnEmptyLineAbove(t *testing.T) {
+	p := threeFixes[0]
+	for name, c := range map[string]struct{ above, left string }{
+		"empty":           {"mine\n\n", "mine\n"},
+		"two empty":       {"mine\n\n\n", "mine\n\n"},
+		"spaces":          {"mine\n  \n", "mine\n  \n"},
+		"tab":             {"mine\n\t\n", "mine\n\t\n"},
+		"carriage return": {"mine\r\n\r\n", "mine\r\n\r\n"},
+	} {
+		for under, heading := range map[string]string{"block": "", "heading": ManagedHeading + "\n\n"} {
+			t.Run(name+" above the "+under, func(t *testing.T) {
+				opt, claude, _ := dirs(t)
+				md := filepath.Join(claude, "CLAUDE.md")
+				applyAll(t, opt, p)
+				put(t, md, c.above+heading+markdown(p), 0o600)
+				opt.Write = true
+				if _, err := Revert(p.ID, opt); err != nil || get(t, md) != c.left {
+					t.Fatalf("%v, left %q, want %q", err, get(t, md), c.left)
+				}
+			})
+		}
+	}
+}
+
 // A file apply created is kept, empty, once anything else had changed in it.
 func TestRevertBlockNeverDeletes(t *testing.T) {
 	opt, claude, _ := dirs(t)
