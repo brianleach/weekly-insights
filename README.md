@@ -164,6 +164,7 @@ The whole loop, once the token is set up (see Authentication):
 ```
 weekly-insights week --days 7 --open        # the week's bundle, coach proposals included
 weekly-insights coach --days 7              # the ranked proposals on their own, with IDs
+weekly-insights coach show <id>             # the failed calls behind one of them
 weekly-insights coach apply <id>            # dry run: the exact diff, nothing written
 weekly-insights coach apply <id> --write    # apply it to CLAUDE.md or settings.json
 weekly-insights coach check                 # later weeks: did the fix stick?
@@ -615,6 +616,44 @@ text, a model-drafted badge on the coach page, `"source":"model"` in JSON, and a
 apply, back up, record and revert through the same path as every other proposal,
 and nothing is applied without `coach apply <id> --write`.
 
+#### The moments behind a proposal
+
+```
+weekly-insights coach show 3f9c2a7b1d04
+weekly-insights coach show --project /work/demo-app 9d41e07c2b3a
+```
+
+`coach show <id>` prints every failed call a proposal counted, the oldest first: when and
+in which session, the full command (or the file, URL or pattern another tool was given), the
+error, and what came next, which is what Claude said and the tool it called, or what you
+wrote if you got there first. IDs come from the newest proposals file unless
+`--proposals FILE` names one, suppressed ones included.
+
+```
+[3f9c2a7b1d04] R5 Check paths first  (new)
+   target:   claude_md
+   evidence: rests on 1 of 12 sessions; 2026-01-10: 3
+   change:   - Check that a path exists before reading or running it, and prefer absolute paths.
+
+1. 2026-01-08 10:01 UTC  session aaaaaaaa-1111-4111-8111-111111111111  in /work/demo-app
+   Claude ran Bash:
+      cat config/dev.yaml
+   it failed with:
+      cat: config/dev.yaml: No such file or directory
+   next, Claude said:
+      Let me see what is there.
+   next, Claude ran Bash:
+      ls config
+```
+
+It opens R3, R4 and R5, the rules that count failed calls. R1, R2 and model-drafted (M1)
+proposals are refused for now. An error or a message over
+2000 characters is cut in the middle, and says so; a command never is. The last lines
+compare the moments found with the count in the proposal and name the sessions whose
+transcript is gone. It reads the transcripts of the sessions the proposal names, writes
+nothing and sends nothing, but it prints them as they are, so a secret in a command is
+printed too.
+
 #### Applying and reverting a proposal
 
 ```
@@ -869,7 +908,7 @@ report and `extract` unless skipped, `progress` only with `--progress`, the coac
 draft only with `--coach-draft`), and the job that `schedule install --write` sets
 up, which is `week --days 7` once a week and so sends what the report and
 `extract` send, never the `progress` memo or a coach draft. Every other command is
-local only: `select`, `failures`, `coach` without `--draft`, `coach apply`, `coach
+local only: `select`, `failures`, `coach` without `--draft`, `coach show`, `coach apply`, `coach
 revert`, `coach check`, `coach history`, `prepare`, `aggregate`, `report`,
 `validate`, `prompt`, `auth` (which talks only to the macOS keychain) and
 `schedule` itself (which runs only `launchctl` or `systemctl`).

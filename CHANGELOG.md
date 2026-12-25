@@ -18,6 +18,9 @@
   gives the base order). A verdict no longer speaks for a fix re-applied or
   reverted since, and an empty `--project` is an error in every `coach` command
   instead of running the global one.
+- `coach show <id>`: the failed calls behind a proposal, read from your own transcripts:
+  the full command, the error and what Claude did next. For R3, R4 and R5, with
+  `--project DIR` for a project's. It writes and sends nothing.
 - `coach --projects`: every project worked on in the window, most avoidable failures
   per session first, each with its top fix and the exact `coach --project` command
   that shows the rest (`--json` for the data). Sessions are grouped by repository, so
