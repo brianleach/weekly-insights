@@ -57,7 +57,7 @@ func TestRewordIsJudgedApart(t *testing.T) {
 
 			reworded := projectNow.Add(time.Hour)
 			h.rewordAt(reworded, id, project)
-			if p := later(); p.Status != coach.StatusAlreadyPresent || p.Next != nil || p.Verdict != nil {
+			if p := later(); p.StatusText() != "already_present, reworded 2026-01-25" || p.Words != "- Look first.\n- Then change it." || p.Next != nil || p.Verdict != nil {
 				t.Errorf("after the rewording %+v", p)
 			}
 			if a, text := h.after(id, project, reworded.Add(time.Minute)); a.Verdict != nil {
@@ -173,6 +173,13 @@ func TestCoachRewordCommand(t *testing.T) {
 			t.Errorf("%q: %v", args, err)
 		}
 	}
+	bad := filepath.Join(t.TempDir(), "bad")
+	writeFile(t, bad, "- Not UTF-8 \xff here.")
+	for _, args := range [][]string{{"--text", "- Not UTF-8 \xff here."}, {"--file", bad}, {"--file", "-"}} {
+		if _, err := reword("- Not UTF-8 \xff here.", append(args, id, "--write")...); err == nil || !strings.Contains(err.Error(), "not valid UTF-8") {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
 	out, err := reword("", id, "--text", "- Other words.")
 	if err != nil || !strings.Contains(out, "\n+- Other words.\n") || !strings.Contains(out, "dry run: nothing was written") {
 		t.Fatalf("dry run: %v\n%s", err, out)
@@ -205,7 +212,7 @@ func TestCoachDoesNotOfferTheFirstWordsAgain(t *testing.T) {
 	if ps := byRule(h.coach("--no-learn"), coach.RuleHarness); len(ps) != 1 || ps[0].Status != coach.StatusAlreadyPresent {
 		t.Errorf("--no-learn %+v", ps)
 	}
-	if ps := byRule(h.coach("--project", h.project), coach.RuleHarness); len(ps) != 1 || ps[0].Status != coach.StatusAlreadyPresent {
+	if ps := byRule(h.coach("--project", h.project), coach.RuleHarness); len(ps) != 1 || ps[0].StatusText() != "already_present, reworded 2026-01-25" {
 		t.Errorf("project run %+v", ps)
 	}
 	md := filepath.Join(h.claude, "CLAUDE.md")
@@ -221,7 +228,7 @@ func TestCoachDoesNotOfferTheFirstWordsAgain(t *testing.T) {
 		t.Errorf("found removed %+v", ps)
 	}
 	writeFile(t, md, reworded)
-	if ps := byRule(h.coach(), coach.RuleHarness); len(ps) != 1 || ps[0].StatusText() != "reword or revert" {
+	if ps := byRule(h.coach(), coach.RuleHarness); len(ps) != 1 || ps[0].StatusText() != "reword or revert, reworded 2026-01-25" {
 		t.Errorf("put back %+v", ps)
 	}
 }

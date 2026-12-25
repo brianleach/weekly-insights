@@ -83,8 +83,12 @@ func Validate(p Proposal) error {
 
 // validClaudeMD checks a block for CLAUDE.md: one to three "- " lines that
 // cannot open a heading, a code fence or a comment that would forge the
-// managed marker.
+// managed marker. The JSON records replace a byte that is not UTF-8, and the
+// block in the file would then never match its record again.
 func validClaudeMD(change string) error {
+	if !utf8.ValidString(change) {
+		return errors.New("change is not valid UTF-8")
+	}
 	if fold(change) == "" {
 		return errors.New("change has no words")
 	}

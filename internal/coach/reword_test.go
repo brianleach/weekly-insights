@@ -149,6 +149,7 @@ func TestRewordRefusesText(t *testing.T) {
 		"- Words.\n## Heading":                 "cannot be used",
 		"- Words.\n\n- After a blank.":         "cannot be used",
 		"- Words <!-- weekly-insights:abc -->": "cannot be used",
+		"- Not UTF-8 \xff here.":               "not valid UTF-8",
 		"-  first":                             "says the same",
 		"- said at the TOP already":            "already elsewhere",
 		"- said at the END already":            "already elsewhere",
@@ -427,6 +428,145 @@ func TestRewordedCountsByItsFirstText(t *testing.T) {
 		wc, err := Measure(rec, s, nil)
 		if err != nil || wc.Count != c.count || wc.Rate != c.rate || TrendMetric(rec) != c.trend {
 			t.Errorf("%s: %+v, %v, trend %q", c.rule, wc, err, TrendMetric(rec))
+		}
+	}
+}
+
+// Text that JSON escapes or that looks odd comes back from the record as it
+// is in the file, so the fix can be reworded and reverted again.
+func TestRewordTextSurvivesTheRecord(t *testing.T) {
+	for _, text := range []string{
+		"- <b> & \"quotes\" and a \\ backslash",
+		"- line\xe2\x80\xa8and\xe2\x80\xa9paragraph separators",
+		"- a replacement \xef\xbf\xbd and a byte order \xef\xbb\xbf mark",
+		"- cafe\xcc\x81 stays decomposed\xc2\xa0here",
+		"- one\r\n- two  \r\n",
+	} {
+		opt, claude, _ := dirs(t)
+		md := filepath.Join(claude, "CLAUDE.md")
+		put(t, md, "# Mine\n", 0o600)
+		applyAll(t, opt, threeFixes[0])
+		opt.Write = true
+		for _, step := range []string{text, "- Again.", text} {
+			if _, err := Reword(threeFixes[0].ID, step, opt); err != nil {
+				t.Fatalf("%q, step %q: %v", text, step, err)
+			}
+		}
+		if _, err := Revert(threeFixes[0].ID, opt); err != nil || get(t, md) != "# Mine\n" {
+			t.Errorf("%q: %v, left %q", text, err, get(t, md))
+		}
+	}
+}
+
+// A story with rewordings ranks as the same story without them: each apply
+// counts once.
+func TestRewordingNeverMovesTheRanking(t *testing.T) {
+	const id, otherID = "aaaaaaaaaaaa", "bbbbbbbbbbbb"
+	reworded := func(at string) Record {
+		d := day(at)
+		r := applyRec(id, RuleHarness, TargetClaudeMD, "2026-11-01", "2026-11-02")
+		r.Action, r.RewordedAt = ActionReworded, &d
+		return r
+	}
+	other := applyRec(otherID, RuleHarness, TargetClaudeMD, "2026-11-01", "2026-11-02")
+	for _, c := range []struct {
+		name     string
+		outcomes []string // the verdict of each wording, "" for none
+		revert   bool
+		want     string
+	}{
+		{"stuck, reworded, stuck", []string{OutcomeStuck, OutcomeStuck}, false, OutcomeStuck},
+		{"four regressed wordings", []string{OutcomeRegressed, OutcomeRegressed, OutcomeRegressed, OutcomeRegressed}, false, OutcomeRegressed},
+		{"regressed, reworded, reverted at once", []string{OutcomeRegressed, ""}, true, OutcomeReverted},
+		{"regressed, reworded, stuck", []string{OutcomeRegressed, OutcomeStuck}, false, OutcomeStuck},
+		{"stuck, reworded, not judged yet", []string{OutcomeStuck, OutcomeNotYet}, false, OutcomeStuck},
+		{"stuck, reworded, never checked", []string{OutcomeStuck, ""}, false, OutcomeStuck},
+		{"never checked, reworded, not judged yet", []string{"", OutcomeNotYet}, false, OutcomeNotYet},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			recs := []Record{applyRec(id, RuleHarness, TargetClaudeMD, "2026-11-01", "2026-11-02"), other}
+			plain := recs[:2:2]
+			var with, without []Verdict
+			for i, o := range c.outcomes {
+				if i > 0 {
+					recs = append(recs, reworded(fmt.Sprintf("2026-11-%02d", 2+7*i)))
+				}
+				if o != "" {
+					with = append(with, verdictAt(id, o, fmt.Sprintf("2026-11-%02d", 3+7*i)))
+				}
+			}
+			if c.revert {
+				r := revertRec(id, RuleHarness, "2026-11-28")
+				recs, plain = append(recs, r), append(plain, r)
+			} else {
+				without = []Verdict{verdictAt(id, c.want, "2026-11-25")}
+			}
+			for _, beside := range []string{"", OutcomeStuck, OutcomeRegressed} {
+				a, b := with[:len(with):len(with)], without[:len(without):len(without)]
+				if beside != "" {
+					v := verdictAt(otherID, beside, "2026-11-09")
+					a, b = append(a, v), append(b, v)
+				}
+				h, p := BuildHistory(recs, a, nil), BuildHistory(plain, b, nil)
+				f, _ := h.ByID(id)
+				if len(f.Outcomes) != 1 || f.Outcomes[c.want] != 1 {
+					t.Errorf("outcomes %v, want one %s", f.Outcomes, c.want)
+				}
+				kind := Kind(RuleHarness, TargetClaudeMD)
+				got, gotOut := learn(&h, id, kind, 100)
+				want, wantOut := learn(&p, id, kind, 100)
+				if !reflect.DeepEqual(got, want) || gotOut != wantOut {
+					t.Errorf("beside %q: %+v, %t\nwithout the rewordings %+v, %t", beside, got, gotOut, want, wantOut)
+				}
+			}
+		})
+	}
+	// Records cut by hand: a rewording with no apply before it.
+	if h := BuildHistory([]Record{reworded("2026-11-09")}, nil, nil); h.Fixes[0].Outcomes[OutcomeUnchecked] != 1 {
+		t.Errorf("%+v", h.Fixes[0])
+	}
+}
+
+// The lists show the words in the file, even when they hold the first ones.
+func TestProposalShowsTheCurrentWords(t *testing.T) {
+	first := threeFixes[0]
+	words := first.Change + " Always."
+	first.Rule, first.Source, first.Metric = RuleDrafted, SourceModel, &Metric{Kind: MetricFriction, Key: "slow"}
+	first.ID = idOf(first)
+	rec := Record{ID: first.ID, Change: words, Original: first.Change, RewordedAt: &rewordNow}
+	res := Propose(Input{ClaudeMD: words, InPlace: map[string]Record{rec.ID: rec}, Drafted: []Proposal{first}})
+	if len(res.Proposals) != 1 || res.Proposals[0].Change != first.Change {
+		t.Fatalf("%+v", res)
+	}
+	const status = "already_present, reworded 2026-12-18"
+	if out := Text(res, "t"); !strings.Contains(out, status) || !strings.Contains(out, "change:   "+words+"\n") {
+		t.Errorf("text\n%s", out)
+	}
+	if page := HTML(res, "t"); !strings.Contains(page, status) || !strings.Contains(page, "<pre>"+words+"</pre>") {
+		t.Errorf("page\n%s", page)
+	}
+	var project strings.Builder
+	writeProject(&project, ProjectRow{Project: "/w", Found: true, Top: &res.Proposals[0]}, nil, "")
+	if !strings.Contains(project.String(), status) || !strings.Contains(project.String(), "<pre>"+words+"</pre>") {
+		t.Errorf("projects page\n%s", project.String())
+	}
+	// A project's own words go before those of a global fix, whatever the IDs.
+	for _, id := range []string{"0", "z"} {
+		if r, _ := rewordedFrom(first, map[string]Record{first.ID: rec, id: {ID: id, Original: first.Change, RewordedAt: &rewordNow}}); r.ID != first.ID {
+			t.Errorf("words of %s", r.ID)
+		}
+	}
+	if out := ShowText(Shown{Proposal: res.Proposals[0]}); !strings.Contains(out, status) || !strings.Contains(out, words) {
+		t.Errorf("show\n%s", out)
+	}
+}
+
+// The verdict table scrolls and shrinks on a phone, as on the projects page.
+func TestCoachPageFitsAPhone(t *testing.T) {
+	page := HTMLWith(Result{}, []Verdict{{ID: "x", Outcome: OutcomeStuck}}, "t")
+	for _, want := range []string{`name="viewport"`, "@media(max-width:600px)", `<div class="scroll"><table>`, "</table></div>"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %q in\n%s", want, page)
 		}
 	}
 }

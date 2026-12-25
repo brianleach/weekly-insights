@@ -231,13 +231,40 @@ func nextCommands(r Record) []string {
 	return []string{"weekly-insights coach reword " + r.ID + project + " --text '- NEW WORDS'", revert}
 }
 
+// rewordedFrom is the fix in the files whose first words are p's: p's own, or
+// for a project a global one.
+func rewordedFrom(p Proposal, inPlace map[string]Record) (Record, bool) {
+	if r := inPlace[p.ID]; r.RewordedAt != nil {
+		return r, true
+	}
+	for _, id := range sortedKeys(inPlace) {
+		if r := inPlace[id]; r.RewordedAt != nil && fold(r.Original) == fold(p.Change) {
+			return r, true
+		}
+	}
+	return Record{}, false
+}
+
 // StatusText is the status as it is printed.
 func (p Proposal) StatusText() string {
+	s := p.Status
 	switch len(p.Next) {
 	case 0:
-		return p.Status
 	case 1:
-		return "revert"
+		s = "revert"
+	default:
+		s = "reword or revert"
 	}
-	return "reword or revert"
+	if p.RewordedAt != nil {
+		s += ", reworded " + p.RewordedAt.Format("2006-01-02")
+	}
+	return s
+}
+
+// words is what the fix says: in the file once reworded, else as proposed.
+func (p Proposal) words() string {
+	if p.Words != "" {
+		return p.Words
+	}
+	return p.Change
 }

@@ -276,13 +276,9 @@ func ProjectsHTML(p ProjectsPage) string {
 	return b.String()
 }
 
-// projectsHead is what the projects page adds to a coach page's head: paths
-// and tables that fit a phone.
-const projectsHead = `<meta name="viewport" content="width=device-width,initial-scale=1">
-<style>h2,p{overflow-wrap:anywhere}h2{margin:2rem 0 .3rem;font-size:1.2rem}h3{margin:1rem 0 .3rem;font-size:1rem}
-h2.group{margin-top:2.5rem;border-top:1px solid #d0d5dd;padding-top:1rem;color:#667085}pre{overflow-wrap:anywhere}
-.scroll{overflow-x:auto}.failed{color:#b42318}
-@media(max-width:600px){td,th{font-size:12px;padding-right:.35rem}}</style>
+// projectsHead is phoneHead with the styles of the projects page.
+const projectsHead = phoneHead + `<style>h2,p{overflow-wrap:anywhere}h2{margin:2rem 0 .3rem;font-size:1.2rem}h3{margin:1rem 0 .3rem;font-size:1rem}
+h2.group{margin-top:2.5rem;border-top:1px solid #d0d5dd;padding-top:1rem;color:#667085}.failed{color:#b42318}</style>
 `
 
 // writeProject is one project of the window: its numbers, the first proposal,
@@ -307,7 +303,7 @@ func writeProject(b *strings.Builder, r ProjectRow, checked []ProjectSection, fl
 			fmt.Fprintf(b, "<p>Applied before, now %s: %s</p>\n", text(t.Verdict.Outcome), text(t.Verdict.Reason))
 		}
 		writeNext(b, *t)
-		fmt.Fprintf(b, "<p>%s</p><pre>%s</pre>\n", text(t.Evidence.Summary()), html.EscapeString(t.Change))
+		fmt.Fprintf(b, "<p>%s</p><pre>%s</pre>\n", text(t.Evidence.Summary()), html.EscapeString(t.words()))
 		if r.Proposals > 1 {
 			fmt.Fprintf(b, "<p class=\"muted\">%d more to propose</p>\n", r.Proposals-1)
 		}
@@ -352,9 +348,7 @@ func datePart(ts string) string { return ts[:len("2006-01-02")] }
 // writeChecked is the verdict table of one directory, or why it has none.
 func writeChecked(b *strings.Builder, s ProjectSection) {
 	if len(s.Verdicts) > 0 {
-		b.WriteString("<div class=\"scroll\">")
 		writeVerdictTable(b, s.Verdicts)
-		b.WriteString("</div>\n")
 	}
 	if s.NotJudged != "" {
 		fmt.Fprintf(b, "<p class=\"muted\">%s</p>\n", text(s.NotJudged))

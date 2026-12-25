@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/brianleach/weekly-insights/internal/failures"
@@ -94,6 +95,10 @@ type Proposal struct {
 	// Next is the commands for a fix of StatusReapplySuggested that is still in
 	// its file, where applying it again does nothing.
 	Next []string `json:"next,omitempty"`
+	// Words is what the file says now for a fix reworded at RewordedAt. Change
+	// stays the text the rule proposes, which the ID is made from.
+	Words      string     `json:"words,omitempty"`
+	RewordedAt *time.Time `json:"reworded_at,omitempty"`
 	// Learning is how the history moved the score, set only when the input
 	// carries a History.
 	Learning *Learning `json:"learning,omitempty"`
@@ -213,10 +218,6 @@ func Propose(in Input) Result {
 		allow[strings.TrimSpace(a)] = true
 	}
 	claudeMD := fold(in.ClaudeMD)
-	for _, r := range in.InPlace {
-		// The rules go on proposing the first words of a reworded fix.
-		claudeMD += "\n" + fold(r.Original)
-	}
 	kept := res.Proposals[:0]
 	var suppressed []Proposal
 	for _, p := range res.Proposals {
@@ -229,7 +230,9 @@ func Propose(in Input) Result {
 		p.Score = p.Evidence.Count * weights[p.Rule]
 		p.Status = StatusNew
 		standing, inPlace := in.InPlace[p.ID]
-		if present(&p, claudeMD, allow) {
+		if r, ok := rewordedFrom(p, in.InPlace); ok {
+			p.Status, p.Words, p.RewordedAt = StatusAlreadyPresent, r.Change, r.RewordedAt
+		} else if present(&p, claudeMD, allow) {
 			p.Status = StatusAlreadyPresent
 		}
 		reapply := false

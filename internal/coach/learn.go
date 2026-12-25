@@ -14,7 +14,8 @@ import (
 //	FactorPct = 100 + StuckBonusPct*stuck - RejectPenaltyPct*(regressed+removed+reverted)
 //	            clamped to [MinFactorPct, MaxFactorPct]
 //
-// where the counts are the kind's decided episodes. Holding is neutral. A
+// where the counts are the kind's decided outcomes, one per apply whatever
+// its rewordings. Holding is neutral. A
 // kind with fewer than MinDecided decided fixes keeps FactorPct 100: one
 // outcome is too small a sample to move anything. There are no decay curves
 // and no stored parameters: the same history gives the same order.

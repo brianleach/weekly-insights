@@ -147,11 +147,12 @@ type Episode struct {
 
 // FixHistory is one proposal ID's track record.
 type FixHistory struct {
-	ID       string         `json:"id"`
-	Rule     string         `json:"rule"`
-	Kind     string         `json:"kind"`
-	Title    string         `json:"title,omitempty"`
-	Episodes []Episode      `json:"episodes"`
+	ID       string    `json:"id"`
+	Rule     string    `json:"rule"`
+	Kind     string    `json:"kind"`
+	Title    string    `json:"title,omitempty"`
+	Episodes []Episode `json:"episodes"`
+	// Outcomes counts one outcome per apply, whatever its rewordings.
 	Outcomes map[string]int `json:"outcomes"`
 	// Latest is the newest verdict of the ID, whatever episode it fell in.
 	Latest *Verdict `json:"latest,omitempty"`
@@ -162,7 +163,7 @@ type FixHistory struct {
 	WeeksIgnored  int      `json:"weeks_ignored"`
 }
 
-// KindHistory sums the episodes of every fix of one kind.
+// KindHistory sums the applies of every fix of one kind.
 type KindHistory struct {
 	Kind         string `json:"kind"`
 	Fixes        int    `json:"fixes"`
@@ -315,8 +316,8 @@ func BuildHistory(recs []Record, verdicts []Verdict, proposed map[string][]strin
 		}
 		f.Kind = KindOf(f.Rule, target, metric)
 		f.Episodes = episodes(rs, vByID[id])
-		for _, e := range f.Episodes {
-			f.Outcomes[e.Outcome]++
+		for _, o := range applyOutcomes(f.Episodes) {
+			f.Outcomes[o]++
 		}
 		for _, v := range vByID[id] {
 			if f.Latest == nil || laterVerdict(v, *f.Latest) {
@@ -354,7 +355,7 @@ func BuildHistory(recs []Record, verdicts []Verdict, proposed map[string][]strin
 	return h
 }
 
-// add counts one fix's episodes into the summary.
+// add counts one fix's applies into the summary.
 func (k *KindHistory) add(f FixHistory) {
 	k.Fixes++
 	k.Stuck += f.Outcomes[OutcomeStuck]
@@ -427,6 +428,30 @@ func episodes(rs []Record, vs []Verdict) []Episode {
 		}
 	}
 	return out
+}
+
+// applyOutcomes is the outcome of each apply: that of its current words, or of
+// the words before them while the current ones have no decided one. So a
+// rewording alone never moves the ranking.
+func applyOutcomes(es []Episode) []string {
+	var out []string
+	for _, e := range es {
+		if n := len(out) - 1; n < 0 || !e.Reworded {
+			out = append(out, e.Outcome)
+		} else if decided(e.Outcome) || !decided(out[n]) {
+			out[n] = e.Outcome
+		}
+	}
+	return out
+}
+
+// decided says whether an outcome says something about the fix.
+func decided(outcome string) bool {
+	switch outcome {
+	case OutcomeStuck, OutcomeHolding, OutcomeRegressed, OutcomeRemoved, OutcomeReverted:
+		return true
+	}
+	return false
 }
 
 // openAt says whether an episode was open at window label l: it started at

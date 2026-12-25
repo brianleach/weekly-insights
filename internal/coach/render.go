@@ -50,7 +50,7 @@ func TextAll(r Result, header string, all bool) string {
 		if p.Learning != nil {
 			fmt.Fprintf(&b, "   learned:  %s\n", p.Learning.Line())
 		}
-		fmt.Fprintf(&b, "   change:   %s\n", p.Change)
+		fmt.Fprintf(&b, "   change:   %s\n", p.words())
 	}
 	switch {
 	case len(r.Suppressed) > 0 && all:
@@ -85,7 +85,7 @@ func HTML(r Result, title string) string { return HTMLWith(r, nil, title) }
 // proposals.
 func HTMLWith(r Result, verdicts []Verdict, title string) string {
 	var b strings.Builder
-	writePageHead(&b, title)
+	writeHead(&b, title, phoneHead)
 	if len(verdicts) > 0 {
 		b.WriteString("<h2>Applied fixes</h2>")
 		writeVerdictTable(&b, verdicts)
@@ -107,7 +107,7 @@ func HTMLWith(r Result, verdicts []Verdict, title string) string {
 		if p.Learning != nil {
 			fmt.Fprintf(&b, "<p class=\"learned\">learned: %s</p>\n", html.EscapeString(p.Learning.Line()))
 		}
-		fmt.Fprintf(&b, "<p>%s</p><pre>%s</pre>\n", html.EscapeString(p.Evidence.Summary()), html.EscapeString(p.Change))
+		fmt.Fprintf(&b, "<p>%s</p><pre>%s</pre>\n", html.EscapeString(p.Evidence.Summary()), html.EscapeString(p.words()))
 	}
 	if len(r.Suppressed) > 0 {
 		fmt.Fprintf(&b, "<details><summary>%d suppressed, still applyable by ID</summary>\n", len(r.Suppressed))
@@ -134,10 +134,14 @@ func writeNext(b *strings.Builder, p Proposal) {
 	}
 }
 
-// writePageHead opens a coach page: the document head, its style and the title.
-func writePageHead(b *strings.Builder, title string) { writeHead(b, title, "") }
+// phoneHead makes the tables of a coach page fit a phone.
+const phoneHead = `<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>pre{overflow-wrap:anywhere}.scroll{overflow-x:auto}
+@media(max-width:600px){td,th{font-size:12px;padding-right:.35rem}}</style>
+`
 
-// writeHead is writePageHead with extra markup at the end of the head.
+// writeHead opens a coach page: the document head, its style, extra markup at
+// the end of the head, and the title.
 func writeHead(b *strings.Builder, title, extra string) {
 	t := html.EscapeString(title)
 	fmt.Fprintf(b, `<!doctype html><html><head><meta charset="utf-8"><title>%s</title>
@@ -150,7 +154,7 @@ pre{background:#f2f4f7;padding:.5rem;white-space:pre-wrap}td,th{padding:.2rem .6
 
 // writeVerdictTable is the applied fixes and their verdicts, one row each.
 func writeVerdictTable(b *strings.Builder, verdicts []Verdict) {
-	b.WriteString("<table><tr><th>Fix</th><th>Applied</th><th>Before</th><th>After</th><th>Verdict</th><th>Why</th></tr>\n")
+	b.WriteString("<div class=\"scroll\"><table><tr><th>Fix</th><th>Applied</th><th>Before</th><th>After</th><th>Verdict</th><th>Why</th></tr>\n")
 	for _, v := range verdicts {
 		name := v.Title
 		if name == "" {
@@ -168,7 +172,7 @@ func writeVerdictTable(b *strings.Builder, verdicts []Verdict) {
 			html.EscapeString(name), html.EscapeString(v.ID), html.EscapeString(v.Rule), badge, v.sinceText(), v.beforeText(), v.afterText(),
 			v.Outcome, why)
 	}
-	b.WriteString("</table>")
+	b.WriteString("</table></div>\n")
 }
 
 // DraftedLine is what the coach page says beside a drafted proposal.

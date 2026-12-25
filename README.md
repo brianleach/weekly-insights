@@ -532,8 +532,9 @@ factor_pct = 100 + 50 * stuck - 50 * (regressed + removed + reverted)
              clamped to [25, 200]
 ```
 
-The counts are the kind's decided episodes, each apply and each rewording counted once; `holding`
-counts as decided and moves nothing. The constants are named in
+The counts are the kind's decided outcomes, one per apply; `holding` counts as decided and moves
+nothing. A reworded fix still counts once, by the verdict of its current words, or by the last one
+before them while they have none, so a rewording alone never moves the rank. The constants are named in
 `internal/coach/learn.go`: `MinDecided` 2, `StuckBonusPct` 50, `RejectPenaltyPct`
 50, `MinFactorPct` 25, `MaxFactorPct` 200, `DemoteAtPct` 50, `RejectLimit` 2 and
 `SuppressKindDecided` 4. Each proposal gets a state:
@@ -557,8 +558,8 @@ suppressed ID when you name it. Every number that moves the rank is printed on a
 (JSON). Nothing is decayed or stored: the same history gives the same order, and
 with no history, or `--no-learn`, the order is the base score's.
 
-A proposal whose text is already in the file is kept, marked `already_present` and
-ranked last. Each proposal's evidence says how many
+A proposal whose text is already in the file, or was reworded there, is kept, marked
+`already_present` and ranked last. Each proposal's evidence says how many
 sessions it rests on. R2 stands down, with the reason printed, when any compared
 window has fewer than 10 substantive sessions or the facet source changed between
 them. R4 never proposes an allow rule for a command containing `rm`, `mv`, `chmod`,
@@ -745,8 +746,8 @@ a changed file that is now a symlink, and a record too old to hold the text of t
 Take such a fix out by hand.
 
 `coach reword <id>` puts other words in place of a `CLAUDE.md` fix and goes on measuring it. The
-words come from `--text` or `--file PATH` (`-` for standard input): 1 to 3 lines that each start
-with `- `. Without `--write` it prints the diff and writes nothing. With it, only the lines of
+words come from `--text` or `--file PATH` (`-` for standard input): 1 to 3 lines of UTF-8 text that
+each start with `- `. Without `--write` it prints the diff and writes nothing. With it, only the lines of
 that fix change. The ID stays, and the comment keeps the day of the apply and gains the day of the
 rewording: `<!-- weekly-insights:<id> 2026-11-30 reworded 2026-12-18 -->`. The file from before is
 kept in `backups` as `CLAUDE.md.before-reword`, and a `reworded` line goes to `applied.jsonl` with
@@ -815,7 +816,8 @@ in events at the latest window's session count.
 A reworded fix is judged by its new words alone: against the baseline from before any fix, on the
 windows that start after the rewording, counting what it was first applied for. The `APPLIED`
 column says `reworded <date>`, and a line under the table, here and in `coach history`, keeps the
-verdict the earlier words ended with. In `checks.jsonl` the ID of a verdict on new words ends in
+verdict the earlier words ended with. The proposals show the words in the file and `reworded <date>`
+(`words` and `reworded_at` in the JSON; `change` stays the text the rule proposes). In `checks.jsonl` the ID of a verdict on new words ends in
 `:reworded`, so that an older version does not take it for the first ones.
 
 When files of a week are missing, the reason and the `incomplete` field of `--json` say how many
