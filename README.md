@@ -171,6 +171,7 @@ weekly-insights coach check                 # later weeks: did the fix stick?
 weekly-insights coach show --after <id>     # what still happened since the fix was applied
 weekly-insights coach reword <id> --text "- ..."   # other words for a fix that does not help (dry run)
 weekly-insights coach accept <id>           # you edited a fix by hand: go on measuring your words (dry run)
+weekly-insights coach track --line "- ..." --for NAME   # does a line you wrote yourself work? (dry run)
 weekly-insights coach history               # what stuck, per fix and per kind of fix
 weekly-insights coach --draft --dry-run     # the exact input a model draft would send; nothing sent
 weekly-insights schedule install            # dry run of a weekly timer that runs week
@@ -178,8 +179,8 @@ weekly-insights schedule install --write    # install it
 ```
 
 `week` and `coach` only read the Claude config directory. Only `coach apply`, `coach revert`
-and `coach reword` with `--write` change it, and only for the IDs you name. `coach accept` only
-reads it. The scheduled run is `week`, so each week's bundle carries new proposals and the `coach check`
+and `coach reword` with `--write` change it, and only for the IDs you name. `coach accept`
+and `coach track` only read it. The scheduled run is `week`, so each week's bundle carries new proposals and the `coach check`
 verdicts on the fixes already applied; it never applies anything. Details:
 [One command for the week](#one-command-for-the-week),
 [Coach](#coach-proposed-changes-to-your-setup),
@@ -788,6 +789,44 @@ read only the global lines, so a project fix never changes their output. In the 
 bundle only `project-check`, `projects` and their `projects.html` read the project lines;
 `coach.html`, the trend page and the `coach-check` step do not. `coach revert`
 without `--project` refuses a project fix and names the command that reverts it.
+
+#### Does a line you wrote yourself work?
+
+```
+weekly-insights coach track --list                    # the problems a line can be tracked for
+weekly-insights coach track --line "- Check that a command exists." --for command_not_found --since 2026-12-06          # dry run
+weekly-insights coach track --line "- Check that a command exists." --for command_not_found --since 2026-12-06 --write  # tracks it
+weekly-insights coach untrack 5b0e1d7a94c2 --write    # stops
+```
+
+`coach track` measures a line of your own `CLAUDE.md`, or with `--project DIR` one of
+`DIR/CLAUDE.md`, like a fix of the coach. It never changes the file. `--for` names something the
+rules R1 to R5 already count; `--list` prints them, and anything else is refused with that list. For
+a denied command it is `'denied:git push'`, for a correction `'correction:YOUR WORDS'`. The gaps
+that model drafts are made for are not on the list.
+
+The line must be there as one whole line, once. Case, spaces and punctuation do not matter, and a
+line in an HTML comment does not count. A line in the block of a coach fix is refused, since
+`coach check` judges that already, and so is a note right under one with no blank line between.
+
+`--since` is the day you added the line, in UTC. The baseline is the last saved 7 day week that
+ended before that day, and the whole weeks from that day on are judged. Without `--since` it is the
+last saved week that has ended, and measuring starts now. The baseline is counted again from that
+week's own sessions, for a project from the project's. `coach track` refuses, and writes nothing,
+when there is no such week, when it has fewer than 10 substantive sessions, or when files of it are
+missing: one transcript is enough, and of the facets at least 10 and half of the week must be there.
+
+`coach check` and `coach history` list these lines apart, as `yours` (`yours` in the JSON too),
+with the verdicts below. They count nowhere else: the ranking, the drafts, `coach history
+--projects` and the pages of `week` do not read them, and `week` does not judge them, so run
+`coach check` for that. A line has no comment to find it by, so when you edit it, it is `not found`
+(`not_found` in the JSON), like one you took out. `coach check` then prints the commands to track
+it as it is now and to stop looking for the old words.
+
+`coach untrack <id>` stops the measuring and leaves the file alone. `coach revert`, `coach reword`
+and `coach accept` refuse such a line: it is your own text. The lines are in
+`~/claude-weekly-insights/coach/tracked.jsonl` and their verdicts in `tracked-checks.jsonl` beside
+it (both 0600). A version from before `coach track` never opens them.
 
 #### Did it stick?
 

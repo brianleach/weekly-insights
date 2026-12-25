@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,9 @@ const (
 	OutcomeRemoved      = "removed"
 	OutcomeEdited       = "edited"
 	OutcomeUnmeasurable = "unmeasurable"
+	// OutcomeNotFound is only for a tracked line, which has no comment to tell
+	// an edit from a removal by.
+	OutcomeNotFound = "not_found"
 )
 
 // StatusReapplySuggested marks a proposal whose earlier fix regressed or was
@@ -67,6 +71,10 @@ type Verdict struct {
 	// Earlier is what became of the words before the last rewording. It is for
 	// showing, and is not saved.
 	Earlier []Episode `json:"earlier,omitempty"`
+	// Yours marks a verdict on a line the person wrote and tracks. Title then
+	// names the problem and AppliedAt is the day the line counts from.
+	Yours bool   `json:"yours,omitempty"`
+	Line  string `json:"line,omitempty"`
 }
 
 // Incomplete is a window with sessions whose files are gone. Of is the files
@@ -92,6 +100,13 @@ type Calls struct {
 // Active is the latest applied or reworded record of every ID not reverted
 // since, in first-applied order.
 func Active(recs []Record) []Record {
+	return slices.DeleteFunc(lastRecords(recs), func(r Record) bool {
+		return r.AppliedAt == nil || (r.Action != ActionApplied && (r.Action != ActionReworded || r.RewordedAt == nil))
+	})
+}
+
+// lastRecords is the last record of every ID, in the order the IDs first came.
+func lastRecords(recs []Record) []Record {
 	last := map[string]Record{}
 	var order []string
 	for _, r := range recs {
@@ -102,11 +117,19 @@ func Active(recs []Record) []Record {
 	}
 	var out []Record
 	for _, id := range order {
-		if r := last[id]; r.AppliedAt != nil && (r.Action == ActionApplied || (r.Action == ActionReworded && r.RewordedAt != nil)) {
-			out = append(out, r)
-		}
+		out = append(out, last[id])
 	}
 	return out
+}
+
+// judgedFrom is the earliest a judged window can start. The day of a tracked
+// line begins at midnight, and the week that ends the day before does so a
+// second earlier, which is when the next one starts.
+func (r Record) judgedFrom() time.Time {
+	if r.Action == ActionTracked {
+		return r.Since().Add(-time.Second)
+	}
+	return r.Since()
 }
 
 // WindowDays is the length of the windows the fix is judged on.
@@ -128,7 +151,7 @@ func JudgedWindows(rec Record, snaps []snapshot.Snapshot) (base *snapshot.Snapsh
 		if s.Window.Label == rec.Label {
 			base = &snaps[i]
 		}
-		if st, ok := windowStart(s); ok && !st.Before(rec.Since()) {
+		if st, ok := windowStart(s); ok && !st.Before(rec.judgedFrom()) {
 			after = append(after, s)
 		}
 	}
@@ -145,6 +168,9 @@ func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) 
 	if rec.Rule == RuleDrafted {
 		v.Metric = rec.Metric
 	}
+	if rec.Action == ActionTracked {
+		v.Yours, v.Line = true, rec.Change
+	}
 	base, after := JudgedWindows(rec, snaps)
 	v.Weeks = len(after)
 	if rec.Baseline != nil && len(rec.Baseline.Weeks) > 0 {
@@ -155,7 +181,9 @@ func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) 
 	v.Present, reason = StillPresent(rec, files)
 	if !v.Present {
 		v.Outcome, v.Reason = OutcomeRemoved, reason
-		if editedWords(rec, files.ClaudeMD) != "" {
+		if v.Yours {
+			v.Outcome = OutcomeNotFound
+		} else if editedWords(rec, files.ClaudeMD) != "" {
 			v.Outcome = OutcomeEdited
 		}
 		return v
@@ -180,6 +208,9 @@ func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) 
 			since = "reworded"
 		}
 		v.Reason = fmt.Sprintf("no complete %dd window since it was %s", rec.WindowDays(), since)
+		if v.Yours {
+			v.Reason = fmt.Sprintf("no complete %dd window since %s", rec.WindowDays(), v.sinceText())
+		}
 		return v
 	}
 	latest := after[len(after)-1]
@@ -283,7 +314,7 @@ func ProjectWindowEnds(rec Record, now time.Time) (base time.Time, after []time.
 		if end.After(now) {
 			return base, after, nil
 		}
-		if !start.Before(rec.Since()) {
+		if !start.Before(rec.judgedFrom()) {
 			after = append(after, end)
 		}
 		start = end
@@ -456,6 +487,12 @@ func afterSep(s, sep string) string {
 // StillPresent says whether the applied change is still in place as recorded,
 // and why not.
 func StillPresent(rec Record, files Files) (bool, string) {
+	if rec.Action == ActionTracked {
+		if lines, _ := likeLine(files.ClaudeMD, rec.Change); len(lines) == 0 {
+			return false, "no whole line of CLAUDE.md says this any more"
+		}
+		return true, ""
+	}
 	if filepath.Base(rec.Target) == "settings.json" {
 		for _, a := range files.Allow {
 			if strings.TrimSpace(a) == rec.Change {

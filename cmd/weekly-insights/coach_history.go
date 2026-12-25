@@ -16,8 +16,8 @@ import (
 // cmdCoachHistory is `coach history`: the track record of every applied fix
 // and every kind of fix, read from coach/applied.jsonl, coach/checks.jsonl
 // and the proposals files. With --project it reads that project's lines and
-// files instead, and with --projects those of every project. It writes
-// nothing anywhere.
+// files instead, and with --projects those of every project. The lines the
+// person tracks come apart, after the fixes. It writes nothing anywhere.
 func cmdCoachHistory(w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("coach history", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "print the history as JSON")
@@ -50,8 +50,15 @@ func cmdCoachHistory(w io.Writer, args []string) error {
 	if err != nil {
 		return err
 	}
+	own, err := coach.OwnLines(reports, project)
+	if err != nil {
+		return err
+	}
 	if *asJSON {
-		b, err := marshalIndent(h)
+		b, err := marshalIndent(struct {
+			coach.History
+			Yours []coach.OwnLine `json:"yours,omitempty"`
+		}{h, own})
 		if err != nil {
 			return err
 		}
@@ -65,7 +72,7 @@ func cmdCoachHistory(w io.Writer, args []string) error {
 			text = "no applied fixes for project " + project + "\n"
 		}
 	}
-	_, err = io.WriteString(w, text)
+	_, err = io.WriteString(w, text+coach.OwnLinesText(own))
 	return err
 }
 

@@ -38,6 +38,12 @@ func cmdCoach(args []string) error {
 	if len(args) > 0 && args[0] == "accept" {
 		return cmdCoachAccept(os.Stdout, args[1:])
 	}
+	if len(args) > 0 && args[0] == "track" {
+		return cmdCoachTrack(os.Stdout, args[1:])
+	}
+	if len(args) > 0 && args[0] == "untrack" {
+		return cmdCoachUntrack(os.Stdout, args[1:])
+	}
 	if len(args) > 0 && args[0] == "check" {
 		return cmdCoachCheck(os.Stdout, args[1:])
 	}

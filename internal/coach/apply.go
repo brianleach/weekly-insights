@@ -84,8 +84,13 @@ type Record struct {
 	AppliedAt  *time.Time `json:"applied_at,omitempty"`
 	RevertedAt *time.Time `json:"reverted_at,omitempty"`
 	RewordedAt *time.Time `json:"reworded_at,omitempty"`
-	Label      string     `json:"label,omitempty"`
-	Days       int        `json:"days,omitempty"`
+	// TrackedAt and UntrackedAt are when coach track and coach untrack ran, in
+	// tracked.jsonl only. There AppliedAt is the day the line counts from,
+	// Title names the problem, Change is the line and Original the rule's text.
+	TrackedAt   *time.Time `json:"tracked_at,omitempty"`
+	UntrackedAt *time.Time `json:"untracked_at,omitempty"`
+	Label       string     `json:"label,omitempty"`
+	Days        int        `json:"days,omitempty"`
 	// Title and Change are the proposal's, so a later check can measure it.
 	Title  string `json:"title,omitempty"`
 	Change string `json:"change,omitempty"`
@@ -435,6 +440,9 @@ func standing(id, verb string, opt Options) (*Record, Outcome, error) {
 			return nil, Outcome{}, fmt.Errorf("%s is a fix for project %s; run coach %s --project %s %s",
 				id, elsewhere.Project, verb, elsewhere.Project, id)
 		}
+		if err := notYours(opt.ReportsDir, id, verb); err != nil {
+			return nil, Outcome{}, err
+		}
 		return nil, Outcome{}, fmt.Errorf("no applied record for %s", id)
 	}
 	if last.Action != ActionApplied && last.Action != ActionReworded {
@@ -486,10 +494,14 @@ func filterRecords(reportsDir, project string) ([]Record, error) {
 
 // allRecords reads every line of applied.jsonl, global and project alike.
 func allRecords(reportsDir string) ([]Record, error) {
+	return readRecords(reportsDir, "applied.jsonl")
+}
+
+func readRecords(reportsDir, name string) ([]Record, error) {
 	if reportsDir == "" {
 		return nil, errors.New("reports directory is empty")
 	}
-	f, err := os.Open(filepath.Join(reportsDir, "coach", "applied.jsonl"))
+	f, err := os.Open(filepath.Join(reportsDir, "coach", name))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -506,7 +518,7 @@ func allRecords(reportsDir string) ([]Record, error) {
 		}
 		var r Record
 		if err := json.Unmarshal(sc.Bytes(), &r); err != nil {
-			return nil, fmt.Errorf("reading applied.jsonl: %w", err)
+			return nil, fmt.Errorf("reading %s: %w", name, err)
 		}
 		out = append(out, r)
 	}

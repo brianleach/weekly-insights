@@ -58,8 +58,12 @@ func cmdCoachCheck(w io.Writer, args []string) error {
 	if err != nil {
 		return err
 	}
+	own, err := runOwnCheck(p, o.Config, reports, cd, project, now)
+	if err != nil {
+		return err
+	}
 	if *asJSON {
-		b, err := marshalIndent(vs)
+		b, err := marshalIndent(append(vs, own...))
 		if err != nil {
 			return err
 		}
@@ -73,7 +77,7 @@ func cmdCoachCheck(w io.Writer, args []string) error {
 			text = "no applied fixes for project " + coach.Printable(project) + "\n"
 		}
 	}
-	_, err = io.WriteString(w, text+afterCommands(fs, project, vs))
+	_, err = io.WriteString(w, text+afterCommands(fs, project, vs)+coach.OwnChecksText(own)+startAgain(fs, project, own))
 	return err
 }
 
@@ -106,6 +110,29 @@ func afterCommands(fs *flag.FlagSet, project string, vs []coach.Verdict) string 
 	return out
 }
 
+// startAgain is a line for every tracked line that is not found, with the
+// commands that track it as it is now and stop looking for the old words.
+func startAgain(fs *flag.FlagSet, project string, own []coach.Verdict) string {
+	scope := ""
+	if project != "" {
+		scope = " --project " + coach.ShellQuote(project)
+	}
+	flags := scope
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "config" || f.Name == "root" || f.Name == "claude-dir" {
+			flags += " --" + f.Name + " " + coach.ShellQuote(f.Value.String())
+		}
+	})
+	out := ""
+	for _, v := range own {
+		if v.Outcome == coach.OutcomeNotFound {
+			out += "not found, edited or taken out; to start again: weekly-insights coach track --line 'THE LINE NOW' --for " +
+				coach.ShellQuote(v.Title) + flags + "\n  and to stop looking for the old one: weekly-insights coach untrack " + v.ID + scope + "\n"
+		}
+	}
+	return out
+}
+
 // runCoachCheck judges every active applied record and appends the verdicts.
 func runCoachCheck(p store.Paths, cfg store.Config, reports, claudeDir string, now time.Time) ([]coach.Verdict, error) {
 	recs, err := coach.Records(reports)
@@ -117,6 +144,43 @@ func runCoachCheck(p store.Paths, cfg store.Config, reports, claudeDir string, n
 		return nil, nil
 	}
 	fillChanges(reports, active)
+	vs, err := judgeGlobal(p, cfg, claudeDir, active, now)
+	if err != nil {
+		return nil, err
+	}
+	if err := coach.AppendChecks(reports, vs); err != nil {
+		return vs, err
+	}
+	all, err := coach.AllVerdicts(reports)
+	coach.AddEarlierWords(vs, recs, all)
+	return vs, err
+}
+
+// runOwnCheck judges the lines the person tracks, in one project or in the
+// global CLAUDE.md, and saves the verdicts apart from those on fixes.
+func runOwnCheck(p store.Paths, cfg store.Config, reports, claudeDir, project string, now time.Time) ([]coach.Verdict, error) {
+	recs, err := coach.TrackedRecords(reports, project)
+	if err != nil {
+		return nil, err
+	}
+	active := coach.ActiveTracked(recs)
+	if len(active) == 0 {
+		return nil, nil
+	}
+	var vs []coach.Verdict
+	if project != "" {
+		vs, err = judgeProject(p, cfg, loadedOnce(p), active, now)
+	} else {
+		vs, err = judgeGlobal(p, cfg, claudeDir, active, now)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return vs, coach.AppendTrackedChecks(reports, vs)
+}
+
+// judgeGlobal judges records against the saved snapshots.
+func judgeGlobal(p store.Paths, cfg store.Config, claudeDir string, recs []coach.Record, now time.Time) ([]coach.Verdict, error) {
 	snaps, err := snapshot.List(p)
 	if err != nil {
 		return nil, err
@@ -125,8 +189,20 @@ func runCoachCheck(p store.Paths, cfg store.Config, reports, claudeDir string, n
 	if err != nil {
 		return nil, err
 	}
+	calls := savedCalls(p, cfg)
+	vs := make([]coach.Verdict, 0, len(recs))
+	for _, rec := range recs {
+		v := coach.Check(rec, snaps, calls, files)
+		v.CheckedAt = now
+		vs = append(vs, v)
+	}
+	return vs, nil
+}
+
+// savedCalls reads the failed calls of a saved snapshot's window, once each.
+func savedCalls(p store.Paths, cfg store.Config) func(snapshot.Snapshot) coach.Calls {
 	cache := map[string]coach.Calls{}
-	calls := func(s snapshot.Snapshot) coach.Calls {
+	return func(s snapshot.Snapshot) coach.Calls {
 		key := fmt.Sprintf("%s/%d", s.Window.Label, s.Window.Days)
 		if c, ok := cache[key]; ok {
 			return c
@@ -137,18 +213,6 @@ func runCoachCheck(p store.Paths, cfg store.Config, reports, claudeDir string, n
 		cache[key] = coach.Calls{Failures: fs, Read: read, Sessions: len(r.Substantive) + goneSessions(s, r)}
 		return cache[key]
 	}
-	vs := make([]coach.Verdict, 0, len(active))
-	for _, rec := range active {
-		v := coach.Check(rec, snaps, calls, files)
-		v.CheckedAt = now
-		vs = append(vs, v)
-	}
-	if err := coach.AppendChecks(reports, vs); err != nil {
-		return vs, err
-	}
-	all, err := coach.AllVerdicts(reports)
-	coach.AddEarlierWords(vs, recs, all)
-	return vs, err
 }
 
 // goneSessions is at most how many sessions saved in s are not in r because
@@ -183,36 +247,9 @@ func runCoachCheckProject(p store.Paths, cfg store.Config, sel selectFunc, repor
 	if err != nil {
 		return nil, err
 	}
-	type built struct {
-		snap  snapshot.Snapshot
-		calls coach.Calls
-	}
-	cache := map[string]built{}
-	key := func(label string, days int) string { return fmt.Sprintf("%s/%d", label, days) }
-	calls := func(s snapshot.Snapshot) coach.Calls {
-		return cache[key(s.Window.Label, s.Window.Days)].calls
-	}
-	vs := []coach.Verdict{}
-	for _, rec := range coach.Active(recs) {
-		v, err := checkProjectFix(rec, now, calls, func(end time.Time) (snapshot.Snapshot, error) {
-			days := rec.WindowDays()
-			k := key(end.Format("2006-01-02"), days)
-			if b, ok := cache[k]; ok {
-				return b.snap, nil
-			}
-			r, err := sel(fixWindow(rec, end, cfg))
-			if err != nil {
-				return snapshot.Snapshot{}, err
-			}
-			fs, read := failures.CollectCounted(p, r.Substantive)
-			cache[k] = built{projectSnapshot(p, days, r, fs), coach.Calls{Failures: fs, Read: read, Sessions: len(r.Substantive)}}
-			return cache[k].snap, nil
-		})
-		if err != nil {
-			return nil, err
-		}
-		v.CheckedAt, v.Project = now, rec.Project
-		vs = append(vs, v)
+	vs, err := judgeProject(p, cfg, sel, coach.Active(recs), now)
+	if err != nil {
+		return nil, err
 	}
 	if err := coach.AppendProjectChecks(reports, project, vs); err != nil {
 		return vs, err
@@ -220,6 +257,57 @@ func runCoachCheckProject(p store.Paths, cfg store.Config, sel selectFunc, repor
 	all, err := coach.AllProjectVerdicts(reports, project)
 	coach.AddEarlierWords(vs, recs, all)
 	return vs, err
+}
+
+// judgeProject judges records of one project against its own windows.
+func judgeProject(p store.Paths, cfg store.Config, sel selectFunc, recs []coach.Record, now time.Time) ([]coach.Verdict, error) {
+	w := projectWindows{p: p, cfg: cfg, sel: sel, built: map[string]builtWindow{}}
+	vs := []coach.Verdict{}
+	for _, rec := range recs {
+		v, err := checkProjectFix(rec, now, w.calls, func(end time.Time) (snapshot.Snapshot, error) { return w.build(rec, end) })
+		if err != nil {
+			return nil, err
+		}
+		v.CheckedAt, v.Project = now, rec.Project
+		vs = append(vs, v)
+	}
+	return vs, nil
+}
+
+// projectWindows builds the windows of one project, each once.
+type projectWindows struct {
+	p     store.Paths
+	cfg   store.Config
+	sel   selectFunc
+	built map[string]builtWindow
+}
+
+type builtWindow struct {
+	snap  snapshot.Snapshot
+	calls coach.Calls
+}
+
+func windowKey(label string, days int) string { return fmt.Sprintf("%s/%d", label, days) }
+
+// calls is the failed calls of a window that was built.
+func (w projectWindows) calls(s snapshot.Snapshot) coach.Calls {
+	return w.built[windowKey(s.Window.Label, s.Window.Days)].calls
+}
+
+// build is the window of rec's project that ends at end.
+func (w projectWindows) build(rec coach.Record, end time.Time) (snapshot.Snapshot, error) {
+	days := rec.WindowDays()
+	k := windowKey(end.Format("2006-01-02"), days)
+	if b, ok := w.built[k]; ok {
+		return b.snap, nil
+	}
+	r, err := w.sel(fixWindow(rec, end, w.cfg))
+	if err != nil {
+		return snapshot.Snapshot{}, err
+	}
+	fs, read := failures.CollectCounted(w.p, r.Substantive)
+	w.built[k] = builtWindow{projectSnapshot(w.p, days, r, fs), coach.Calls{Failures: fs, Read: read, Sessions: len(r.Substantive)}}
+	return w.built[k].snap, nil
 }
 
 // checkProjectFix judges one project record. snap builds the project's window
