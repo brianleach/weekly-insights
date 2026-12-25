@@ -116,7 +116,8 @@ func showProposal(paths store.Paths, p coach.Proposal) (coach.Shown, error) {
 		}
 	}
 	if bySession {
-		return s, showSessions(paths, &s, label)
+		err = showSessions(paths, &s, label)
+		return s, err
 	}
 	for _, session := range p.Evidence.SessionIDs {
 		ids, files := failures.Transcripts(paths, session)
