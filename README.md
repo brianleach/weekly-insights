@@ -624,7 +624,8 @@ weekly-insights coach show --project /work/demo-app 9d41e07c2b3a
 ```
 
 `coach show <id>` opens any proposal, so you can judge it before you apply it. IDs come from
-the newest proposals file unless `--proposals FILE` names one, suppressed ones included.
+the newest proposals file unless `--proposals FILE` names one, suppressed ones included. After
+`coach --root DIR`, give `coach show` the same `--root DIR`.
 
 For R3, R4, R5 and a fix drafted (M1) for a kind of failure it prints every failed call the
 proposal counted, the oldest first: when and in which session, the full command (or the file,

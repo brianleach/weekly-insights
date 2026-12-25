@@ -24,6 +24,7 @@ func cmdCoachShow(w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("coach show", flag.ContinueOnError)
 	proposals := fs.String("proposals", "", "proposals file (default the newest under ~/claude-weekly-insights/coach, or under coach/projects/<key> with --project)")
 	projectFlag := fs.String("project", "", "show a proposal for DIR/CLAUDE.md, from coach --project DIR")
+	root := fs.String("root", "", "override the usage-data directory (for testing), as given to coach")
 	var ids []string
 	for {
 		if err := fs.Parse(args); err != nil {
@@ -39,11 +40,14 @@ func cmdCoachShow(w io.Writer, args []string) error {
 		return err
 	}
 	if len(ids) != 1 {
-		return errors.New("usage: weekly-insights coach show <id> [--project DIR] [--proposals FILE]")
+		return errors.New("usage: weekly-insights coach show <id> [--project DIR] [--proposals FILE] [--root DIR]")
 	}
 	paths, err := store.DefaultPaths()
 	if err != nil {
 		return err
+	}
+	if *root != "" {
+		paths.Root = *root
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {

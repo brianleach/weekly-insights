@@ -234,6 +234,22 @@ func TestCoachShowFrictionFromWhatIsLeft(t *testing.T) {
 	}
 }
 
+// TestCoachShowReadsTheRootOfTheCoach keeps the caches outside the default
+// place, as coach --root does.
+func TestCoachShowReadsTheRootOfTheCoach(t *testing.T) {
+	h := risingFriction(t)
+	h.facets(41, map[string]any{"friction_counts": map[string]int{"unverified_claim": 1}, "friction_detail": "Said it was done."})
+	moved := filepath.Join(h.home, "usage")
+	if err := os.Rename(h.root, moved); err != nil {
+		t.Fatal(err)
+	}
+	h.root = moved
+	id := byRule(h.coach(), coach.RuleFriction)[0].ID
+	if out, err := show(id, "--root", moved); err != nil || !strings.Contains(out, "Said it was done.") || strings.Contains(out, "no facets left") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
 // TestCoachShowNeedsSessions strips the IDs, as a file from before they were
 // saved.
 func TestCoachShowNeedsSessions(t *testing.T) {
