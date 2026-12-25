@@ -765,15 +765,16 @@ allow rule cannot be reworded: revert it and apply another.
 
 `coach accept <id>` takes the words you gave a `CLAUDE.md` fix in your own editor as the fix. It
 prints the words on record and the lines it takes to be the fix now: from the fix's comment to the
-next blank line, coach comment or heading. A note of your own right under the fix, with no blank
-line between, is part of that. With `--write` it appends a `reworded` line with `by_hand` to
-`applied.jsonl` and never changes `CLAUDE.md`, so the comment there keeps its old day. When you made
-the edit is not known, so only weeks that start after accepting count for the new words. Then
-`coach revert` and `coach reword` work on them.
+next blank line, coach comment or heading (`#` or underlined). A note of your own right under the
+fix, with no blank line between, is part of that. With `--write` it appends a `reworded` line with
+`by_hand` to `applied.jsonl` and never changes `CLAUDE.md`, so the comment there keeps its old day.
+When you made the edit is not known, so only weeks that start after accepting count for the new
+words. Then `coach revert` and `coach reword` work on them.
 
 It refuses, and writes nothing, when the comment is missing, there twice or changed, when no words
-are under it or nothing changed, for an allow rule, and for words that hold a code fence, an HTML
-comment marker, a control character (Windows line ends too) or a byte that is not UTF-8.
+are under it or nothing changed, for an allow rule, and for words that hold a code fence, a
+`<details>` block, an HTML comment marker, a control character (Windows line ends too) or a byte
+that is not UTF-8.
 
 A version from before `coach reword` does not judge or revert a reworded fix. It calls the fix
 already reverted, may propose its first words again, and leaves the file alone. A version with

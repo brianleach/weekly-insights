@@ -23,6 +23,8 @@ func TestAcceptAnEdit(t *testing.T) {
 		"a note right under it":     {block, block + "  My note.\n", p.Change + "\n  My note.", ""},
 		"a note after a blank line": {block, comment + "\n- Mine.\n\nMy note.\n", "- Mine.", "\nMy note.\n"},
 		"a heading right under it":  {block, comment + "\n- Mine.\n### Later\n", "- Mine.", "### Later\n"},
+		"an indented heading":       {block, comment + "\n- Mine.\n   # Later\n", "- Mine.", "   # Later\n"},
+		"an underlined heading":     {block, comment + "\n- Mine.\nLater\n===\n", "- Mine.", "Later\n===\n"},
 		"a hashtag is no heading":   {block, comment + "\n- Mine.\n#later\n", "- Mine.\n#later", ""},
 		"a fix right under it":      {block + "\n", comment + "\n- Mine.\n", "- Mine.", ""},
 	} {
@@ -163,6 +165,8 @@ func TestAcceptRefusesBlock(t *testing.T) {
 		"a terminal escape":          {comment + "\n- Mine \x1b[2J.\n", "a control character", OutcomeEdited},
 		"a code fence":               {comment + "\n- Mine.\n```\nx\n\ny\n```\n", "a code fence", OutcomeEdited},
 		"another code fence":         {comment + "\n- Mine.\n~~~\nx\n\ny\n~~~\n", "a code fence", OutcomeEdited},
+		"a details block":            {comment + "\n- Mine.\n<details>\n<summary>x</summary>\n\ny\n</details>\n", "a <details> block", OutcomeEdited},
+		"the end of a details block": {comment + "\n- Mine.\n</DETAILS>\n", "a <details> block", OutcomeEdited},
 		"a comment that goes on":     {comment + "\n- Mine.\n<!-- x\n\ny -->\n", "an HTML comment marker", OutcomeEdited},
 		"the end of another comment": {comment + "\n- Mine -->.\n", "an HTML comment marker", OutcomeEdited},
 	} {
@@ -177,6 +181,28 @@ func TestAcceptRefusesBlock(t *testing.T) {
 				t.Errorf("check %+v, want %s", v, c.outcome)
 			}
 		})
+	}
+}
+
+// Where a block ends, by what is right under its words.
+func TestBlockEnds(t *testing.T) {
+	for under, ends := range map[string]bool{
+		"\nx": true, " \t\nx": true, "<!-- weekly-insights:b 2026-11-30 -->\n": true,
+		"# One\n": true, "###### Six\n": true, "#\tTab\n": true, "##": true, "##\n": true, "##\r\n": true,
+		" # One\n": true, "  ## Two\n": true, "   ### Three\n": true, "   ##": true,
+		"Title\n===\n": true, "Title\n---": true, "Title\r\n  =  \r\n": true,
+		"####### Seven\n": false, "#######": false, "#tag\n": false, "    # Four spaces\n": false,
+		"Text\n": false, "Text\n===x\n": false, "Text\n    ===\n": false, "Text\n=-=\n": false, "---\n": false,
+		"- Item\n---\n": false, "2. Item\n---\n": false, "  more\n---\n": false, "> quote\n---\n": false,
+	} {
+		block := "<!-- weekly-insights:a 2026-11-30 -->\n- Mine.\n"
+		want := block
+		if !ends {
+			want += under
+		}
+		if b := blockOf("# Top\n\n"+block+under, "a"); b.text != want {
+			t.Errorf("under %q the block is %q", under, b.text)
+		}
 	}
 }
 
@@ -289,6 +315,49 @@ func TestEditedNeverCounts(t *testing.T) {
 	}
 	if last, _ := latest([]Verdict{regressed, edited}, nil); last[id].Outcome != OutcomeRegressed {
 		t.Errorf("latest %+v", last[id])
+	}
+}
+
+// A check from before `edited` called the edit removed. Once it is accepted that
+// counts for nothing, and a draft is not sent as rejected.
+func TestAcceptedEditWasNotRemoved(t *testing.T) {
+	const id = "aaaaaaaaaaaa"
+	m := Metric{Kind: MetricFriction, Key: "slow"}
+	applied := applyRec(id, RuleDrafted, TargetClaudeMD, "2026-11-01", "2026-11-02")
+	applied.Change, applied.Metric = "- Drafted.", &m
+	at := day("2026-11-20")
+	taken := applied.reworded("- By hand.", at)
+	taken.ByHand = true
+	other := taken
+	other.ByHand = false
+	stuck, removed := verdictAt(id, OutcomeStuck, "2026-11-09"), verdictAt(id, OutcomeRemoved, "2026-11-16")
+	for name, c := range map[string]struct {
+		rec  Record
+		vs   []Verdict
+		want string
+	}{
+		"stuck before":              {taken, []Verdict{stuck, removed}, OutcomeStuck},
+		"removed twice":             {taken, []Verdict{stuck, removed, verdictAt(id, OutcomeRemoved, "2026-11-17")}, OutcomeStuck},
+		"nothing before":            {taken, []Verdict{removed}, OutcomeUnchecked},
+		"reworded, not by hand":     {other, []Verdict{stuck, removed}, OutcomeRemoved},
+		"the accepted words, later": {taken, []Verdict{stuck, verdictAt(id, OutcomeRemoved, "2026-11-25")}, OutcomeStuck},
+	} {
+		recs := []Record{applied, c.rec}
+		h := BuildHistory(recs, c.vs, nil)
+		if got := h.Fixes[0].Episodes[0].Outcome; got != c.want {
+			t.Errorf("%s: first words %s, want %s", name, got, c.want)
+		}
+		wantRemoved := 0
+		if name == "reworded, not by hand" || name == "the accepted words, later" {
+			wantRemoved = 1
+		}
+		if k := h.Kinds[0]; k.Removed != wantRemoved || (c.want == OutcomeStuck && wantRemoved == 0 && k.Stuck != 1) {
+			t.Errorf("%s: kind %+v", name, k)
+		}
+		gaps, _ := WithDraftHistory([]Gap{{Key: MetricFriction + ":slow", Metric: m}}, recs, h)
+		if rejected := len(gaps) == 1 && len(gaps[0].Rejected) > 0; rejected != (c.want == OutcomeRemoved) {
+			t.Errorf("%s: gaps %+v", name, gaps)
+		}
 	}
 }
 

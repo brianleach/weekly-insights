@@ -3,6 +3,7 @@ package coach
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -83,6 +84,8 @@ func validByHand(block string) error {
 		return errors.New("its block holds a control character, as Windows line ends do")
 	case strings.Contains(words, "```") || strings.Contains(words, "~~~"):
 		return errors.New("its words hold a code fence, which may go on after them")
+	case detailsTag.MatchString(words):
+		return errors.New("its words hold a <details> block, which may go on after them")
 	case strings.Contains(words, "<!--") || strings.Contains(words, "-->"):
 		return errors.New("its words hold an HTML comment marker")
 	}
@@ -109,7 +112,7 @@ func blockOf(cur, id string) foundBlock {
 		}
 		b.comments++
 		b.start, b.end = i, i+1
-		for b.end < len(b.lines) && !endsBlock(b.lines[b.end]) {
+		for b.end < len(b.lines) && !endsBlock(b.lines[b.end:]) {
 			b.end++
 		}
 		text.WriteString(strings.Join(b.lines[b.start:b.end], ""))
@@ -118,11 +121,20 @@ func blockOf(cur, id string) foundBlock {
 	return b
 }
 
-func endsBlock(line string) bool {
-	title := strings.TrimLeft(line, "#")
-	n := len(line) - len(title)
-	return isBlank(line) || strings.Contains(line, managedPrefix) ||
-		(n > 0 && n <= 6 && strings.TrimLeft(title, " \t\r\n") != title)
+var (
+	detailsTag = regexp.MustCompile(`(?i)</?details`)
+	// Headings as Markdown has them, indented by up to 3 spaces.
+	heading   = regexp.MustCompile(`^ {0,3}#{1,6}([ \t\r\n]|$)`)
+	underline = regexp.MustCompile(`^ {0,3}(=+|-+)[ \t\r\n]*$`)
+	// A line under one of these is a rule or more text, not its underline.
+	noTitle = regexp.MustCompile(`^([ \t>]|[-+*][ \t]|[0-9]+[.)][ \t])`)
+)
+
+// endsBlock says whether the first of lines is no part of the block above it.
+func endsBlock(lines []string) bool {
+	line := lines[0]
+	return isBlank(line) || strings.Contains(line, managedPrefix) || heading.MatchString(line) ||
+		(len(lines) > 1 && underline.MatchString(lines[1]) && !noTitle.MatchString(line))
 }
 
 // editedWords is the words under the comment of a fix when a person changed

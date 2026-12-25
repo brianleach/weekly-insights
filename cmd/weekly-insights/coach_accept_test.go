@@ -137,10 +137,10 @@ func TestCoachAcceptCommand(t *testing.T) {
 			t.Errorf("%q: %v", args, err)
 		}
 	}
-	if _, err := accept(id, "--project", ""); err == nil {
-		t.Error("an empty --project was accepted")
-	}
 	writeFile(t, md, strings.Replace(readFile(t, md), "- Read a file", "- Always read a file", 1))
+	if _, err := accept(id, "--project", ""); err == nil || err.Error() != "--project needs a directory" {
+		t.Errorf("an empty --project: %v", err)
+	}
 	var check bytes.Buffer
 	if err := cmdCoachCheck(&check, []string{"--root", h.root, "--claude-dir", h.claude}); err != nil {
 		t.Fatal(err)

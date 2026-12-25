@@ -374,10 +374,12 @@ func (k *KindHistory) add(f FixHistory) {
 // episodes walks one ID's records in time order. An apply opens an episode
 // and closes any open one, and so does a rewording, which leaves the words
 // before it the verdict they had; a revert closes the open one. An apply
-// without a time is skipped, as Active skips it.
+// without a time is skipped, as Active skips it. Words edited by hand and
+// accepted were never removed: a check from before `edited` calls them that.
 func episodes(rs []Record, vs []Verdict) []Episode {
 	out := []Episode{}
 	open := -1
+	edited := map[int]bool{}
 	closeOpen := func(at time.Time, reverted bool) {
 		if open < 0 {
 			return
@@ -398,6 +400,7 @@ func episodes(rs []Record, vs []Verdict) []Episode {
 			out = append(out, Episode{AppliedAt: r.AppliedAt.UTC(), Label: r.Label})
 			open = len(out) - 1
 		case r.Action == ActionReworded && r.RewordedAt != nil:
+			edited[open] = r.ByHand
 			closeOpen(*r.RewordedAt, false)
 			out = append(out, Episode{AppliedAt: r.RewordedAt.UTC(), Reworded: true, Label: r.Label})
 			open = len(out) - 1
@@ -411,6 +414,9 @@ func episodes(rs []Record, vs []Verdict) []Episode {
 		var best, measured *Verdict
 		for _, v := range vs {
 			if v.CheckedAt.Before(e.AppliedAt) || (e.ClosedAt != nil && !v.CheckedAt.Before(*e.ClosedAt)) {
+				continue
+			}
+			if edited[i] && v.Outcome == OutcomeRemoved {
 				continue
 			}
 			v := v
