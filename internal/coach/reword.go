@@ -231,11 +231,11 @@ func nextCommands(r Record) []string {
 	return []string{"weekly-insights coach reword " + r.ID + project + " --text '- NEW WORDS'", revert}
 }
 
-// rewordedFrom is the fix in the files whose first words are p's: p's own, or
-// for a project a global one.
+// rewordedFrom is the reworded fix in the files whose first words are p's:
+// p's own, or for a project without one a global one.
 func rewordedFrom(p Proposal, inPlace map[string]Record) (Record, bool) {
-	if r := inPlace[p.ID]; r.RewordedAt != nil {
-		return r, true
+	if r, ok := inPlace[p.ID]; ok {
+		return r, r.RewordedAt != nil
 	}
 	for _, id := range sortedKeys(inPlace) {
 		if r := inPlace[id]; r.RewordedAt != nil && fold(r.Original) == fold(p.Change) {

@@ -358,6 +358,9 @@ func TestRewordedDraftIsNotSent(t *testing.T) {
 	if len(gaps) != 1 || gaps[0].Worked != "" || !reflect.DeepEqual(gaps[0].Rejected, []string{"- Drafted line."}) {
 		t.Errorf("gaps %+v", gaps)
 	}
+	if h.Drafted.Stuck != 1 || h.Drafted.Regressed != 0 {
+		t.Errorf("the ranking counts %+v", h.Drafted)
+	}
 }
 
 // An apply, a rewording and a revert of one second keep their order.
@@ -568,5 +571,20 @@ func TestCoachPageFitsAPhone(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("no %q in\n%s", want, page)
 		}
+	}
+}
+
+// Rewording the global fix says nothing about a project's own fix with the
+// first words still in its file.
+func TestGlobalRewordingLeavesAProjectsFix(t *testing.T) {
+	own := threeFixes[0]
+	own.Rule, own.Source, own.Metric = RuleDrafted, SourceModel, &Metric{Kind: MetricFriction, Key: "slow"}
+	own.ID = idOf(own)
+	res := Propose(Input{ClaudeMD: own.Change, Drafted: []Proposal{own}, InPlace: map[string]Record{
+		own.ID:   {ID: own.ID, Change: own.Change},
+		"global": {ID: "global", Change: "- Other.", Original: own.Change, RewordedAt: &rewordNow},
+	}})
+	if len(res.Proposals) != 1 || res.Proposals[0].Words != "" || res.Proposals[0].StatusText() != StatusAlreadyPresent {
+		t.Errorf("%+v", res.Proposals)
 	}
 }
