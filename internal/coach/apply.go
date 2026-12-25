@@ -63,6 +63,9 @@ type Outcome struct {
 	Diff string
 	// Note says why nothing changes.
 	Note string
+	// BlockOnly says the revert takes out this fix and leaves the rest of a
+	// file that changed since.
+	BlockOnly bool
 	// Backup and SHA256 are set once a change is written.
 	Backup string
 	SHA256 string
@@ -85,7 +88,8 @@ type Record struct {
 	// later run can compare against them. Quotes and session IDs are left out.
 	Baseline *Evidence `json:"baseline,omitempty"`
 	// Backup is the file as it was before the write; empty when apply created
-	// the file. AppliedCopy is the file right after the write.
+	// the file. A revert that restores a backup names that one again.
+	// AppliedCopy is the file right after an apply.
 	Backup      string `json:"backup,omitempty"`
 	AppliedCopy string `json:"applied_copy,omitempty"`
 	// SHA256 is the target's hash after this action; empty when it removed it.
@@ -344,9 +348,10 @@ func applyOne(p Proposal, opt Options, now time.Time) (Outcome, error) {
 	})
 }
 
-// Revert undoes the last apply of id. It restores the backup (or removes a
-// file apply created) only while the target still hashes to what apply
-// wrote; after any other edit it refuses and shows that edit. With
+// Revert undoes the last apply of id. While the target still hashes to what
+// apply wrote it restores the backup (or removes a file apply created); once
+// anything else in the file changed it takes out this fix alone, and refuses
+// when the fix itself is not as apply left it. With
 // opt.Project it reverts only that project's fixes, and only while the
 // project's CLAUDE.md still resolves to the file the record names.
 func Revert(id string, opt Options) (Outcome, error) {
@@ -389,10 +394,11 @@ func Revert(id string, opt Options) (Outcome, error) {
 	if err != nil {
 		return o, err
 	}
-	if !exists || hashHex(cur) != last.SHA256 {
-		applied, _ := os.ReadFile(last.AppliedCopy)
-		return o, fmt.Errorf("refusing to revert %s: %s changed after it was applied; the edits since:\n%s",
-			id, last.Target, unifiedDiff("applied", "current", applied, cur))
+	if !exists {
+		return o, fmt.Errorf("refusing to revert %s: %s changed after it was applied; the edits since:\n%s", id, last.Target, editsSince(*last, nil))
+	}
+	if hashHex(cur) != last.SHA256 {
+		return revertBlock(o, *last, cur, mode, opt)
 	}
 	var want []byte
 	to := "b/" + filepath.Base(last.Target)
@@ -600,18 +606,13 @@ func readTarget(path string) ([]byte, os.FileMode, bool, error) {
 // the heading once. Existing text is never edited or reordered; at most a
 // newline is added so the block starts on a line of its own.
 func appendClaudeMD(cur string, p Proposal, day string) ([]byte, string) {
-	marker := "<!-- weekly-insights:" + p.ID + " "
-	if strings.Contains(cur, marker) {
+	if strings.Contains(cur, managedMarker(p.ID)) {
 		return nil, "already applied: CLAUDE.md carries its marker"
 	}
 	if f := fold(p.Change); f != "" && strings.Contains(fold(cur), f) {
 		return nil, "already present: CLAUDE.md already has this text"
 	}
-	tag := ""
-	if p.Rule == RuleDrafted {
-		tag = " model-drafted"
-	}
-	block := marker + day + tag + " -->\n" + strings.TrimRight(p.Change, "\n") + "\n"
+	block := managedBlock(p.ID, p.Rule, day, p.Change)
 	at := managedEnd(cur)
 	if at < 0 {
 		if cur != "" {
@@ -626,6 +627,25 @@ func appendClaudeMD(cur string, p Proposal, day string) ([]byte, string) {
 	return []byte(s), ""
 }
 
+// managedMarker opens the comment above the block of the fix with this ID.
+func managedMarker(id string) string {
+	return "<!-- weekly-insights:" + id + " "
+}
+
+// managedBlock is what apply writes for one fix: its comment, then its change.
+func managedBlock(id, rule, day, change string) string {
+	tag := ""
+	if rule == RuleDrafted {
+		tag = " model-drafted"
+	}
+	return managedMarker(id) + day + tag + " -->\n" + strings.TrimRight(change, "\n") + "\n"
+}
+
+// endsManagedSection says whether line is a level 1 or 2 heading.
+func endsManagedSection(line string) bool {
+	return strings.HasPrefix(line, "# ") || strings.HasPrefix(line, "## ")
+}
+
 // managedEnd is where the managed section ends: the start of the next level
 // 1 or 2 heading after it, else the end of the file. It is -1 when the file
 // has no managed heading.
@@ -637,7 +657,7 @@ func managedEnd(s string) int {
 			next = off + i + 1
 		}
 		line := strings.TrimRight(s[off:next], "\r\n")
-		if found && (strings.HasPrefix(line, "# ") || strings.HasPrefix(line, "## ")) {
+		if found && endsManagedSection(line) {
 			return off
 		}
 		if line == ManagedHeading {

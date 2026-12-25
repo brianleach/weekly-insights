@@ -54,6 +54,9 @@
 - `schedule status` says how the last weekly run went: when it finished, its failed steps, and
   whether a run was missed or stopped early (`--json` for the data). It exits 1 when something
   went wrong.
+- `coach revert <id>` takes back any one fix, in any order, after other fixes were applied or
+  you edited the rest of the file. It takes out that fix only, keeps a copy of the file from
+  before, and still refuses when the fix itself was edited.
 
 ## v0.2.0
 

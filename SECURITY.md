@@ -21,6 +21,10 @@
   is written 0600 like the rest of the bundle. A project's `CLAUDE.md` is written only by
   `coach apply --project DIR --write` and its `coach revert --project DIR --write`, which resolve DIR first and
   refuse a target that is or reaches the global `CLAUDE.md` or leaves DIR.
+  `coach revert --write`, global or project, takes one fix out of a `CLAUDE.md` or
+  `settings.json` that changed since the apply. It keeps a 0600 copy of the file from before
+  under the reports directory, and refuses a target that is now a symlink or a fix that
+  is not as applied.
   `coach check --project DIR` opens no `CLAUDE.md` but the target file recorded at
   apply time, judges from that project's sessions only, and sends nothing. If that
   target was later replaced by a symlink, the check reads the file it points to, the

@@ -490,7 +490,7 @@ reads `DIR/CLAUDE.md` and writes nothing to DIR.
 
 `coach apply --project DIR <id>` and `coach revert --project DIR <id>` then work
 like the global ones (see Applying and reverting a proposal below): a dry run
-unless `--write`, a backup, a record and a hash-checked revert. They load the
+unless `--write`, a backup, a record and a revert that takes back that one fix. They load the
 newest proposals file for DIR (or the one `--proposals` names, which must be for
 DIR), and write only `DIR/CLAUDE.md` and the reports directory. DIR is resolved
 first, and the write is refused before any diff when DIR is missing, not a
@@ -721,10 +721,24 @@ line is appended to `~/claude-weekly-insights/coach/applied.jsonl`: the ID, rule
 target, time, the snapshot label the proposal came from, its evidence numbers, the
 backup path, and the SHA-256 of the file after the write.
 
-`coach revert <id> --write` restores that backup (or removes the file, if apply
-created it) only while the file still has the recorded hash. If you edited it since,
-revert refuses and prints your edits, so nothing of yours is lost; it then appends a
-`reverted` line to `applied.jsonl`.
+`coach revert <id> --write` takes back that one fix, in any order, and appends a
+`reverted` line to `applied.jsonl`. While the file still has the recorded hash it
+restores that backup (or removes the file, if apply created it). Once anything else in
+the file changed, another fix or a line of your own, it takes out this fix only and
+says so:
+
+- from `CLAUDE.md`, the fix's comment, the lines under it and the blank line above, and
+  the `## From weekly-insights coach` heading when nothing else is under it. The file is
+  never removed this way, even when nothing is left in it.
+- from `settings.json`, the one entry in `permissions.allow`. An empty `allow` stays.
+
+The file is first copied to the same kind of `backups` directory, as
+`CLAUDE.md.before-revert` or `settings.json.before-revert`, and the path is printed. Revert
+refuses, shows why and writes nothing when the fix itself is not as applied: a line of it
+was reworded, a line was added directly under it, its comment is missing or there twice,
+the rule is not listed exactly once, or `settings.json` is not valid JSON. It also refuses
+a changed file that is now a symlink, and a record too old to hold the text of the fix.
+Take such a fix out by hand.
 
 A project fix's lines in `applied.jsonl` also carry `project`, the DIR its
 proposal names, and their `target` is the resolved path of `DIR/CLAUDE.md`. `coach
