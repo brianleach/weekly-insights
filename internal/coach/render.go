@@ -33,7 +33,7 @@ func TextAll(r Result, header string, all bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  %d proposal(s)\n", header, len(r.Proposals))
 	for i, p := range r.Proposals {
-		fmt.Fprintf(&b, "\n%d. [%s] %s%s %s  (score %d, risk %s, %s)\n", i+1, p.ID, p.Rule, draftedTag(p), p.Title, p.Score, p.Risk, p.Status)
+		fmt.Fprintf(&b, "\n%d. [%s] %s%s %s  (score %d, risk %s, %s)\n", i+1, p.ID, p.Rule, draftedTag(p), p.Title, p.Score, p.Risk, p.StatusText())
 		fmt.Fprintf(&b, "   target:   %s\n   evidence: %s\n", targetLine(p), p.Evidence.Summary())
 		if len(p.Evidence.SessionIDs) > 0 {
 			fmt.Fprintf(&b, "   sessions: %s\n", strings.Join(p.Evidence.SessionIDs, ", "))
@@ -43,6 +43,9 @@ func TextAll(r Result, header string, all bool) string {
 		}
 		if p.Verdict != nil {
 			fmt.Fprintf(&b, "   verdict:  %s, %s\n", p.Verdict.Outcome, p.Verdict.Reason)
+		}
+		for _, c := range p.Next {
+			fmt.Fprintf(&b, "   next:     %s\n", c)
 		}
 		if p.Learning != nil {
 			fmt.Fprintf(&b, "   learned:  %s\n", p.Learning.Line())
@@ -93,13 +96,14 @@ func HTMLWith(r Result, verdicts []Verdict, title string) string {
 	}
 	for i, p := range r.Proposals {
 		fmt.Fprintf(&b, "<h2>%d. %s</h2><p class=\"muted\">%s &middot; %s &middot; target %s &middot; score %d &middot; risk %s &middot; %s</p>\n",
-			i+1, html.EscapeString(p.Title), p.ID, p.Rule, p.Target, p.Score, html.EscapeString(p.Risk), p.Status)
+			i+1, html.EscapeString(p.Title), p.ID, p.Rule, p.Target, p.Score, html.EscapeString(p.Risk), p.StatusText())
 		if p.Source == SourceModel {
 			b.WriteString("<p><span class=\"badge\">model-drafted</span> " + DraftedLine + "</p>\n")
 		}
 		if p.Verdict != nil {
 			fmt.Fprintf(&b, "<p>Applied before, now %s: %s</p>\n", p.Verdict.Outcome, html.EscapeString(p.Verdict.Reason))
 		}
+		writeNext(&b, p)
 		if p.Learning != nil {
 			fmt.Fprintf(&b, "<p class=\"learned\">learned: %s</p>\n", html.EscapeString(p.Learning.Line()))
 		}
@@ -121,6 +125,13 @@ func HTMLWith(r Result, verdicts []Verdict, title string) string {
 	}
 	b.WriteString("</body></html>\n")
 	return b.String()
+}
+
+// writeNext is the commands for a fix that is still in the file.
+func writeNext(b *strings.Builder, p Proposal) {
+	if len(p.Next) > 0 {
+		fmt.Fprintf(b, "<pre>%s</pre>\n", html.EscapeString(strings.Join(p.Next, "\n")))
+	}
 }
 
 // writePageHead opens a coach page: the document head, its style and the title.
@@ -149,9 +160,13 @@ func writeVerdictTable(b *strings.Builder, verdicts []Verdict) {
 		if v.Rule == RuleDrafted {
 			badge = ` <span class="badge">model-drafted</span>`
 		}
+		why := html.EscapeString(v.Reason)
+		for _, e := range v.Earlier {
+			why += "<br><span class=\"muted\">" + html.EscapeString(e.earlierText()) + "</span>"
+		}
 		fmt.Fprintf(b, "<tr><td>%s <span class=\"muted\">%s %s</span>%s</td><td>%s</td><td>%s</td><td>%s</td><td class=\"verdict\">%s</td><td>%s</td></tr>\n",
-			html.EscapeString(name), html.EscapeString(v.ID), html.EscapeString(v.Rule), badge, v.AppliedAt.Format("2006-01-02"), v.beforeText(), v.afterText(),
-			v.Outcome, html.EscapeString(v.Reason))
+			html.EscapeString(name), html.EscapeString(v.ID), html.EscapeString(v.Rule), badge, v.sinceText(), v.beforeText(), v.afterText(),
+			v.Outcome, why)
 	}
 	b.WriteString("</table>")
 }
@@ -176,11 +191,25 @@ func CheckText(vs []Verdict) string {
 	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "ID\tRULE\tAPPLIED\tWEEKS\tPRESENT\tBEFORE\tAFTER\tOUTCOME\tREASON")
 	for _, v := range vs {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%t\t%s\t%s\t%s\t%s\n", v.ID, v.Rule, v.AppliedAt.Format("2006-01-02"),
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%t\t%s\t%s\t%s\t%s\n", v.ID, v.Rule, v.sinceText(),
 			v.Weeks, v.Present, v.beforeText(), v.afterText(), v.Outcome, v.Reason)
 	}
 	tw.Flush()
+	for _, v := range vs {
+		for _, e := range v.Earlier {
+			fmt.Fprintf(&b, "%s  %s\n", v.ID, e.earlierText())
+		}
+	}
 	return b.String()
+}
+
+// sinceText is the day the words judged were written.
+func (v Verdict) sinceText() string {
+	day := v.AppliedAt.Format("2006-01-02")
+	if v.Reworded {
+		return "reworded " + day
+	}
+	return day
 }
 
 func (v Verdict) beforeText() string {

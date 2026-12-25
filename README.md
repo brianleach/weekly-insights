@@ -169,14 +169,15 @@ weekly-insights coach apply <id>            # dry run: the exact diff, nothing w
 weekly-insights coach apply <id> --write    # apply it to CLAUDE.md or settings.json
 weekly-insights coach check                 # later weeks: did the fix stick?
 weekly-insights coach show --after <id>     # what still happened since the fix was applied
+weekly-insights coach reword <id> --text "- ..."   # other words for a fix that does not help (dry run)
 weekly-insights coach history               # what stuck, per fix and per kind of fix
 weekly-insights coach --draft --dry-run     # the exact input a model draft would send; nothing sent
 weekly-insights schedule install            # dry run of a weekly timer that runs week
 weekly-insights schedule install --write    # install it
 ```
 
-`week` and `coach` only read the Claude config directory. `coach apply --write` is
-the only command that changes it, and only for the IDs you name. The scheduled run
+`week` and `coach` only read the Claude config directory. Only `coach apply`, `coach revert`
+and `coach reword` with `--write` change it, and only for the IDs you name. The scheduled run
 is `week`, so each week's bundle carries new proposals and the `coach check`
 verdicts on the fixes already applied; it never applies anything. Details:
 [One command for the week](#one-command-for-the-week),
@@ -497,7 +498,8 @@ first, and the write is refused before any diff when DIR is missing, not a
 directory, or resolves to the Claude config directory; when `DIR/CLAUDE.md` is a
 symlink that leaves the resolved DIR; or when it is the global `CLAUDE.md` under
 another name (a symlink or a hard link). A project proposal is refused without
-`--project`, and a global one with it.
+`--project`, and a global one with it. `coach reword --project DIR <id>` changes the words of
+a project fix with the same checks of DIR.
 
 `coach check --project DIR` then judges the fixes applied to `DIR/CLAUDE.md` against
 DIR's own later windows (see Did it stick? below).
@@ -530,7 +532,7 @@ factor_pct = 100 + 50 * stuck - 50 * (regressed + removed + reverted)
              clamped to [25, 200]
 ```
 
-The counts are the kind's decided episodes, each apply counted once; `holding`
+The counts are the kind's decided episodes, each apply and each rewording counted once; `holding`
 counts as decided and moves nothing. The constants are named in
 `internal/coach/learn.go`: `MinDecided` 2, `StuckBonusPct` 50, `RejectPenaltyPct`
 50, `MinFactorPct` 25, `MaxFactorPct` 200, `DemoteAtPct` 50, `RejectLimit` 2 and
@@ -690,6 +692,8 @@ weekly-insights coach apply 3f9c2a7b1d04            # dry run: prints the diff, 
 weekly-insights coach apply 3f9c2a7b1d04 --write    # applies it
 weekly-insights coach revert 3f9c2a7b1d04           # dry run of the undo
 weekly-insights coach revert 3f9c2a7b1d04 --write   # undoes it
+weekly-insights coach reword 3f9c2a7b1d04 --text "- Check the path first."           # dry run of new words
+weekly-insights coach reword 3f9c2a7b1d04 --text "- Check the path first." --write   # writes them
 weekly-insights coach apply --project /work/demo-app 9d41e07c2b3a --write    # a project fix
 weekly-insights coach revert --project /work/demo-app 9d41e07c2b3a --write   # undoes it
 ```
@@ -739,6 +743,22 @@ was reworded, a line was added directly under it, its comment is missing or ther
 the rule is not listed exactly once, or `settings.json` is not valid JSON. It also refuses
 a changed file that is now a symlink, and a record too old to hold the text of the fix.
 Take such a fix out by hand.
+
+`coach reword <id>` puts other words in place of a `CLAUDE.md` fix and goes on measuring it. The
+words come from `--text` or `--file PATH` (`-` for standard input): 1 to 3 lines that each start
+with `- `. Without `--write` it prints the diff and writes nothing. With it, only the lines of
+that fix change. The ID stays, and the comment keeps the day of the apply and gains the day of the
+rewording: `<!-- weekly-insights:<id> 2026-11-30 reworded 2026-12-18 -->`. The file from before is
+kept in `backups` as `CLAUDE.md.before-reword`, and a `reworded` line goes to `applied.jsonl` with
+the new text, the first text and the first baseline. `coach revert <id>` then takes the new words
+out; it does not bring the old ones back.
+
+It refuses what revert refuses, and also a text that is empty, holds a heading or a coach comment,
+says the same as now, or is already elsewhere in the file, and a file that changed while it ran. An
+allow rule cannot be reworded: revert it and apply another.
+
+A version from before `coach reword` does not judge or revert a reworded fix. It calls the fix
+already reverted, may propose its first words again, and leaves the file alone.
 
 A project fix's lines in `applied.jsonl` also carry `project`, the DIR its
 proposal names, and their `target` is the resolved path of `DIR/CLAUDE.md`. `coach
@@ -792,6 +812,11 @@ change of 2 events or fewer, or of less than 25 percent of the baseline, is nois
 because a shift of one or two events is not a trend. For R2 the rate shift is counted
 in events at the latest window's session count.
 
+A reworded fix is judged by its new words alone: against the baseline from before any fix, on the
+windows that start after the rewording, counting what it was first applied for. The `APPLIED`
+column says `reworded <date>`, and a line under the table, here and in `coach history`, keeps the
+verdict the earlier words ended with.
+
 When files of a week are missing, the reason and the `incomplete` field of `--json` say how many
 sessions were read of how many there were. A fix that would have regressed whatever the missing
 sessions held is `regressed`. Beyond that, one missing transcript is enough for `unmeasurable`.
@@ -807,7 +832,9 @@ directory and never reapplies or reverts anything. The next `coach` run reads th
 latest verdicts, passing over an `unmeasurable` one when the same apply was `stuck`,
 `holding` or `regressed` before: a stuck fix is not proposed again, and a regressed or
 removed fix that a rule still proposes comes back with status `reapply_suggested` and
-the verdict as its evidence.
+the verdict as its evidence. When such a fix is still in the file, where applying it again does
+nothing, the printed status is `reword or revert`, with both commands (`next` in the JSON); an
+allow rule can only be reverted.
 
 `coach check --project DIR` judges only the fixes applied with `coach apply --project
 DIR`, by the same rules. A project has no saved snapshots, so its windows are built in
@@ -852,7 +879,7 @@ Each group says how many of its transcripts could be read or, for R2 and frictio
 sessions have facets; R1 needs both. When some are gone the line with the count says so too,
 as in `0 moments (5 of 10 sessions read)`. A group with nothing to read says `cannot be shown`,
 never that nothing happened. The head has the fix as applied, whether it is still in its file and the
-latest verdict since the apply. `coach show --after` gives no verdict and writes nothing. It takes
+latest verdict since the apply. For a reworded fix all of it is since the rewording. `coach show --after` gives no verdict and writes nothing. It takes
 `--config`, `--root` and `--claude-dir` as `coach check` does; `--proposals` is an error.
 
 Snapshots record per-session rates (so a busy week is not penalised), the three
@@ -972,15 +999,15 @@ go test ./cmd/weekly-insights -run TestLearnsDemo -v
 | `~/.claude/usage-data/session-meta/` | Claude Code | per-session counters; harvested back, never overwritten |
 | `~/.claude/usage-data/facets/` | Claude Code | cached judgments; harvested back, never overwritten |
 | `~/.claude.json` | Claude Code | account file, copied into the stage |
-| `~/.claude/CLAUDE.md` | you; written only by `coach apply --write` | your global instructions; read by `progress` and **sent to the model**, and read locally by `coach` |
-| `~/.claude/settings.json` | you; written only by `coach apply --write` | read by `coach` for `permissions.allow` |
+| `~/.claude/CLAUDE.md` | you; written only by `coach apply`, `coach revert` and `coach reword` with `--write` | your global instructions; read by `progress` and **sent to the model**, and read locally by `coach` |
+| `~/.claude/settings.json` | you; written only by `coach apply` and `coach revert` with `--write` | read by `coach` for `permissions.allow` |
 | `~/.claude/usage-data/weekly-facets/` | this tool | canonical-vocabulary facets |
 | `~/.claude/usage-data/weekly/` | this tool | snapshots |
 | `~/claude-weekly-insights/` | this tool | weekly reports, the `progress` memo, `week` bundles and `coach/` proposals |
 | `~/claude-weekly-insights/logs/` | this tool | the scheduled run's `week.log` |
 | `~/Library/LaunchAgents/io.github.brianleach.weekly-insights.plist`, `~/.config/systemd/user/weekly-insights.{service,timer}` | this tool; written only by `schedule install --write` | the weekly schedule |
-| `~/claude-weekly-insights/coach/` | this tool | proposals (project ones under `projects/<key>/`), `backups/`, the `applied.jsonl` record of every apply and revert, global and project, the `checks.jsonl` verdict history (a project's own under `projects/<key>/`), and the raw `drafts-*.txt` replies of `coach --draft` |
-| `DIR/CLAUDE.md` | you; written only by `coach apply --project DIR --write` | a project's instructions; read by `coach --project DIR`, written by `coach apply --project DIR --write` and its revert |
+| `~/claude-weekly-insights/coach/` | this tool | proposals (project ones under `projects/<key>/`), `backups/`, the `applied.jsonl` record of every apply, rewording and revert, global and project, the `checks.jsonl` verdict history (a project's own under `projects/<key>/`), and the raw `drafts-*.txt` replies of `coach --draft` |
+| `DIR/CLAUDE.md` | you; written only by `coach apply`, `coach revert` and `coach reword` with `--project DIR --write` | a project's instructions; read by `coach --project DIR` |
 
 Sensitive outputs are written with restrictive permissions: staged transcripts,
 prepared transcripts, reports, snapshots and the progress memo are files of mode
@@ -999,7 +1026,7 @@ draft only with `--coach-draft`), and the job that `schedule install --write` se
 up, which is `week --days 7` once a week and so sends what the report and
 `extract` send, never the `progress` memo or a coach draft. Every other command is
 local only: `select`, `failures`, `coach` without `--draft`, `coach show`, `coach apply`, `coach
-revert`, `coach check`, `coach history`, `prepare`, `aggregate`, `report`,
+revert`, `coach reword`, `coach check`, `coach history`, `prepare`, `aggregate`, `report`,
 `validate`, `prompt`, `auth` (which talks only to the macOS keychain) and
 `schedule` itself (which runs only `launchctl` or `systemctl`).
 

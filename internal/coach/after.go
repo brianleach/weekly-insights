@@ -9,7 +9,7 @@ import (
 	"github.com/brianleach/weekly-insights/internal/failures"
 )
 
-// AppliedFix is the latest apply of id, global or, with project, of that
+// AppliedFix is the latest apply or rewording of id, global or, with project, of that
 // project. A fix never applied, or reverted since, is an error that says which.
 func AppliedFix(reportsDir, project, id string) (Record, error) {
 	recs, err := allRecords(reportsDir)
@@ -96,8 +96,11 @@ type After struct {
 func AfterText(a After) string {
 	var b strings.Builder
 	r := a.Record
-	fmt.Fprintf(&b, "[%s] %s %s\n   applied:  %s\n   file:     %s\n", Printable(r.ID), Printable(r.Rule), Printable(r.Title),
-		timeText(r.AppliedAt.UTC()), Printable(r.Target))
+	fmt.Fprintf(&b, "[%s] %s %s\n   applied:  %s\n", Printable(r.ID), Printable(r.Rule), Printable(r.Title), timeText(r.AppliedAt.UTC()))
+	if r.RewordedAt != nil {
+		fmt.Fprintf(&b, "   reworded: %s, and what follows is since then\n", timeText(r.RewordedAt.UTC()))
+	}
+	fmt.Fprintf(&b, "   file:     %s\n", Printable(r.Target))
 	if a.Present {
 		b.WriteString("   in place: yes\n")
 	} else {
@@ -121,7 +124,7 @@ func AfterText(a After) string {
 
 // Proposal is the part of the fix's proposal that says what it counts.
 func (r Record) Proposal() Proposal {
-	return Proposal{Rule: r.Rule, Change: r.Change, Metric: r.Metric}
+	return Proposal{Rule: r.Rule, Change: r.measured(), Metric: r.Metric}
 }
 
 func writeGroup(b *strings.Builder, a After, g AfterGroup, label string) {

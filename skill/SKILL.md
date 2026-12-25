@@ -40,6 +40,7 @@ weekly-insights coach --days 7          # ranked proposals with IDs; reads only
 weekly-insights coach show <id>         # what is behind any proposal: the failed calls, your corrections with the turn before, or the sessions with that friction; reads only
 weekly-insights coach apply <id>        # dry run: prints the exact diff
 weekly-insights coach revert <id>       # dry run: takes back that one fix, the rest of the file stays
+weekly-insights coach reword <id> --text "- ..."  # dry run: other words for that fix, still measured (--project DIR for a project's)
 weekly-insights coach check             # verdicts on fixes already applied, with the next command for each that regressed
 weekly-insights coach show --after <id>  # what still happened since a fix was applied (--project DIR for a project's); reads only
 weekly-insights coach history           # what stuck, per fix and per kind; reads only
@@ -58,10 +59,13 @@ suggest to reword, drop or keep it. `cannot be shown` means the files are gone, 
 To drop it, `coach revert <id>` takes back that one fix, whatever was applied or written elsewhere in
 the file since; without `--write` it prints the exact diff. If it refuses because the fix itself was
 edited, show the user the difference it prints and leave the file to them.
+To reword it, agree on the words with the user first, then `coach reword <id> --text "- ..."`: 1 to 3
+lines that each start with `- `. The old words keep their verdict and the new ones are judged by
+the weeks after them. An allow rule cannot be reworded.
 
 Show the user the dry-run diff. **Never run `coach apply <id> --write` (or
-`coach revert <id> --write`, `coach apply --project DIR <id> --write` or
-`coach revert --project DIR <id> --write`) unless the user has said yes to that
+`coach revert <id> --write`, `coach reword <id> --write`, or any of the three with
+`--project DIR`) unless the user has said yes to that
 specific ID in this conversation.** It edits their global CLAUDE.md or
 settings.json, or the project's DIR/CLAUDE.md. A yes to one
 ID is not a yes to others.

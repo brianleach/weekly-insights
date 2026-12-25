@@ -302,10 +302,11 @@ func writeProject(b *strings.Builder, r ProjectRow, checked []ProjectSection, fl
 	default:
 		t := r.Top
 		fmt.Fprintf(b, "<h3>%s <span class=\"muted\">%s %s &middot; %s</span></h3>\n",
-			text(t.Title), text(t.ID), text(t.Rule), text(t.Status))
+			text(t.Title), text(t.ID), text(t.Rule), text(t.StatusText()))
 		if t.Verdict != nil {
 			fmt.Fprintf(b, "<p>Applied before, now %s: %s</p>\n", text(t.Verdict.Outcome), text(t.Verdict.Reason))
 		}
+		writeNext(b, *t)
 		fmt.Fprintf(b, "<p>%s</p><pre>%s</pre>\n", text(t.Evidence.Summary()), html.EscapeString(t.Change))
 		if r.Proposals > 1 {
 			fmt.Fprintf(b, "<p class=\"muted\">%d more to propose</p>\n", r.Proposals-1)

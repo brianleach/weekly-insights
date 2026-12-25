@@ -57,6 +57,9 @@ func readVerdicts(path string) ([]Verdict, error) {
 		if err := json.Unmarshal(sc.Bytes(), &v); err != nil {
 			return nil, fmt.Errorf("reading checks.jsonl: %w", err)
 		}
+		if v.Reworded {
+			v.ID = strings.TrimSuffix(v.ID, rewordedID)
+		}
 		out = append(out, v)
 	}
 	return out, sc.Err()
@@ -126,10 +129,12 @@ func KindOf(rule, target string, m *Metric) string {
 	return Kind(rule, target)
 }
 
-// Episode is one apply of a fix, closed by the next revert or apply of the
-// same ID.
+// Episode is one apply of a fix or one rewording of it, closed by the next
+// revert, rewording or apply of the same ID.
 type Episode struct {
 	AppliedAt time.Time `json:"applied_at"`
+	// Reworded says a rewording opened it, at AppliedAt.
+	Reworded bool `json:"reworded,omitempty"`
 	// Label is the window of the proposals the apply came from.
 	Label    string     `json:"label,omitempty"`
 	ClosedAt *time.Time `json:"closed_at,omitempty"`
@@ -211,15 +216,38 @@ func (h History) ByKind(kind string) (KindHistory, bool) {
 	return KindHistory{}, false
 }
 
-// recordTime is when a record happened: applied_at or reverted_at.
+// recordTime is when a record happened: applied_at, reworded_at or reverted_at.
 func recordTime(r Record) time.Time {
 	switch {
 	case r.Action == ActionApplied && r.AppliedAt != nil:
 		return *r.AppliedAt
 	case r.Action == ActionReverted && r.RevertedAt != nil:
 		return *r.RevertedAt
+	case r.Action == ActionReworded && r.RewordedAt != nil:
+		return *r.RewordedAt
 	}
 	return time.Time{}
+}
+
+// actionOrder is the order actions of the same moment happened in.
+var actionOrder = map[string]int{ActionApplied: 0, ActionReworded: 1, ActionReverted: 2}
+
+// sortRecords puts the records of one ID in the order they happened, whatever
+// order they were read in.
+func sortRecords(rs []Record) {
+	sort.SliceStable(rs, func(i, j int) bool {
+		ti, tj := recordTime(rs[i]), recordTime(rs[j])
+		if !ti.Equal(tj) {
+			return ti.Before(tj)
+		}
+		if rs[i].Action != rs[j].Action {
+			return actionOrder[rs[i].Action] < actionOrder[rs[j].Action]
+		}
+		if rs[i].Label != rs[j].Label {
+			return rs[i].Label < rs[j].Label
+		}
+		return rs[i].SHA256 < rs[j].SHA256
+	})
 }
 
 // targetOf is the proposal target a record wrote. A project's CLAUDE.md has
@@ -263,19 +291,7 @@ func BuildHistory(recs []Record, verdicts []Verdict, proposed map[string][]strin
 	h := History{Fixes: []FixHistory{}, Kinds: []KindHistory{}, Drafted: KindHistory{Kind: RuleDrafted}}
 	for _, id := range sortedKeys(byID) {
 		rs := append([]Record(nil), byID[id]...)
-		sort.SliceStable(rs, func(i, j int) bool {
-			ti, tj := recordTime(rs[i]), recordTime(rs[j])
-			if !ti.Equal(tj) {
-				return ti.Before(tj)
-			}
-			if rs[i].Action != rs[j].Action {
-				return rs[i].Action < rs[j].Action
-			}
-			if rs[i].Label != rs[j].Label {
-				return rs[i].Label < rs[j].Label
-			}
-			return rs[i].SHA256 < rs[j].SHA256
-		})
+		sortRecords(rs)
 		f := FixHistory{ID: id, Episodes: []Episode{}, Outcomes: map[string]int{}, WeeksProposed: []string{}}
 		target := ""
 		var metric *Metric
@@ -353,8 +369,9 @@ func (k *KindHistory) add(f FixHistory) {
 }
 
 // episodes walks one ID's records in time order. An apply opens an episode
-// and closes any open one; a revert closes the open one. An apply without a
-// time is skipped, as Active skips it.
+// and closes any open one, and so does a rewording, which leaves the words
+// before it the verdict they had; a revert closes the open one. An apply
+// without a time is skipped, as Active skips it.
 func episodes(rs []Record, vs []Verdict) []Episode {
 	out := []Episode{}
 	open := -1
@@ -376,6 +393,10 @@ func episodes(rs []Record, vs []Verdict) []Episode {
 		case r.Action == ActionApplied && r.AppliedAt != nil:
 			closeOpen(*r.AppliedAt, false)
 			out = append(out, Episode{AppliedAt: r.AppliedAt.UTC(), Label: r.Label})
+			open = len(out) - 1
+		case r.Action == ActionReworded && r.RewordedAt != nil:
+			closeOpen(*r.RewordedAt, false)
+			out = append(out, Episode{AppliedAt: r.RewordedAt.UTC(), Reworded: true, Label: r.Label})
 			open = len(out) - 1
 		}
 	}
@@ -435,6 +456,17 @@ func (f FixHistory) lastOutcome() string {
 	return "-"
 }
 
+// applies is how many of the fix's episodes are applies, not rewordings.
+func (f FixHistory) applies() int {
+	n := 0
+	for _, e := range f.Episodes {
+		if !e.Reworded {
+			n++
+		}
+	}
+	return n
+}
+
 const kindColumns = "KIND\tFIXES\tDECIDED\tSTUCK\tHOLDING\tREGRESSED\tREMOVED\tREVERTED\tOTHER"
 
 // counts is the kind's cells under kindColumns, after its name.
@@ -471,6 +503,17 @@ func HistoryText(h History) string {
 			len(f.WeeksProposed), f.WeeksIgnored)
 	}
 	tw.Flush()
+	sep := "\n"
+	for _, f := range h.Fixes {
+		for i, e := range f.Episodes {
+			if i+1 < len(f.Episodes) && f.Episodes[i+1].Reworded {
+				fmt.Fprintf(&b, "%s%s  %s\n", sep, f.ID, e.earlierText())
+				sep = ""
+			} else if e.Reworded {
+				fmt.Fprintf(&b, "%s  reworded %s: %s\n", f.ID, e.AppliedAt.Format("2006-01-02"), e.outcomeText())
+			}
+		}
+	}
 	b.WriteString("\nOTHER counts not_yet, unmeasurable and unchecked. WEEKS IGNORED is shown, never scored.\n")
 	return b.String()
 }
@@ -609,7 +652,7 @@ func ProjectsHistoryText(h ProjectsHistory) string {
 				title = "-"
 			}
 			fmt.Fprintf(tw, "  %s\t%s\t%s\tapplied %s\n", Printable(f.ID), Printable(title), Printable(f.lastOutcome()),
-				plural(len(f.Episodes), "time", "times"))
+				plural(f.applies(), "time", "times"))
 		}
 		tw.Flush()
 		b.WriteString("\n")

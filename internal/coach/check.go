@@ -42,11 +42,14 @@ type Files struct {
 
 // Verdict is one applied fix judged against the windows after it.
 type Verdict struct {
-	CheckedAt time.Time   `json:"checked_at"`
-	ID        string      `json:"id"`
-	Rule      string      `json:"rule"`
-	Title     string      `json:"title,omitempty"`
+	CheckedAt time.Time `json:"checked_at"`
+	ID        string    `json:"id"`
+	Rule      string    `json:"rule"`
+	Title     string    `json:"title,omitempty"`
+	// AppliedAt is when the words judged were written: the apply, or the last
+	// rewording when Reworded is set.
 	AppliedAt time.Time   `json:"applied_at"`
+	Reworded  bool        `json:"reworded,omitempty"`
 	Weeks     int         `json:"weeks_observed"`
 	Present   bool        `json:"present"`
 	Before    *WeekCount  `json:"before,omitempty"`
@@ -60,6 +63,9 @@ type Verdict struct {
 	Project string `json:"project,omitempty"`
 	// Incomplete are the windows of After whose count is missing sessions.
 	Incomplete []Incomplete `json:"incomplete,omitempty"`
+	// Earlier is what became of the words before the last rewording. It is for
+	// showing, and is not saved.
+	Earlier []Episode `json:"earlier,omitempty"`
 }
 
 // Incomplete is a window with sessions whose files are gone. Of is the files
@@ -82,8 +88,8 @@ type Calls struct {
 	Read, Sessions int
 }
 
-// Active is the latest applied record of every ID not reverted since, in
-// first-applied order.
+// Active is the latest applied or reworded record of every ID not reverted
+// since, in first-applied order.
 func Active(recs []Record) []Record {
 	last := map[string]Record{}
 	var order []string
@@ -95,7 +101,7 @@ func Active(recs []Record) []Record {
 	}
 	var out []Record
 	for _, id := range order {
-		if r := last[id]; r.Action == ActionApplied && r.AppliedAt != nil {
+		if r := last[id]; r.AppliedAt != nil && (r.Action == ActionApplied || (r.Action == ActionReworded && r.RewordedAt != nil)) {
 			out = append(out, r)
 		}
 	}
@@ -112,7 +118,7 @@ func (r Record) WindowDays() int {
 
 // JudgedWindows picks the windows a fix is judged on: base, the one its
 // proposal came from, nil when snaps does not hold it, and after, those of the
-// same length that start at or after the apply.
+// same length that start at or after the apply, or the last rewording.
 func JudgedWindows(rec Record, snaps []snapshot.Snapshot) (base *snapshot.Snapshot, after []snapshot.Snapshot) {
 	for i, s := range snaps {
 		if s.Window.Days != rec.WindowDays() {
@@ -121,7 +127,7 @@ func JudgedWindows(rec Record, snaps []snapshot.Snapshot) (base *snapshot.Snapsh
 		if s.Window.Label == rec.Label {
 			base = &snaps[i]
 		}
-		if st, ok := windowStart(s); ok && !st.Before(*rec.AppliedAt) {
+		if st, ok := windowStart(s); ok && !st.Before(rec.Since()) {
 			after = append(after, s)
 		}
 	}
@@ -134,7 +140,7 @@ func JudgedWindows(rec Record, snaps []snapshot.Snapshot) (base *snapshot.Snapsh
 // window's failures and is called only for a fix that counts them. Check never
 // reads a file itself.
 func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) Calls, files Files) Verdict {
-	v := Verdict{ID: rec.ID, Rule: rec.Rule, Title: rec.Title, AppliedAt: *rec.AppliedAt}
+	v := Verdict{ID: rec.ID, Rule: rec.Rule, Title: rec.Title, AppliedAt: rec.Since(), Reworded: rec.RewordedAt != nil}
 	if rec.Rule == RuleDrafted {
 		v.Metric = rec.Metric
 	}
@@ -165,7 +171,11 @@ func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) 
 	}
 	if len(after) == 0 {
 		v.Outcome = OutcomeNotYet
-		v.Reason = fmt.Sprintf("no complete %dd window since it was applied", rec.WindowDays())
+		since := "applied"
+		if v.Reworded {
+			since = "reworded"
+		}
+		v.Reason = fmt.Sprintf("no complete %dd window since it was %s", rec.WindowDays(), since)
 		return v
 	}
 	latest := after[len(after)-1]
@@ -248,7 +258,7 @@ const maxWindowDays = 3660
 
 // ProjectWindowEnds is where the windows a project fix is judged on end: base,
 // the end of the day its label names (what --end means), and after, one end
-// per whole window length later whose window starts at or after the apply and
+// per whole window length later whose window starts at or after rec.Since and
 // is complete at now, oldest first. Project windows have no saved snapshots,
 // so the caller builds them from these.
 func ProjectWindowEnds(rec Record, now time.Time) (base time.Time, after []time.Time, err error) {
@@ -269,7 +279,7 @@ func ProjectWindowEnds(rec Record, now time.Time) (base time.Time, after []time.
 		if end.After(now) {
 			return base, after, nil
 		}
-		if !start.Before(*rec.AppliedAt) {
+		if !start.Before(rec.Since()) {
 			after = append(after, end)
 		}
 		start = end
@@ -327,7 +337,7 @@ func Measure(rec Record, s snapshot.Snapshot, fails func(snapshot.Snapshot) []fa
 		wc.Count = len(quotes)
 	case RuleFriction:
 		for _, fr := range frictionRates {
-			if fold(fr.change) == fold(rec.Change) {
+			if fold(fr.change) == fold(rec.measured()) {
 				wc.Count, wc.Rate = s.Sessions.Substantive, s.Rates[fr.key]
 				return wc, nil
 			}
@@ -340,7 +350,7 @@ func Measure(rec Record, s snapshot.Snapshot, fails func(snapshot.Snapshot) []fa
 			wc.Rate = math.Round(100*float64(s.Friction[m.Key])/float64(max(s.Sessions.WithFacets, 1))) / 100
 			return wc, nil
 		}
-		match, err := failureMatch(rec.Rule, rec.Change, rec.Metric)
+		match, err := failureMatch(rec.Rule, rec.measured(), rec.Metric)
 		if err != nil {
 			return wc, err
 		}
@@ -359,7 +369,7 @@ func Measure(rec Record, s snapshot.Snapshot, fails func(snapshot.Snapshot) []fa
 // RepeatedQuotes is the quotes of s that repeat the correction an R1 fix is
 // about, by the short ID of their session.
 func RepeatedQuotes(rec Record, s snapshot.Snapshot) (map[string][]string, error) {
-	q, err := strconv.Unquote(strings.TrimSpace(afterSep(rec.Change, ": ")))
+	q, err := strconv.Unquote(strings.TrimSpace(afterSep(rec.measured(), ": ")))
 	if err != nil || fold(q) == "" {
 		return nil, errors.New("the change names no correction quote")
 	}
@@ -479,8 +489,19 @@ func windowStart(s snapshot.Snapshot) (time.Time, bool) {
 // AppendChecks appends one line per verdict to <reportsDir>/coach/checks.jsonl.
 // Earlier lines are never rewritten, so the verdict history is kept.
 func AppendChecks(reportsDir string, vs []Verdict) error {
+	return appendVerdicts(reportsDir, "checks.jsonl", vs)
+}
+
+// rewordedID ends the saved ID of a verdict on new words. A binary from before
+// coach reword knows only the first words, and would take it for theirs.
+const rewordedID = ":reworded"
+
+func appendVerdicts(reportsDir, name string, vs []Verdict) error {
 	for _, v := range vs {
-		if err := appendJSONL(reportsDir, "checks.jsonl", v); err != nil {
+		if v.Reworded {
+			v.ID += rewordedID
+		}
+		if err := appendJSONL(reportsDir, name, v); err != nil {
 			return err
 		}
 	}
@@ -503,12 +524,7 @@ func AppendProjectChecks(reportsDir, project string, vs []Verdict) error {
 	if err != nil {
 		return err
 	}
-	for _, v := range vs {
-		if err := appendJSONL(reportsDir, name, v); err != nil {
-			return err
-		}
-	}
-	return nil
+	return appendVerdicts(reportsDir, name, vs)
 }
 
 // LatestVerdicts reads checks.jsonl and returns the newest verdict per ID,
@@ -560,7 +576,7 @@ func TrendMetric(rec Record) string {
 		return snapshot.RateFrictionPerSession
 	case RuleFriction:
 		for _, fr := range frictionRates {
-			if fold(fr.change) == fold(rec.Change) {
+			if fold(fr.change) == fold(rec.measured()) {
 				return fr.key
 			}
 		}

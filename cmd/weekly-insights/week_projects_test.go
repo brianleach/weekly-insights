@@ -197,7 +197,7 @@ func TestWeekProjectsPageMatchesCoachProjects(t *testing.T) {
 		for _, x := range []string{
 			fmt.Sprintf("<b>%s avoidable failures per session</b> &middot; %s &middot; %d failed calls, %d avoidable",
 				rate, plural(r.Sessions, "session", "sessions"), r.Failures, r.Avoidable),
-			"<h3>" + r.Top.Title + " <span class=\"muted\">" + r.Top.ID + " " + r.Top.Rule + " &middot; " + r.Top.Status + "</span></h3>",
+			"<h3>" + r.Top.Title + " <span class=\"muted\">" + r.Top.ID + " " + r.Top.Rule + " &middot; " + r.Top.StatusText() + "</span></h3>",
 			"<p>" + r.Top.Evidence.Summary() + "</p><pre>" + html.EscapeString(r.Top.Change) + "</pre>",
 		} {
 			if !strings.Contains(s, x) {

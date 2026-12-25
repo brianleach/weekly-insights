@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"time"
@@ -30,6 +31,9 @@ import (
 func cmdCoach(args []string) error {
 	if len(args) > 0 && (args[0] == "apply" || args[0] == "revert") {
 		return cmdCoachApply(os.Stdout, args[0], args[1:])
+	}
+	if len(args) > 0 && args[0] == "reword" {
+		return cmdCoachReword(os.Stdout, os.Stdin, args[1:])
 	}
 	if len(args) > 0 && args[0] == "check" {
 		return cmdCoachCheck(os.Stdout, args[1:])
@@ -260,11 +264,19 @@ func coachRun(p store.Paths, o window.Options, r window.Result, fails []failures
 	if err != nil {
 		return coach.Result{}, err
 	}
+	recs, err := coach.Records(reportsDir)
+	if err != nil {
+		if learn {
+			return coach.Result{}, err
+		}
+		notes = append(notes, fmt.Sprintf("a reworded fix may be proposed again, as the applied fixes could not be read: %v", err))
+	}
 	in := coach.Input{Current: *cur, Previous: snaps, Failures: fails, ClaudeMD: files.ClaudeMD, Allow: files.Allow,
-		FrictionSessions: snapshot.FrictionSessions(r.Substantive)}
+		FrictionSessions: snapshot.FrictionSessions(r.Substantive), InPlace: coach.InPlace(recs, files)}
 	if in.Verdicts, err = coach.LatestVerdicts(reportsDir); err != nil {
 		return coach.Result{}, err
 	}
+	coach.DropReplacedWords(in.Verdicts, recs)
 	if learn {
 		h, err := loadHistory(reportsDir)
 		if err != nil {
@@ -512,11 +524,17 @@ func coachProjectRun(p store.Paths, o window.Options, r window.Result, fails []f
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return coach.Result{}, earlier, projectError{err}
 	}
+	global, err := coach.Records(reportsDir)
+	if err != nil {
+		return coach.Result{}, nil, err
+	}
 	in := coach.Input{Current: cur, Previous: prev, Failures: fails, ClaudeMD: string(md) + "\n" + files.ClaudeMD,
-		Project: o.Project, FrictionSessions: snapshot.FrictionSessions(r.Substantive)}
+		Project: o.Project, FrictionSessions: snapshot.FrictionSessions(r.Substantive),
+		InPlace: coach.InPlace(global, files)}
 	if in.Verdicts, err = coach.LatestVerdicts(reportsDir); err != nil {
 		return coach.Result{}, nil, err
 	}
+	coach.DropReplacedWords(in.Verdicts, global)
 	own, err := coach.LatestProjectVerdicts(reportsDir, o.Project)
 	if err != nil {
 		return coach.Result{}, earlier, projectError{err}
@@ -525,10 +543,11 @@ func coachProjectRun(p store.Paths, o window.Options, r window.Result, fails []f
 	if err != nil {
 		return coach.Result{}, nil, err
 	}
-	// A verdict from before a revert or a later apply says nothing about the
+	maps.Copy(in.InPlace, coach.InPlace(recs, coach.Files{ClaudeMD: string(md)}))
+	// A verdict from before a revert, a rewording or a later apply says nothing about the
 	// fix as it stands now.
 	for _, rec := range coach.Active(recs) {
-		if v, ok := own[rec.ID]; ok && !v.CheckedAt.Before(*rec.AppliedAt) {
+		if v, ok := own[rec.ID]; ok && !v.CheckedAt.Before(rec.Since()) {
 			in.Verdicts[rec.ID] = v
 		}
 	}

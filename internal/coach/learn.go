@@ -104,7 +104,7 @@ func learn(h *History, id, kind string, base int) (Learning, bool) {
 		l.KindTally = tally(k)
 	}
 	if f, ok := h.ByID(id); ok {
-		l.FixTally = FixTally{Episodes: len(f.Episodes), Rejections: f.Outcomes[OutcomeReverted] + f.Outcomes[OutcomeRemoved]}
+		l.FixTally = FixTally{Episodes: f.applies(), Rejections: f.Outcomes[OutcomeReverted] + f.Outcomes[OutcomeRemoved]}
 	}
 	k := l.KindTally
 	f, moved := factorPct(k)

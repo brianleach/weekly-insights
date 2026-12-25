@@ -16,12 +16,8 @@ import (
 // rec's fix out of cur and leaves every other byte of it. It refuses, before
 // any write, unless the fix is there once and exactly as apply wrote it.
 func revertBlock(o Outcome, rec Record, cur []byte, mode os.FileMode, opt Options) (Outcome, error) {
-	// The hash no longer vouches for this file, and the write below would
-	// replace a link with a copy.
-	if fi, err := os.Lstat(rec.Target); err != nil {
-		return o, err
-	} else if fi.Mode()&fs.ModeSymlink != 0 {
-		return o, fmt.Errorf("refusing to revert %s: %s is now a symlink", rec.ID, rec.Target)
+	if err := notSymlink(rec.Target); err != nil {
+		return o, fmt.Errorf("refusing to revert %s: %w", rec.ID, err)
 	}
 	if rec.Change == "" || rec.AppliedAt == nil {
 		return o, fmt.Errorf("refusing to revert %s: %s changed after it was applied, and its record is too old to say which lines are the fix; the edits since:\n%s",
@@ -63,20 +59,28 @@ func revertBlock(o Outcome, rec Record, cur []byte, mode os.FileMode, opt Option
 	})
 }
 
+// notSymlink refuses a recorded target that became a link since: a write
+// would replace the link with a copy.
+func notSymlink(target string) error {
+	fi, err := os.Lstat(target)
+	if err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+		err = fmt.Errorf("%s is now a symlink", target)
+	}
+	return err
+}
+
 // editsSince is the diff from the file as apply left it to cur.
 func editsSince(rec Record, cur []byte) string {
 	applied, _ := os.ReadFile(rec.AppliedCopy)
 	return unifiedDiff("applied", "current", applied, cur)
 }
 
-// removeBlock takes rec's block out of cur, with the blank line above it and
-// the managed heading when nothing else is under that. The block runs from
-// its comment to the next blank line, so a line added right under it, which
-// may be part of a rewording, makes it differ.
-func removeBlock(cur string, rec Record) ([]byte, error) {
-	block := managedBlock(rec.ID, rec.Rule, rec.AppliedAt.UTC().Format("2006-01-02"), rec.Change)
-	lines := splitLines(cur)
-	start, end := 0, 0
+// findBlock is cur as lines, and where rec's block starts and ends in them.
+// The block runs from its comment to the next blank line, so a line added
+// right under it, which may be part of a rewording, makes it differ.
+func findBlock(cur string, rec Record) (lines []string, start, end int, err error) {
+	block := rec.block()
+	lines = splitLines(cur)
 	var found strings.Builder
 	for i := 0; i < len(lines); i++ {
 		if !strings.Contains(lines[i], managedMarker(rec.ID)) {
@@ -90,7 +94,17 @@ func removeBlock(cur string, rec Record) ([]byte, error) {
 	}
 	// A block that ends the file may have lost its final newline.
 	if strings.TrimSuffix(found.String(), "\n") != strings.TrimSuffix(block, "\n") {
-		return nil, fmt.Errorf("its block is not as applied:\n%s", unifiedDiff("applied", "current", []byte(block), []byte(found.String())))
+		return nil, 0, 0, fmt.Errorf("its block is not as applied:\n%s", unifiedDiff("applied", "current", []byte(block), []byte(found.String())))
+	}
+	return lines, start, end, nil
+}
+
+// removeBlock takes rec's block out of cur, with the blank line above it and
+// the managed heading when nothing else is under that.
+func removeBlock(cur string, rec Record) ([]byte, error) {
+	lines, start, end, err := findBlock(cur, rec)
+	if err != nil {
+		return nil, err
 	}
 	head, tail := dropBlankAbove(lines[:start]), lines[end:]
 	h := len(head) - 1

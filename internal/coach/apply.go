@@ -24,6 +24,10 @@ const ManagedHeading = "## From weekly-insights coach"
 const (
 	ActionApplied  = "applied"
 	ActionReverted = "reverted"
+	// ActionReworded is new words for an applied fix. A binary from before it
+	// does not take the line for an apply, so it neither judges nor reverts
+	// the fix.
+	ActionReworded = "reworded"
 )
 
 // Options says where apply and revert read and write. Both directories are
@@ -79,11 +83,15 @@ type Record struct {
 	Target     string     `json:"target"`
 	AppliedAt  *time.Time `json:"applied_at,omitempty"`
 	RevertedAt *time.Time `json:"reverted_at,omitempty"`
+	RewordedAt *time.Time `json:"reworded_at,omitempty"`
 	Label      string     `json:"label,omitempty"`
 	Days       int        `json:"days,omitempty"`
 	// Title and Change are the proposal's, so a later check can measure it.
 	Title  string `json:"title,omitempty"`
 	Change string `json:"change,omitempty"`
+	// Original is the change apply wrote, on a reworded record: it says what
+	// the fix is measured by, whatever its words are now.
+	Original string `json:"original,omitempty"`
 	// Baseline is the proposal's evidence numbers when it was applied, so a
 	// later run can compare against them. Quotes and session IDs are left out.
 	Baseline *Evidence `json:"baseline,omitempty"`
@@ -355,41 +363,10 @@ func applyOne(p Proposal, opt Options, now time.Time) (Outcome, error) {
 // opt.Project it reverts only that project's fixes, and only while the
 // project's CLAUDE.md still resolves to the file the record names.
 func Revert(id string, opt Options) (Outcome, error) {
-	recs, err := allRecords(opt.ReportsDir)
+	last, o, err := standing(id, "revert", opt)
 	if err != nil {
-		return Outcome{}, err
+		return o, err
 	}
-	var last, elsewhere *Record
-	for i := range recs {
-		switch {
-		case recs[i].ID != id:
-		case recs[i].Project == opt.Project:
-			last = &recs[i]
-		default:
-			elsewhere = &recs[i]
-		}
-	}
-	if last == nil {
-		if opt.Project == "" && elsewhere != nil {
-			return Outcome{}, fmt.Errorf("%s is a fix for project %s; run coach revert --project %s %s",
-				id, elsewhere.Project, elsewhere.Project, id)
-		}
-		return Outcome{}, fmt.Errorf("no applied record for %s", id)
-	}
-	if last.Action != ActionApplied {
-		return Outcome{}, fmt.Errorf("%s is already reverted", id)
-	}
-	if opt.Project != "" {
-		target, err := resolveProjectTarget(opt.Project, opt.ClaudeDir)
-		if err != nil {
-			return Outcome{ID: id, Path: last.Target}, fmt.Errorf("refusing to revert %s: %w", id, err)
-		}
-		if target != last.Target {
-			return Outcome{ID: id, Path: last.Target}, fmt.Errorf("refusing to revert %s: %s/CLAUDE.md now resolves to %s, not %s",
-				id, opt.Project, target, last.Target)
-		}
-	}
-	o := Outcome{ID: id, Path: last.Target}
 	cur, mode, exists, err := readTarget(last.Target)
 	if err != nil {
 		return o, err
@@ -397,7 +374,9 @@ func Revert(id string, opt Options) (Outcome, error) {
 	if !exists {
 		return o, fmt.Errorf("refusing to revert %s: %s changed after it was applied; the edits since:\n%s", id, last.Target, editsSince(*last, nil))
 	}
-	if hashHex(cur) != last.SHA256 {
+	// The backup of a rewording holds the words before it, not the file
+	// without the fix.
+	if last.Action == ActionReworded || hashHex(cur) != last.SHA256 {
 		return revertBlock(o, *last, cur, mode, opt)
 	}
 	var want []byte
@@ -425,6 +404,48 @@ func Revert(id string, opt Options) (Outcome, error) {
 		Action: ActionReverted, ID: id, Rule: last.Rule, Target: last.Target, RevertedAt: &now,
 		Label: last.Label, Days: last.Days, Backup: last.Backup, SHA256: o.SHA256, Project: last.Project,
 	})
+}
+
+// standing is the last record of a fix that is still applied, in opt.Project
+// or global, and the outcome that names its file. verb is the command that
+// asks, for the errors.
+func standing(id, verb string, opt Options) (*Record, Outcome, error) {
+	recs, err := allRecords(opt.ReportsDir)
+	if err != nil {
+		return nil, Outcome{}, err
+	}
+	var last, elsewhere *Record
+	for i := range recs {
+		switch {
+		case recs[i].ID != id:
+		case recs[i].Project == opt.Project:
+			last = &recs[i]
+		default:
+			elsewhere = &recs[i]
+		}
+	}
+	if last == nil {
+		if opt.Project == "" && elsewhere != nil {
+			return nil, Outcome{}, fmt.Errorf("%s is a fix for project %s; run coach %s --project %s %s",
+				id, elsewhere.Project, verb, elsewhere.Project, id)
+		}
+		return nil, Outcome{}, fmt.Errorf("no applied record for %s", id)
+	}
+	if last.Action != ActionApplied && last.Action != ActionReworded {
+		return nil, Outcome{}, fmt.Errorf("%s is already reverted", id)
+	}
+	o := Outcome{ID: id, Path: last.Target}
+	if opt.Project != "" {
+		target, err := resolveProjectTarget(opt.Project, opt.ClaudeDir)
+		if err != nil {
+			return nil, o, fmt.Errorf("refusing to %s %s: %w", verb, id, err)
+		}
+		if target != last.Target {
+			return nil, o, fmt.Errorf("refusing to %s %s: %s/CLAUDE.md now resolves to %s, not %s",
+				verb, id, opt.Project, target, last.Target)
+		}
+	}
+	return last, o, nil
 }
 
 // Records reads the global fixes in applied.jsonl, in order: every line that
@@ -639,6 +660,16 @@ func managedBlock(id, rule, day, change string) string {
 		tag = " model-drafted"
 	}
 	return managedMarker(id) + day + tag + " -->\n" + strings.TrimRight(change, "\n") + "\n"
+}
+
+// block is the fix as this record says it stands in its file. The comment
+// keeps the day of the apply and gains the day of the last rewording.
+func (r Record) block() string {
+	b := managedBlock(r.ID, r.Rule, r.AppliedAt.UTC().Format("2006-01-02"), r.Change)
+	if r.RewordedAt == nil {
+		return b
+	}
+	return strings.Replace(b, " -->", " reworded "+r.RewordedAt.UTC().Format("2006-01-02")+" -->", 1)
 }
 
 // endsManagedSection says whether line is a level 1 or 2 heading.

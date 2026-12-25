@@ -75,6 +75,7 @@ Commands:
               (coach show <id> opens the failed calls, corrections or sessions
               behind any one of them, --project DIR too;
               coach apply <id> shows the diff, --write applies it; coach revert <id>;
+              coach reword <id> --text "- ..." changes its words, --write to act;
               coach check judges each applied fix against the weeks after it;
               coach show --after <id> shows what still happened since it was applied;
               coach history shows what stuck, per fix and per kind of fix,
