@@ -842,6 +842,11 @@ Only the second of these can apply to a line of a project, since the saved week 
 count. But when the saved week shows that sessions are gone, `coach track --project` refuses that
 week for any problem, since some of them may be of the project.
 
+Some changes are not noticed, and then the command can lower what is saved: a transcript that is
+still there but shorter, facets that were replaced since, for example by `extract --force`, and lost
+facets of a session with no saved correction or friction detail. Those are made again and can
+differ. Copy the week's file in `~/.claude/usage-data/weekly/` first if you want to keep it.
+
 With more than 20 sessions a week, run `weekly-insights week --all` every week, before and after you
 add a line for a correction. Without `--all` a run only extracts 20 sessions, and the timer of
 `schedule install` does not use it. `--all` makes one model call for each session without facets yet.
