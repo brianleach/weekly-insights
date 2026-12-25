@@ -15,6 +15,7 @@ import (
 type jnode struct {
 	kind byte   // '{', '[' or 's' for a scalar
 	raw  string // a scalar's source text
+	end  int    // where a scalar's source text ends in the file
 	keys []string
 	vals []*jnode
 }
@@ -68,7 +69,7 @@ func (p *jparser) value() (*jnode, error) {
 func (p *jparser) from(tok json.Token, raw string) (*jnode, error) {
 	d, ok := tok.(json.Delim)
 	if !ok {
-		return &jnode{kind: 's', raw: raw}, nil
+		return &jnode{kind: 's', raw: raw, end: int(p.prev)}, nil
 	}
 	n := &jnode{kind: byte(d)}
 	for {
@@ -128,13 +129,28 @@ func (n *jnode) encode(b *strings.Builder, indent string, depth int) {
 
 // field returns the value under key, matching the decoded key, or nil.
 func (n *jnode) field(key string) *jnode {
+	if vs := n.fields(key); len(vs) > 0 {
+		return vs[0]
+	}
+	return nil
+}
+
+// fields returns every value under key, for a file that repeats it.
+func (n *jnode) fields(key string) []*jnode {
+	var out []*jnode
 	for i, k := range n.keys {
 		var s string
 		if json.Unmarshal([]byte(k), &s) == nil && s == key {
-			return n.vals[i]
+			out = append(out, n.vals[i])
 		}
 	}
-	return nil
+	return out
+}
+
+// isString says whether n is the JSON string s.
+func (n *jnode) isString(s string) bool {
+	var v string
+	return n.kind == 's' && json.Unmarshal([]byte(n.raw), &v) == nil && v == s
 }
 
 func (n *jnode) set(key string, v *jnode) {
@@ -202,8 +218,7 @@ func addAllow(cur []byte, rule string) ([]byte, string, error) {
 		return nil, "", errors.New("permissions.allow is not an array")
 	}
 	for _, v := range allow.vals {
-		var s string
-		if v.kind == 's' && json.Unmarshal([]byte(v.raw), &s) == nil && s == rule {
+		if v.isString(rule) {
 			return nil, "already present: permissions.allow lists this rule", nil
 		}
 	}

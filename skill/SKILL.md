@@ -39,6 +39,7 @@ For the coach on its own:
 weekly-insights coach --days 7          # ranked proposals with IDs; reads only
 weekly-insights coach show <id>         # what is behind any proposal: the failed calls, your corrections with the turn before, or the sessions with that friction; reads only
 weekly-insights coach apply <id>        # dry run: prints the exact diff
+weekly-insights coach revert <id>       # dry run: takes back that one fix, the rest of the file stays
 weekly-insights coach check             # verdicts on fixes already applied, with the next command for each that regressed
 weekly-insights coach show --after <id>  # what still happened since a fix was applied (--project DIR for a project's); reads only
 weekly-insights coach history           # what stuck, per fix and per kind; reads only
@@ -54,6 +55,9 @@ weekly-insights coach history --project DIR       # what stuck in DIR, per fix a
 
 When a fix regressed, run the `coach show --after` command that `coach check` prints before you
 suggest to reword, drop or keep it. `cannot be shown` means the files are gone, not a clean week.
+To drop it, `coach revert <id>` takes back that one fix, whatever was applied or written elsewhere in
+the file since; without `--write` it prints the exact diff. If it refuses because the fix itself was
+edited, show the user the difference it prints and leave the file to them.
 
 Show the user the dry-run diff. **Never run `coach apply <id> --write` (or
 `coach revert <id> --write`, `coach apply --project DIR <id> --write` or

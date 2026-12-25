@@ -196,6 +196,9 @@ func printOutcomes(w io.Writer, out []coach.Outcome, write bool, err error) {
 			continue
 		}
 		fmt.Fprint(w, o.Diff)
+		if o.BlockOnly {
+			fmt.Fprintln(w, "takes out this fix only; the rest of the file stays")
+		}
 		if o.Backup != "" {
 			fmt.Fprintf(w, "backup: %s\n", o.Backup)
 		}
