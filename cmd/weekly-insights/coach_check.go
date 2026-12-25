@@ -73,8 +73,29 @@ func cmdCoachCheck(w io.Writer, args []string) error {
 			text = "no applied fixes for project " + project + "\n"
 		}
 	}
-	_, err = io.WriteString(w, text)
+	_, err = io.WriteString(w, text+afterCommands(fs, project, vs))
 	return err
+}
+
+// afterCommands is a line for every fix that regressed, with the command that
+// shows what still happened, over the same files as this check.
+func afterCommands(fs *flag.FlagSet, project string, vs []coach.Verdict) string {
+	flags := ""
+	if project != "" {
+		flags = " --project " + coach.ShellQuote(project)
+	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "config" || f.Name == "root" || f.Name == "claude-dir" {
+			flags += " --" + f.Name + " " + coach.ShellQuote(f.Value.String())
+		}
+	})
+	out := ""
+	for _, v := range vs {
+		if v.Outcome == coach.OutcomeRegressed {
+			out += "regressed, see what still happened: weekly-insights coach show --after " + coach.ShellQuote(v.ID) + flags + "\n"
+		}
+	}
+	return out
 }
 
 // runCoachCheck judges every active applied record and appends the verdicts.
@@ -102,13 +123,8 @@ func runCoachCheck(p store.Paths, cfg store.Config, reports, claudeDir string, n
 		if fs, ok := cache[key]; ok {
 			return fs
 		}
-		end, err := time.Parse(time.RFC3339, s.Window.End)
-		if err != nil {
-			d, _ := time.Parse("2006-01-02", s.Window.Label)
-			end = d.Add(24*time.Hour - time.Second)
-		}
 		var fs []failures.Failure
-		if r, err := window.Select(p, window.Options{Days: s.Window.Days, End: end, Config: cfg}); err == nil {
+		if r, err := window.Select(p, savedWindow(s, cfg)); err == nil {
 			fs = failures.Collect(p, r.Substantive)
 		}
 		cache[key] = fs
@@ -121,6 +137,21 @@ func runCoachCheck(p store.Paths, cfg store.Config, reports, claudeDir string, n
 		vs = append(vs, v)
 	}
 	return vs, coach.AppendChecks(reports, vs)
+}
+
+// savedWindow selects the sessions of a saved snapshot's window again.
+func savedWindow(s snapshot.Snapshot, cfg store.Config) window.Options {
+	end, err := time.Parse(time.RFC3339, s.Window.End)
+	if err != nil {
+		d, _ := time.Parse("2006-01-02", s.Window.Label)
+		end = d.Add(24*time.Hour - time.Second)
+	}
+	return window.Options{Days: s.Window.Days, End: end, Config: cfg}
+}
+
+// fixWindow selects the sessions of a project fix's window that ends at end.
+func fixWindow(rec coach.Record, end time.Time, cfg store.Config) window.Options {
+	return window.Options{Days: rec.WindowDays(), End: end, Config: cfg, Project: rec.Project}
 }
 
 // runCoachCheckProject judges every active fix applied to one project against
@@ -144,12 +175,13 @@ func runCoachCheckProject(p store.Paths, cfg store.Config, sel selectFunc, repor
 	}
 	vs := []coach.Verdict{}
 	for _, rec := range coach.Active(recs) {
-		v, err := checkProjectFix(rec, now, fails, func(days int, end time.Time) (snapshot.Snapshot, error) {
+		v, err := checkProjectFix(rec, now, fails, func(end time.Time) (snapshot.Snapshot, error) {
+			days := rec.WindowDays()
 			k := key(end.Format("2006-01-02"), days)
 			if b, ok := cache[k]; ok {
 				return b.snap, nil
 			}
-			r, err := sel(window.Options{Days: days, End: end, Config: cfg, Project: rec.Project})
+			r, err := sel(fixWindow(rec, end, cfg))
 			if err != nil {
 				return snapshot.Snapshot{}, err
 			}
@@ -167,31 +199,36 @@ func runCoachCheckProject(p store.Paths, cfg store.Config, sel selectFunc, repor
 }
 
 // checkProjectFix judges one project record. snap builds the project's window
-// of a length ending at a time, and fails returns the failures of one it built.
+// ending at a time, and fails returns the failures of one it built.
 func checkProjectFix(rec coach.Record, now time.Time, fails func(snapshot.Snapshot) []failures.Failure,
-	snap func(days int, end time.Time) (snapshot.Snapshot, error)) (coach.Verdict, error) {
+	snap func(end time.Time) (snapshot.Snapshot, error)) (coach.Verdict, error) {
 	base, after, err := coach.ProjectWindowEnds(rec, now)
 	if err != nil {
 		return coach.Verdict{ID: rec.ID, Rule: rec.Rule, Title: rec.Title, AppliedAt: *rec.AppliedAt,
 			Outcome: coach.OutcomeUnmeasurable, Reason: err.Error()}, nil
 	}
-	days := rec.Days
-	if days == 0 {
-		days = window.DefaultDays
-	}
 	var snaps []snapshot.Snapshot
 	for _, end := range append([]time.Time{base}, after...) {
-		s, err := snap(days, end)
+		s, err := snap(end)
 		if err != nil {
 			return coach.Verdict{}, err
 		}
 		snaps = append(snaps, s)
 	}
-	md, err := os.ReadFile(rec.Target)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	files, err := targetFile(rec)
+	if err != nil {
 		return coach.Verdict{}, err
 	}
-	return coach.Check(rec, snaps, fails, coach.Files{ClaudeMD: string(md)}), nil
+	return coach.Check(rec, snaps, fails, files), nil
+}
+
+// targetFile reads the file a project fix was applied to, empty when it is gone.
+func targetFile(rec coach.Record) (coach.Files, error) {
+	md, err := os.ReadFile(rec.Target)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return coach.Files{}, err
+	}
+	return coach.Files{ClaudeMD: string(md)}, nil
 }
 
 // fillChanges completes records written before apply kept the change text,

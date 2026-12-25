@@ -76,6 +76,7 @@ Commands:
               behind any one of them, --project DIR too;
               coach apply <id> shows the diff, --write applies it; coach revert <id>;
               coach check judges each applied fix against the weeks after it;
+              coach show --after <id> shows what still happened since it was applied;
               coach history shows what stuck, per fix and per kind of fix,
               coach history --projects in every project;
               coach --draft asks your own claude -p for fixes no rule covers;

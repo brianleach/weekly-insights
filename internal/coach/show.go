@@ -175,24 +175,18 @@ func ShowText(s Shown) string {
 	p := s.Proposal
 	fmt.Fprintf(&b, "[%s] %s %s  (%s)\n", Printable(p.ID), Printable(p.Rule), Printable(p.Title), Printable(p.Status))
 	fmt.Fprintf(&b, "   target:   %s\n   evidence: %s\n", Printable(targetLine(p)), Printable(p.Evidence.Summary()))
-	for i, l := range strings.Split(strings.TrimRight(p.Change, "\n"), "\n") {
-		label := "change:"
-		if i > 0 {
-			label = ""
-		}
-		fmt.Fprintf(&b, "   %-9s %s\n", label, Printable(l))
-	}
+	writeChange(&b, p.Change)
 	shared := "more than one transcript starts with %s: the moments of each are shown\n"
 	label, _ := FrictionLabel(p)
 	if label != "" || p.Rule == RuleCorrection {
 		shared = "more than one session starts with %s: each is shown\n"
 		writeSessions(&b, s, label)
 	} else {
-		writeMoments(&b, s)
+		writeMoments(&b, s.Moments)
+		fmt.Fprintf(&b, "\n%s shown, %d counted in the proposal\n", plural(len(s.Moments), "moment", "moments"), p.Evidence.Count)
 	}
 	if len(s.Lost) > 0 {
-		fmt.Fprintf(&b, "no transcript left to read for %d of %s: %s\n", len(s.Lost),
-			plural(len(p.Evidence.SessionIDs), "session", "sessions"), Printable(strings.Join(s.Lost, ", ")))
+		b.WriteString(lostText(s.Lost, len(p.Evidence.SessionIDs)))
 	}
 	if len(s.Shared) > 0 {
 		fmt.Fprintf(&b, shared, Printable(strings.Join(s.Shared, ", ")))
@@ -200,37 +194,35 @@ func ShowText(s Shown) string {
 	return b.String()
 }
 
+func writeChange(b *strings.Builder, change string) {
+	for i, l := range strings.Split(strings.TrimRight(change, "\n"), "\n") {
+		label := "change:"
+		if i > 0 {
+			label = ""
+		}
+		fmt.Fprintf(b, "   %-9s %s\n", label, Printable(l))
+	}
+}
+
+func lostText(lost []string, of int) string {
+	return fmt.Sprintf("no transcript left to read for %d of %s: %s\n", len(lost), plural(of, "session", "sessions"), Printable(strings.Join(lost, ", ")))
+}
+
+const frictionNote = "friction is counted per session, so this lists sessions, not moments\n"
+
 // writeSessions prints the sessions of a proposal that counts sessions. label
 // is its friction label, empty for R1.
 func writeSessions(b *strings.Builder, s Shown, label string) {
 	p := s.Proposal
 	if label != "" {
-		b.WriteString("\nfriction is counted per session, so this lists sessions, not moments\n")
+		b.WriteString("\n" + frictionNote)
 	}
-	ss := slices.Clone(s.Sessions)
-	slices.SortStableFunc(ss, func(a, b ShownSession) int { return strings.Compare(a.Start, b.Start) })
-	shown, quoted, counted := map[string]bool{}, map[string]bool{}, 0
-	for i, x := range ss {
-		shown[snapshot.ShortID(x.ID)] = true
-		if len(x.Turns) > 0 {
-			quoted[snapshot.ShortID(x.ID)] = true
-		}
-		counted += x.Label
-		date, _, _ := strings.Cut(x.Start, "T")
-		if date == "" {
-			date = "date not recorded"
-		}
-		writeEntry(b, i+1, date, x.ID, x.Project)
-		if label != "" {
-			writeFriction(b, x, label)
-		}
-		writeTurns(b, x)
-	}
+	shown, quoted, counted := writeSessionList(b, s.Sessions, label)
 	if label == "" {
-		fmt.Fprintf(b, "\nthe quote is shown in %d of %s counted in the proposal\n", len(quoted), plural(p.Evidence.Count, "session", "sessions"))
+		fmt.Fprintf(b, "\nthe quote is shown in %d of %s counted in the proposal\n", quoted, plural(p.Evidence.Count, "session", "sessions"))
 		return
 	}
-	fmt.Fprintf(b, "\n%d of %s named in the proposal shown; their facets count %s %s, ", len(shown),
+	fmt.Fprintf(b, "\n%d of %s named in the proposal shown; their facets count %s %s, ", shown,
 		plural(len(p.Evidence.SessionIDs), "session", "sessions"), Printable(label), plural(counted, "time", "times"))
 	if p.Rule == RuleDrafted {
 		fmt.Fprintf(b, "the proposal %s\n", plural(p.Evidence.Count, "time", "times"))
@@ -241,6 +233,32 @@ func writeSessions(b *strings.Builder, s Shown, label string) {
 		rate = p.Evidence.Weeks[n-1].Rate
 	}
 	fmt.Fprintf(b, "the proposal %.2f a session with facets\n", rate)
+}
+
+// writeSessionList prints sessions, the oldest first. It returns how many
+// there are, in how many a quote was found, and how often their facets count
+// label. Sessions with one short ID are one, as the coach counts them.
+func writeSessionList(b *strings.Builder, sessions []ShownSession, label string) (n, withQuote, labels int) {
+	ss := slices.Clone(sessions)
+	slices.SortStableFunc(ss, func(a, b ShownSession) int { return strings.Compare(a.Start, b.Start) })
+	shown, quoted := map[string]bool{}, map[string]bool{}
+	for i, x := range ss {
+		shown[snapshot.ShortID(x.ID)] = true
+		if len(x.Turns) > 0 {
+			quoted[snapshot.ShortID(x.ID)] = true
+		}
+		labels += x.Label
+		date, _, _ := strings.Cut(x.Start, "T")
+		if date == "" {
+			date = "date not recorded"
+		}
+		writeEntry(b, i+1, date, x.ID, x.Project)
+		if label != "" {
+			writeFriction(b, x, label)
+		}
+		writeTurns(b, x)
+	}
+	return len(shown), len(quoted), labels
 }
 
 // writeEntry opens a numbered moment or session.
@@ -310,9 +328,9 @@ func timeText(at time.Time) string {
 	return at.Format("2006-01-02 15:04 UTC")
 }
 
-// writeMoments prints the failed calls behind a proposal.
-func writeMoments(b *strings.Builder, s Shown) {
-	ms := slices.Clone(s.Moments)
+// writeMoments prints failed calls, the oldest first.
+func writeMoments(b *strings.Builder, moments []failures.Moment) {
+	ms := slices.Clone(moments)
 	slices.SortStableFunc(ms, func(a, b failures.Moment) int { return a.At.Compare(b.At) })
 	for i, m := range ms {
 		writeEntry(b, i+1, timeText(m.At), m.SessionID, m.Project)
@@ -334,7 +352,6 @@ func writeMoments(b *strings.Builder, s Shown) {
 			b.WriteString("   next: nothing, the transcript ends here\n")
 		}
 	}
-	fmt.Fprintf(b, "\n%s shown, %d counted in the proposal\n", plural(len(ms), "moment", "moments"), s.Proposal.Evidence.Count)
 }
 
 func toolName(tool string) string {

@@ -25,8 +25,10 @@ const DefaultDays = 7
 // Options describes the window to select. The zero value is usable: it means
 // the last seven days ending now, with the default exclusions applied.
 type Options struct {
-	Days   int       // window length, default 7
-	End    time.Time // window end, default now (UTC)
+	Days int       // window length, default 7
+	End  time.Time // window end, default now (UTC)
+	// Start, when set, is where the window starts, whatever Days says.
+	Start  time.Time
 	Config store.Config
 	// IncludeScratch skips the config exclusions entirely. It exists for
 	// auditing what the exclusions are throwing away, not for reporting.
@@ -94,6 +96,9 @@ func (l Loaded) Select(o Options) Result {
 	}
 	end = end.UTC()
 	start := end.AddDate(0, 0, -days)
+	if !o.Start.IsZero() {
+		start = o.Start.UTC()
+	}
 
 	project := ""
 	if o.Project != "" {

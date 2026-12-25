@@ -31,7 +31,7 @@ func TestDraftedApplyRecordCheckRevert(t *testing.T) {
 		recs[0].Rule != RuleDrafted || recs[0].Backup == "" {
 		t.Fatalf("record %+v", recs)
 	}
-	if ok, why := stillPresent(recs[0], Files{ClaudeMD: get(t, md)}); !ok {
+	if ok, why := StillPresent(recs[0], Files{ClaudeMD: get(t, md)}); !ok {
 		t.Fatalf("check does not see the drafted fix: %s", why)
 	}
 	v := Check(recs[0], nil, nil, Files{ClaudeMD: get(t, md)})
