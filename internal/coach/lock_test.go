@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -344,6 +345,9 @@ func TestNoChangeWhenACopyIsCutShort(t *testing.T) {
 
 // On a full disk half a line is written, and applied.jsonl could not be read.
 func TestARecordCutShortIsTakenBack(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS does not hold an append to the limit on file size")
+	}
 	if !alone(t) {
 		return
 	}
