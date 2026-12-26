@@ -47,8 +47,12 @@
 - **The saved weeks** under `~/.claude/usage-data/weekly/`. `aggregate` and `week` write one per
   week, mode 0600. It holds your corrections as you typed them, the friction notes, and the directory
   of each project with its numbers: sessions, transcripts read, failed and avoidable calls, and counts
-  under fixed names. No command, error text or prompt is in those numbers, and no model input holds
-  them. `report` and `week` print the project paths, and check for a `.git` entry in and above each
+  under fixed names. No command, error text or prompt is in those numbers, and this tool adds them
+  to no model input. But `aggregate` without `--quiet` prints the whole saved week, and `report`
+  prints the numbers of each project. When Claude runs one of these for you, as `skill/SKILL.md` has
+  it do with `aggregate --days 7`, what it prints is sent to the model as part of your session. It is
+  then also in that session's transcript, which `insights` sends (see Network below).
+  `report` and `week` print the project paths, and check for a `.git` entry in and above each
   to group them; they open no file there.
 - **The reports directory and the log of the scheduled run.** `schedule status` reads the
   `bundle.json` of each 7 day bundle in the directory the installed schedule writes to, and

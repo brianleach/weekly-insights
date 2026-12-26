@@ -906,7 +906,9 @@ why that week cannot be used, when:
 - sessions saved for it are gone, transcript and metadata, or no longer count, for example since the
   config leaves them out;
 - the transcript of a session without facets is gone or empty;
-- failed calls were saved for it and any of its transcripts is gone;
+- the transcript of any session counted in it is gone since it was saved. A week from a version that
+  did not save the numbers of each project is held back by this only when failed calls were saved for
+  it. If it is older still and has no `sources`, a transcript missing from the start is enough too;
 - the metadata from `/insights` of a session is gone, since a transcript alone does not give tool
   calls, tokens or changed lines. For a week of an older version any session without metadata is
   enough, when such counts were saved;

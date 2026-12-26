@@ -12,14 +12,15 @@ func TestWeeklyHTMLHasBuiltinLayout(t *testing.T) {
 	prev.Rates[snapshot.RateFrictionPerSession] = 5.0
 	got := WeeklyHTML(cur, &prev, nil)
 
-	// The layout borrowed from the builtin: stats strip, bar-chart cards, no tables.
+	// The layout borrowed from the builtin: stats strip and bar-chart cards. The one
+	// table is that of the projects, which a week without counts by project lacks.
 	for _, want := range []string{"<!doctype html>", `class="stats-row"`, `class="charts-row"`, `class="chart-card"`, `class="bar-row"`, `class="delta-grid"`, `class="nav-toc"`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
 	if strings.Contains(got, "<table") {
-		t.Error("HTML report must not use tables; the builtin layout uses bar charts")
+		t.Error("a week without counts by project must have no table")
 	}
 	if !strings.Contains(got, `delta-card better`) {
 		t.Error("expected the friction delta card to be marked better")
