@@ -350,7 +350,7 @@ func savedCalls(p store.Paths, cfg store.Config) func(snapshot.Snapshot) coach.C
 		}
 		// On an error r is empty, so every saved session counts as not read.
 		r, _ := window.Select(p, savedWindow(s, cfg))
-		fs, read := failures.CollectCounted(p, r.Substantive)
+		fs, read := collectFailures(p, r.Substantive)
 		cache[key] = coach.Calls{Failures: fs, Read: read, Sessions: len(r.Substantive) + goneSessions(s, r)}
 		return cache[key]
 	}
@@ -446,7 +446,7 @@ func (w projectWindows) build(rec coach.Record, end time.Time) (snapshot.Snapsho
 	if err != nil {
 		return snapshot.Snapshot{}, err
 	}
-	fs, read := failures.CollectCounted(w.p, r.Substantive)
+	fs, read := collectFailures(w.p, r.Substantive)
 	w.built[k] = builtWindow{projectSnapshot(w.p, days, r, fs), coach.Calls{Failures: fs, Read: read, Sessions: len(r.Substantive)}}
 	return w.built[k].snap, nil
 }

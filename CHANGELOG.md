@@ -56,8 +56,8 @@
   went wrong.
 - `coach check` says `unmeasurable`, with how many sessions it could read, when a week's
   transcripts or facets are gone, instead of calling the fix `stuck`, and such a week no longer
-  replaces an earlier verdict. With at least half of a week's facets it can still judge: unread
-  sessions are taken to be no worse than before the fix.
+  replaces an earlier verdict. With the facets of at least ten sessions and half of the week it can
+  still judge: unread sessions are taken to be no worse than before the fix.
 - `coach revert <id>` takes back any one fix, in any order, after other fixes were applied or
   you edited the rest of the file. It takes out that fix only, keeps a copy of the file from
   before, and still refuses when the fix itself was edited.
@@ -73,6 +73,10 @@
   added it. `coach check` and `coach history` list it apart as `yours`, and it never counts for or
   against the coach's own fixes. `coach track --list` prints what a line can be tracked for, and
   `coach untrack <id>` stops. Neither changes `CLAUDE.md`.
+- `coach apply`, `coach revert` and `coach reword` look at the file again right before they replace
+  it. When you edited it meanwhile they leave it alone and say to run the command again.
+  `coach accept` and `coach track` look again before they record your words. When a change cannot be
+  recorded, the file is put back as it was, or the error names the copy from before.
 
 ## v0.2.0
 

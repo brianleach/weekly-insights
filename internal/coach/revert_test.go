@@ -271,6 +271,10 @@ func TestRevertRefusesMissingFileAndSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused(t, p.ID, opt, md+" is now a symlink")
+	put(t, elsewhere, content, 0o600)
+	if _, err := Revert(p.ID, opt); err == nil || !strings.Contains(err.Error(), "is now a symlink") {
+		t.Errorf("dry run on an unchanged file: %v", err)
+	}
 }
 
 func TestRevertRefusesOldRecord(t *testing.T) {

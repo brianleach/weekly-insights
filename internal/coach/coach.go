@@ -271,6 +271,10 @@ func Propose(in Input) Result {
 				p.Status, p.Verdict = StatusReapplySuggested, &v
 			}
 		}
+		if reapply && !inPlace {
+			// Another fix has these words. Applying this one adds its first ones.
+			p.Words, p.RewordedAt = "", nil
+		}
 		kept = append(kept, p)
 	}
 	res.Proposals = kept

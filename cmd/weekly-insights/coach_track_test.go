@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
+	"github.com/brianleach/weekly-insights/internal/failures"
+	"github.com/brianleach/weekly-insights/internal/model"
 	"github.com/brianleach/weekly-insights/internal/snapshot"
 	"github.com/brianleach/weekly-insights/internal/store"
 	"github.com/brianleach/weekly-insights/internal/window"
@@ -478,6 +480,27 @@ func TestFillFacetsCountsTheSessionsOfTheWeek(t *testing.T) {
 		if want := map[bool]string{false: "to fill them: ", true: "this week cannot be used: facets cannot be made for 1 "}[c.refused]; !strings.HasPrefix(got, want) {
 			t.Errorf("%s: %s", name, got)
 		}
+	}
+}
+
+// TestTrackRefusesALateEdit: the line goes while the baseline is counted.
+func TestTrackRefusesALateEdit(t *testing.T) {
+	for _, global := range []bool{true, false} {
+		h, opt, md := ownHome(t, global, 0)
+		collect := collectFailures
+		t.Cleanup(func() { collectFailures = collect })
+		collectFailures = func(p store.Paths, ss []model.Session) ([]failures.Failure, int) {
+			writeFile(t, md, "# Mine\n\n- Something else.\n")
+			return collect(p, ss)
+		}
+		before := lstree(t, h.root)
+		if out, err := h.track(opt, "2026-01-11"); err == nil || !strings.Contains(err.Error(), "no whole line of "+md+" says that") {
+			t.Errorf("global %v: %s%v", global, out, err)
+		}
+		if recs, err := coach.TrackedRecords(h.reports(), opt.Project); err != nil || len(recs) != 0 || !reflect.DeepEqual(lstree(t, h.root), before) {
+			t.Errorf("global %v: records %+v, %v", global, recs, err)
+		}
+		collectFailures = collect
 	}
 }
 

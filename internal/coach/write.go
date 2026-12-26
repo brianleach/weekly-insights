@@ -1,0 +1,149 @@
+package coach
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/brianleach/weekly-insights/internal/safeio"
+)
+
+// change is a new version of a file that a person may be editing.
+type change struct {
+	target string
+	// cur is the file as it was read first, and exists whether it was there.
+	cur    []byte
+	exists bool
+	next   []byte
+	// remove takes the file away instead of writing next.
+	remove bool
+	mode   os.FileMode
+}
+
+var (
+	errChanged    = errors.New("changed while this ran")
+	errUnrecorded = errors.New("the change could not be recorded")
+)
+
+// beforeWrite is replaced in tests that edit the file at the last moment.
+var beforeWrite = func() {}
+
+// unchanged refuses a target that is no longer the file that was read first.
+func (c change) unchanged() error {
+	if err := notSymlink(c.target); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	b, err := os.ReadFile(c.target)
+	exists := !errors.Is(err, fs.ErrNotExist)
+	if err != nil && exists {
+		return err
+	}
+	if exists != c.exists || !bytes.Equal(b, c.cur) {
+		return fmt.Errorf("%s %w", c.target, errChanged)
+	}
+	return nil
+}
+
+func (c change) write() error {
+	ask := func() error {
+		beforeWrite()
+		return c.unchanged()
+	}
+	if !c.remove {
+		return safeio.WriteFileIf(c.target, c.next, c.mode, ask)
+	}
+	if err := ask(); err != nil {
+		return err
+	}
+	return os.Remove(c.target)
+}
+
+// undone is the change that puts the file back as it was.
+func (c change) undone() change {
+	return change{target: c.target, cur: c.next, exists: !c.remove, next: c.cur, remove: !c.exists, mode: c.mode}
+}
+
+// save writes the change and appends the record that record makes of the copies'
+// paths, or does neither. The copies are the file as it was, named before, and
+// with an after also the file as it is then.
+func (c change) save(id, before, after string, now time.Time, opt Options, record func(backup, applied string) Record) (backup string, err error) {
+	dir := filepath.Join(opt.ReportsDir, "coach", "backups", now.Format("20060102T150405Z"), id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("creating %s: %w", dir, err)
+	}
+	var made []string
+	// Remove spares a directory in use.
+	drop := func() {
+		for _, p := range made {
+			os.Remove(p)
+		}
+		for d, n := dir, 0; n < 4 && os.Remove(d) == nil; n++ {
+			d = filepath.Dir(d)
+		}
+	}
+	keep := func(name string, b []byte) (string, error) {
+		path := unusedPath(filepath.Join(dir, name))
+		made = append(made, path)
+		return path, safeio.WriteFile(path, b, 0o600)
+	}
+	if c.exists {
+		if backup, err = keep(before, c.cur); err != nil {
+			drop()
+			return "", err
+		}
+	}
+	applied := ""
+	if after != "" {
+		if applied, err = keep(after, c.next); err != nil {
+			drop()
+			return "", err
+		}
+	}
+	if err := c.write(); err != nil {
+		drop()
+		return "", runAgain(err)
+	}
+	err = appendRecord(opt.ReportsDir, record(backup, applied))
+	if err == nil {
+		return backup, nil
+	}
+	err = fmt.Errorf("%w: %w", errUnrecorded, err)
+	undo := c.undone().write()
+	switch {
+	case undo == nil:
+		drop()
+		return "", fmt.Errorf("%w; %s was put back as it was", err, c.target)
+	case c.exists:
+		return backup, fmt.Errorf("%w; %s was not put back: %w; a copy from before the change is %s", err, c.target, undo, backup)
+	}
+	return "", fmt.Errorf("%w; %s was not removed again: %w; it was not there before the change", err, c.target, undo)
+}
+
+// unsaved is the error of a save that verb asked for.
+func unsaved(verb, id string, err error) error {
+	if errors.Is(err, errUnrecorded) {
+		return fmt.Errorf("%s: %w", id, err)
+	}
+	return fmt.Errorf("refusing to %s %s: %w", verb, id, err)
+}
+
+func runAgain(err error) error {
+	if errors.Is(err, errChanged) {
+		return fmt.Errorf("%w; run it again", err)
+	}
+	return err
+}
+
+// unusedPath is path, numbered when an earlier change in the same second has it.
+func unusedPath(path string) string {
+	for p, n := path, 2; ; n++ {
+		if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
+			return p
+		}
+		p = fmt.Sprintf("%s-%d", path, n)
+	}
+}

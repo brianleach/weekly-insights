@@ -66,6 +66,10 @@ func Accept(id string, opt Options) (Acceptance, error) {
 	if !opt.Write {
 		return a, nil
 	}
+	beforeWrite()
+	if err := (change{target: last.Target, cur: cur, exists: true}).unchanged(); err != nil {
+		return refuse(runAgain(err))
+	}
 	now := opt.now()
 	rec := last.reworded(words, now)
 	// Nothing is written to the file, so there is no backup of it.

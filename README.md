@@ -732,6 +732,12 @@ line is appended to `~/claude-weekly-insights/coach/applied.jsonl`: the ID, rule
 target, time, the snapshot label the proposal came from, its evidence numbers, the
 backup path, and the SHA-256 of the file after the write.
 
+`coach apply`, `coach revert` and `coach reword` read the file again right before they replace it.
+When you or another program changed it since they first read it, they write nothing and say to run
+the command again. An edit saved in the few microseconds between that look and the replacing can
+still be lost. When the line for `applied.jsonl` cannot be written, the file is put back as it was;
+if it was changed again by then it is left alone, and the error names the copy from before.
+
 `coach revert <id> --write` takes back that one fix, in any order, and appends a
 `reverted` line to `applied.jsonl`. While the file still has the recorded hash it
 restores that backup (or removes the file, if apply created it). Once anything else in
@@ -743,12 +749,12 @@ says so:
   never removed this way, even when nothing is left in it.
 - from `settings.json`, the one entry in `permissions.allow`. An empty `allow` stays.
 
-The file is first copied to the same kind of `backups` directory, as
+Either way the file is first copied to the same kind of `backups` directory, as
 `CLAUDE.md.before-revert` or `settings.json.before-revert`, and the path is printed. Revert
 refuses, shows why and writes nothing when the fix itself is not as applied: a line of it
 was reworded, a line was added directly under it, its comment is missing or there twice,
 the rule is not listed exactly once, or `settings.json` is not valid JSON. It also refuses
-a changed file that is now a symlink, and a record too old to hold the text of the fix.
+a file that is now a symlink, and a record too old to hold the text of the fix.
 A fix whose words you edited can be accepted first (below); take any other out by hand.
 
 `coach reword <id>` puts other words in place of a `CLAUDE.md` fix and goes on measuring it. The
@@ -772,10 +778,10 @@ fix, with no blank line between, is part of that. With `--write` it appends a `r
 When you made the edit is not known, so only weeks that start after accepting count for the new
 words. Then `coach revert` and `coach reword` work on them.
 
-It refuses, and writes nothing, when the comment is missing, there twice or changed, when no words
-are under it or nothing changed, for an allow rule, and for words that hold a code fence, a
-`<details>` block, an HTML comment marker, a control character (Windows line ends too) or a byte
-that is not UTF-8.
+It refuses, and writes nothing, when the file changed while it ran, when the comment is missing,
+there twice or changed, when no words are under it or nothing changed, for an allow rule, and for
+words that hold a code fence, a `<details>` block, an HTML comment marker, a control character
+(Windows line ends too) or a byte that is not UTF-8.
 
 A version from before `coach reword` does not judge or revert a reworded fix. It calls the fix
 already reverted, may propose its first words again, and leaves the file alone. A version with
@@ -807,7 +813,8 @@ that model drafts are made for are not on the list.
 
 The line must be there as one whole line, once. Case, spaces and punctuation do not matter, and a
 line in an HTML comment does not count. A line in the block of a coach fix is refused, since
-`coach check` judges that already, and so is a note right under one with no blank line between.
+`coach check` judges that already, and so is a note right under one with no blank line between. With
+`--write` the line is looked up again before it is recorded, since counting the baseline takes time.
 
 `--since` is the day you added the line, in UTC. The baseline is the last saved 7 day week that
 ended before that day, and the whole weeks from that day on are judged. Without `--since` it is the
@@ -931,8 +938,11 @@ An edit that only changes case, spaces or punctuation is judged on as the same w
 a rewording, from the moment you accept them.
 
 When files of a week are missing, the reason and the `incomplete` field of `--json` say how many
-sessions were read of how many there were. A fix that would have regressed whatever the missing
-sessions held is `regressed`. Beyond that, one missing transcript is enough for `unmeasurable`.
+sessions were read of how many there were. The reason gives that for the latest week only, and not
+for a fix that is `unmeasurable` for another cause: a week with fewer than 10 sessions, a changed
+facet source, or no baseline to compare with. `incomplete` lists every such week also then.
+
+A fix that would have regressed whatever the missing sessions held is `regressed`. Beyond that, one missing transcript is enough for `unmeasurable`.
 Facets are often incomplete, since `week` extracts 20 sessions a run by default, so with at least
 10 sessions and half of the week read the verdict stands if the missing ones would not change it:
 unread sessions are taken to be no worse than before the fix. A correction you track for a line of

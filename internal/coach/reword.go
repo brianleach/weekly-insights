@@ -1,16 +1,11 @@
 package coach
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/brianleach/weekly-insights/internal/safeio"
 )
 
 // Reword puts text in place of the words of an applied CLAUDE.md fix and
@@ -59,33 +54,16 @@ func Reword(id, text string, opt Options) (Outcome, error) {
 	if !opt.Write {
 		return o, nil
 	}
-	dir := filepath.Join(opt.ReportsDir, "coach", "backups", now.Format("20060102T150405Z"), id)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return o, fmt.Errorf("creating %s: %w", dir, err)
+	c := change{target: last.Target, cur: cur, exists: true, next: next, mode: mode}
+	o.SHA256 = hashHex(next)
+	o.Backup, err = c.save(id, name+".before-reword", name+".reworded", now, opt, func(backup, applied string) Record {
+		rec.Backup, rec.AppliedCopy, rec.SHA256 = backup, applied, o.SHA256
+		return rec
+	})
+	if err != nil {
+		return o, unsaved("reword", id, err)
 	}
-	backup := unusedPath(filepath.Join(dir, name+".before-reword"))
-	if err := safeio.WriteFile(backup, cur, 0o600); err != nil {
-		return o, err
-	}
-	rec.AppliedCopy = unusedPath(filepath.Join(dir, name+".reworded"))
-	if err := safeio.WriteFile(rec.AppliedCopy, next, 0o600); err != nil {
-		return o, err
-	}
-	beforeRewordWrite()
-	if err := unchanged(last.Target, cur); err != nil {
-		// A refusal leaves nothing behind. Remove spares a directory in use.
-		os.Remove(backup)
-		os.Remove(rec.AppliedCopy)
-		os.Remove(dir)
-		os.Remove(filepath.Dir(dir))
-		return refuse(err)
-	}
-	if err := safeio.WriteFile(last.Target, next, mode); err != nil {
-		return o, err
-	}
-	o.Backup, o.SHA256 = backup, hashHex(next)
-	rec.Backup, rec.SHA256 = backup, o.SHA256
-	return o, appendRecord(opt.ReportsDir, rec)
+	return o, nil
 }
 
 // reworded is the record of new words for r's fix.
@@ -94,34 +72,6 @@ func (r Record) reworded(text string, now time.Time) Record {
 	r.Action, r.RewordedAt, r.Change = ActionReworded, &now, text
 	r.ByHand, r.Comment = false, ""
 	return r
-}
-
-// beforeRewordWrite is replaced in tests that edit the file at the last moment.
-var beforeRewordWrite = func() {}
-
-// unchanged refuses a target that is no longer the file the diff was made from.
-func unchanged(target string, cur []byte) error {
-	if err := notSymlink(target); err != nil {
-		return err
-	}
-	b, err := os.ReadFile(target)
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(b, cur) {
-		return fmt.Errorf("%s changed while this ran; run it again", target)
-	}
-	return nil
-}
-
-// unusedPath is path, numbered when an earlier change in the same second has it.
-func unusedPath(path string) string {
-	for p, n := path, 2; ; n++ {
-		if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
-			return p
-		}
-		p = fmt.Sprintf("%s-%d", path, n)
-	}
 }
 
 // replaceBlock puts rec's block where last's is in cur.

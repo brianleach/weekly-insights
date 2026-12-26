@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
 	"github.com/brianleach/weekly-insights/internal/store"
@@ -63,5 +64,37 @@ func TestCoachRevertOneOfSeveral(t *testing.T) {
 	out, err = h.apply("revert", first)
 	if err != nil || strings.Contains(out, only) {
 		t.Fatalf("unchanged file: %v\n%s", err, out)
+	}
+}
+
+// TestReapplyIsWhatApplyAdds: the same fix is applied globally and in a project,
+// the global one is reworded and the project's block deleted. The project is
+// offered the words that apply then writes.
+func TestReapplyIsWhatApplyAdds(t *testing.T) {
+	h := newProjectHome(t)
+	h.week(h.project, baseWeek, 10, 2)
+	h.aggregate("2026-01-10")
+	global := h.applyRule(coach.RuleHarness, projectApplied)
+	id, target := h.applyProjectAt()
+	if _, err := coach.Reword(global, "- Open a file with Read first.", coach.Options{ClaudeDir: h.claude, ReportsDir: h.reports(),
+		Write: true, Now: projectApplied.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, target, "# Demo app\n")
+	if _, err := h.checkCmd("--project", h.project); err != nil {
+		t.Fatal(err)
+	}
+	for _, flags := range [][]string{nil, {"--no-learn"}} {
+		out, err := captureStdout(t, func() error { return cmdCoach(h.args(append(flags, "--project", h.project)...)) })
+		if err != nil || !strings.Contains(out, "reapply_suggested") || strings.Contains(out, "Open a file with Read first") || strings.Contains(out, "reworded") {
+			t.Errorf("%v: %v\n%s", flags, err, out)
+		}
+	}
+	ps := byRule(h.coach("--project", h.project), coach.RuleHarness)
+	if len(ps) != 1 || ps[0].ID != id || ps[0].Words != "" || ps[0].RewordedAt != nil {
+		t.Fatalf("%+v", ps)
+	}
+	if out, err := h.apply("apply", id, "--project", h.project, "--write"); err != nil || !strings.Contains(readFile(t, target), ps[0].Change) {
+		t.Errorf("apply: %v\n%s", err, out)
 	}
 }
