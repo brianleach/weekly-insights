@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"math/rand"
@@ -66,21 +67,27 @@ func (h *projectHome) quiet(from, to int) {
 }
 
 // savedHome has ten sessions in the week that ended 2026-01-10, saved by
-// aggregate: 6 failed calls in the first two and a correction in the third.
+// aggregate: 6 failed calls in the first two, a correction in the third and
+// facets without one in the fifth.
 func savedHome(t *testing.T) (h *projectHome, week string) {
 	t.Helper()
 	h = newProjectHome(t)
 	h.week(h.project, baseWeek, 10, 2)
 	h.said(4, 10)
 	h.quiet(3, 3)
+	h.quiet(5, 5)
 	facets := filepath.Join(h.root, "weekly-facets", sessionID(3)+".json")
 	writeFile(t, facets, strings.Replace(readFile(t, facets), "{", `{"user_corrections":["Use tabs."],`, 1))
 	meta := filepath.Join(h.root, "session-meta", sessionID(4)+".json")
 	writeFile(t, meta, strings.Replace(readFile(t, meta), "{", `{"tool_counts":{"Bash":4},`, 1))
+	week = filepath.Join(h.root, "weekly", "2026-01-10.json")
+	if err := os.Remove(week); err != nil { // the one every projectHome has
+		t.Fatal(err)
+	}
 	if _, err := h.saveCmd("aggregate", "2026-01-10"); err != nil {
 		t.Fatal(err)
 	}
-	return h, filepath.Join(h.root, "weekly", "2026-01-10.json")
+	return h, week
 }
 
 // TestSavedWeekIsKept: neither command saves a week over one that was counted
@@ -95,7 +102,13 @@ func TestSavedWeekIsKept(t *testing.T) {
 		"four sessions":          {func(h *projectHome) { h.lose(7, 10, true) }, "4 of the 10 sessions saved for it are gone, transcript and metadata"},
 		"two transcripts":        {func(h *projectHome) { h.lose(1, 2, false) }, "2 of its transcripts are gone, and failed calls saved for it may be in them"},
 		"facets with a quote":    {func(h *projectHome) { h.loseFacets(3) }, "the facets of 1 of its sessions are gone, and what is saved from them would be lost"},
-		"all of the metadata":    {func(h *projectHome) { h.timedAll(1, 10); h.loseMetadata(1, 10) }, "none of its sessions has metadata from /insights any more"},
+		"facets without a quote": {func(h *projectHome) { h.loseFacets(5) }, "the facets of 1 of its sessions are gone, and what is saved from them would be lost"},
+		"all of the metadata":    {func(h *projectHome) { h.timedAll(1, 10); h.loseMetadata(1, 10) }, "the metadata from /insights of 10 of its sessions is gone, and "},
+		"some of the metadata":   {func(h *projectHome) { h.timedAll(1, 10); h.loseMetadata(2, 10) }, "the metadata from /insights of 9 of its sessions is gone, and "},
+		"one session, and another is found late": {func(h *projectHome) {
+			h.lose(8, 8, true)
+			h.add(h.project, baseWeek, nil)
+		}, "1 of the 10 sessions saved for it are gone, transcript and metadata"},
 		"a file nobody can read": {func(h *projectHome) { writeFile(h.t, filepath.Join(h.root, "weekly", "2026-01-10.json"), "{") }, "what it holds is not known, "},
 	} {
 		for _, cmd := range []string{"aggregate", "week"} {
@@ -116,7 +129,7 @@ func TestSavedWeekIsKept(t *testing.T) {
 				}
 
 				stderr, err := h.saveCmd(cmd, "2026-01-10", "--replace")
-				if copied := week + ".before-replace"; err != nil || readFile(t, copied) != before || !strings.Contains(stderr, "the week saved before is kept as "+copied+"\n") {
+				if copied := week + ".before-replace"; err != nil || readFile(t, copied) != before || !strings.HasPrefix(stderr, "the week saved before is kept as "+copied+"\n") {
 					t.Fatalf("--replace: %v\n%s", err, stderr)
 				}
 				second := readFile(t, week)
@@ -132,6 +145,146 @@ func TestSavedWeekIsKept(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestMetadataComesBack: a week stays until the metadata of its last session is
+// there again, and one short session with metadata makes up for none.
+func TestMetadataComesBack(t *testing.T) {
+	h, week := savedHome(t)
+	h.timedAll(1, 10)
+	h.add(h.project, baseWeek, nil)
+	h.messages(11, 1)
+	if _, err := h.saveCmd("aggregate", "2026-01-10"); err != nil {
+		t.Fatal(err)
+	}
+	before, files := readFile(t, week), map[int]string{}
+	meta := func(n int) string { return filepath.Join(h.root, "session-meta", sessionID(n)+".json") }
+	for n := 1; n <= 10; n++ {
+		files[n] = readFile(t, meta(n))
+	}
+	h.loseMetadata(1, 10)
+	for n := 1; n <= 10; n++ {
+		_, err := h.saveCmd("aggregate", "2026-01-10")
+		if want := fmt.Sprintf("the metadata from /insights of %d of its sessions is gone", 11-n); err == nil || !strings.Contains(err.Error(), want) || readFile(t, week) != before {
+			t.Fatalf("%d back: %v", n-1, err)
+		}
+		writeFile(t, meta(n), files[n])
+	}
+	if stderr, err := h.saveCmd("aggregate", "2026-01-10"); err != nil {
+		t.Errorf("all back: %v\n%s", err, stderr)
+	}
+}
+
+// TestSameGapsAreSavedAgain: what was not there when a week was first saved is
+// not missed later, and leaves no copies.
+func TestSameGapsAreSavedAgain(t *testing.T) {
+	h, week := savedHome(t)
+	h.lose(1, 1, false)
+	h.timed(8)
+	h.loseMetadata(8, 8)
+	h.loseFacets(5)
+	if _, err := h.saveCmd("aggregate", "2026-01-10", "--replace"); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if stderr, err := h.saveCmd("aggregate", "2026-01-10"); err != nil || strings.Contains(stderr, "kept as") {
+			t.Fatalf("%v\n%s", err, stderr)
+		}
+	}
+	if copies, _ := filepath.Glob(week + ".*"); len(copies) != 1 {
+		t.Errorf("copies %q", copies)
+	}
+	h.lose(2, 2, false)
+	if _, err := h.saveCmd("aggregate", "2026-01-10"); err == nil || !strings.Contains(err.Error(), "1 of its transcripts are gone") {
+		t.Errorf("one more gone: %v", err)
+	}
+}
+
+// older makes the file of a saved week one of a version that did not note what
+// it was counted from.
+func (h *projectHome) older(week string) {
+	h.t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal([]byte(readFile(h.t, week)), &m); err != nil || m["sources"] == nil {
+		h.t.Fatalf("%v, sources %v", err, m["sources"])
+	}
+	delete(m, "sources")
+	b, _ := json.Marshal(m)
+	writeFile(h.t, week, string(b))
+}
+
+// TestWeekOfAnOlderVersion: it is refused when a loss is seen, and otherwise
+// replaced only after a word and a copy. After that it is a week like any other.
+func TestWeekOfAnOlderVersion(t *testing.T) {
+	for name, c := range map[string]struct {
+		lose func(*projectHome)
+		kept string
+	}{
+		"as it was":              {func(*projectHome) {}, ""},
+		"some metadata gone":     {func(h *projectHome) { h.timedAll(1, 10); h.loseMetadata(1, 9) }, ""},
+		"all of the metadata":    {func(h *projectHome) { h.timedAll(1, 10); h.loseMetadata(1, 10) }, "none of its sessions has metadata from /insights any more"},
+		"a session":              {func(h *projectHome) { h.lose(8, 8, true) }, "1 of the 10 sessions saved for it are gone"},
+		"facets without a quote": {func(h *projectHome) { h.loseFacets(5) }, "the facets of 1 of its sessions are gone"},
+		"facets with a quote":    {func(h *projectHome) { h.loseFacets(3); h.quiet(9, 9) }, "the facets of 1 of its sessions are gone"},
+		"a transcript":           {func(h *projectHome) { h.lose(1, 1, false) }, "1 of its transcripts are gone"},
+	} {
+		for _, cmd := range []string{"aggregate", "week"} {
+			h, week := savedHome(t)
+			h.older(week)
+			c.lose(h)
+			before := readFile(t, week)
+			stderr, err := h.saveCmd(cmd, "2026-01-10")
+			copies, _ := filepath.Glob(week + ".*")
+			if c.kept != "" {
+				if err == nil || !strings.Contains(err.Error(), c.kept) || readFile(t, week) != before || len(copies) != 0 {
+					t.Errorf("%s %s: %v, copies %q", cmd, name, err, copies)
+				}
+				continue
+			}
+			if err != nil || len(copies) != 1 || readFile(t, copies[0]) != before || readFile(t, week) == before ||
+				!strings.Contains(stderr, "is from an older version, which did not note what it was counted from") || !strings.Contains(stderr, "kept as "+copies[0]+"\n") {
+				t.Fatalf("%s %s: %v, copies %q\n%s", cmd, name, err, copies, stderr)
+			}
+			stderr, err = h.saveCmd(cmd, "2026-01-10")
+			if again, _ := filepath.Glob(week + ".*"); err != nil || len(again) != 1 || strings.Contains(stderr, "older version") {
+				t.Errorf("%s %s, once more: %v, copies %q\n%s", cmd, name, err, again, stderr)
+			}
+		}
+	}
+}
+
+// TestCopyIsWholeWhenItHasItsName watches the name of the copy while a large
+// week is copied. A kill at any moment leaves what is seen here.
+func TestCopyIsWholeWhenItHasItsName(t *testing.T) {
+	h, week := savedHome(t)
+	writeFile(t, week, readFile(t, week)+strings.Repeat(" ", 64<<20))
+	fi, err := os.Stat(week)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen, stop := make(chan int64), make(chan struct{})
+	go func() {
+		short := int64(-1)
+		for {
+			if c, err := os.Stat(week + ".before-replace"); err == nil && c.Size() < fi.Size() {
+				short = c.Size()
+			}
+			select {
+			case <-stop:
+				seen <- short
+				return
+			default:
+			}
+		}
+	}()
+	_, err = h.saveCmd("aggregate", "2026-01-10", "--replace")
+	close(stop)
+	if short := <-seen; err != nil || short >= 0 {
+		t.Errorf("%v, a copy of %d bytes was there, want %d", err, short, fi.Size())
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(week), ".*")); len(left) != 0 {
+		t.Errorf("left behind: %q", left)
 	}
 }
 
@@ -225,13 +378,21 @@ func TestSavedWeekAndTheConfig(t *testing.T) {
 		}
 		h.add(project, baseWeek, nil, missingPath)
 		o := window.Options{Days: 7, End: time.Date(2026, 1, 10, 23, 59, 59, 0, time.UTC), Config: c.then}
-		if _, _, err := weekAggregate(h.paths(), o, false); err != nil {
-			t.Fatal(err)
-		}
-		h.lose(4, 4, false)
-		o.Config = c.now
-		if _, _, err := weekAggregate(h.paths(), o, false); (err != nil) != c.kept {
-			t.Errorf("%s: %v", name, err)
+		for _, older := range []bool{false, true} {
+			o.Config = c.then
+			if _, _, err := weekAggregate(h.paths(), o, true); err != nil {
+				t.Fatal(err)
+			}
+			if older {
+				h.older(filepath.Join(h.root, "weekly", "2026-01-10.json"))
+			}
+			transcript := readFile(t, h.transcript(4))
+			h.lose(4, 4, false)
+			o.Config = c.now
+			if _, _, err := weekAggregate(h.paths(), o, false); (err != nil) != c.kept {
+				t.Errorf("%s, older %t: %v", name, older, err)
+			}
+			writeFile(t, h.transcript(4), transcript)
 		}
 	}
 }
@@ -248,6 +409,7 @@ type inventedSession struct {
 	id, project      string
 	start            time.Time
 	metadata, counts bool // counts: tool calls, which only metadata gives
+	gap              bool // its transcript was gone before the week was saved
 	short            bool
 	failed           int
 	facets, quote    string // where the facets are from, and what they hold
@@ -259,6 +421,7 @@ func (w *inventedWeek) add(from, to time.Time) {
 		project:  []string{"/work/a", "/work/a", "/work/b", "/scratch/x"}[r.Intn(4)],
 		start:    from.Add(time.Duration(r.Int63n(int64(to.Sub(from))))).Truncate(time.Second),
 		metadata: r.Intn(5) > 0, counts: r.Intn(2) == 0, short: r.Intn(6) == 0, failed: r.Intn(3)}
+	s.gap = s.metadata && r.Intn(6) == 0
 	w.sessions = append(w.sessions, s)
 	w.facets(s)
 	w.write(s)
@@ -288,9 +451,13 @@ func (w *inventedWeek) write(s *inventedSession) {
 		if s.counts {
 			tools = `,"tool_counts":{"Bash":3}`
 		}
+		if !s.short {
+			n = 10 // more than the transcript has
+		}
 		writeFile(w.t, w.file(s, "session-meta"), fmt.Sprintf(`{"session_id":%q,"project_path":%q,"start_time":%q,"duration_minutes":30,"user_message_count":%d%s}`,
 			s.id, s.project, s.start.Format(time.RFC3339), n, tools))
 	}
+	n = min(n, 6)
 	var b strings.Builder
 	for i := range n {
 		fmt.Fprintf(&b, `{"type":"user","cwd":%q,"timestamp":%q,"message":{"content":"Build it."}}`+"\n", s.project, s.start.Add(time.Duration(5*i)*time.Minute).Format(time.RFC3339))
@@ -299,7 +466,9 @@ func (w *inventedWeek) write(s *inventedSession) {
 		fmt.Fprintf(&b, `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t%d","name":"Bash","input":{"command":"ls missing"}}]}}`+"\n", i)
 		fmt.Fprintf(&b, `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t%d","is_error":true,"content":"ls: missing: No such file or directory"}]}}`+"\n", i)
 	}
-	writeFile(w.t, w.file(s, "projects"), b.String())
+	if !s.gap {
+		writeFile(w.t, w.file(s, "projects"), b.String())
+	}
 	if s.facets != "" {
 		f := map[string]any{"session_id": s.id, "outcome": "fully_achieved"}
 		switch s.quote {
@@ -334,61 +503,87 @@ func (w *inventedWeek) grow(from, to time.Time) {
 		case 1: // /insights wrote its metadata
 			s.metadata = true
 		case 2: // its facets were extracted
-			if s.facets == "" {
+			switch s.facets {
+			case "":
 				w.facets(s)
+			case "facets":
+				s.facets, s.quote = "weekly-facets", "friction_detail"
 			}
 		}
 		w.write(s)
 	}
 }
 
-// lose takes away one thing the saved week was counted from. It says which, or
-// "" when this week holds no such thing.
-func (w *inventedWeek) lose(saved snapshot.Snapshot) string {
-	var counted []*inventedSession
+// lose takes away any one thing of any one session, counted or not, and says
+// which.
+func (w *inventedWeek) lose() string {
+	type thing struct {
+		s    *inventedSession
+		what string
+		dirs []string
+	}
+	var all []thing
 	for _, s := range w.sessions {
-		at, _ := time.Parse(time.RFC3339, saved.GeneratedAt)
-		start, _ := time.Parse(time.RFC3339, saved.Window.Start)
-		if !s.short && s.project != "/scratch/x" && !s.start.After(at) && !s.start.Before(start) {
-			counted = append(counted, s)
+		all = append(all, thing{s, "a session", []string{"projects", "session-meta", "facets", "weekly-facets"}})
+		if s.metadata {
+			all = append(all, thing{s, "metadata", []string{"session-meta"}})
+		}
+		if !s.gap {
+			all = append(all, thing{s, "a transcript", []string{"projects"}})
+		}
+		if s.facets != "" {
+			all = append(all, thing{s, "facets", []string{s.facets}})
 		}
 	}
-	if len(counted) == 0 {
-		return ""
-	}
-	s := counted[w.rng.Intn(len(counted))]
-	switch w.rng.Intn(4) {
-	case 0:
-		w.remove(s, "projects", "session-meta", "facets", "weekly-facets")
-		return "a session"
-	case 1:
-		if s.metadata && saved.Failures.Total > 0 {
-			w.remove(s, "projects")
-			return "a transcript"
-		}
-	case 2:
-		if s.quote != "" {
-			w.remove(s, "facets", "weekly-facets")
-			return "facets"
-		}
-	case 3:
-		if len(saved.Tools) > 0 {
-			for _, s := range w.sessions {
-				w.remove(s, "session-meta")
+	x := all[w.rng.Intn(len(all))]
+	w.remove(x.s, x.dirs...)
+	return x.what
+}
+
+// shrunk names what is lower in the week saved again. The rates, the median and
+// how it was made are no counts.
+func shrunk(t *testing.T, before, after string) []string {
+	t.Helper()
+	var out []string
+	var walk func(at string, a, b any)
+	walk = func(at string, a, b any) {
+		switch a := a.(type) {
+		case map[string]any:
+			m, _ := b.(map[string]any)
+			for k, v := range a {
+				switch k {
+				case "rates", "per_session", "median_response_seconds", "generated_at", "window", "sources":
+				default:
+					walk(at+"."+k, v, m[k])
+				}
 			}
-			return "the metadata"
+		case []any:
+			if l, _ := b.([]any); len(l) < len(a) {
+				out = append(out, at)
+			}
+		case float64:
+			if n, _ := b.(float64); n < a {
+				out = append(out, fmt.Sprintf("%s from %v to %v", at, a, n))
+			}
 		}
 	}
-	return ""
+	var a, b any
+	if err := errors.Join(json.Unmarshal([]byte(before), &a), json.Unmarshal([]byte(after), &b)); err != nil {
+		t.Fatal(err)
+	}
+	walk("", a, b)
+	return out
 }
 
 // TestThousandInventedWeeks: a week that was never saved, one that grew and one
-// that is saved again as it is are all saved. After a loss the week stays, byte
-// for byte.
+// that is saved again as it is are all saved, with whatever was missing from
+// the start. Then any one thing is taken away, and half of the weeks get another
+// session as well. The week stays, byte for byte, or it is saved and holds no
+// less than before.
 func TestThousandInventedWeeks(t *testing.T) {
 	cfg := store.Config{ExcludeProjectGlobs: []string{"/scratch/*"}}
 	dir := t.TempDir()
-	lost := map[string]int{}
+	kept, saved := map[string]int{}, map[string]int{}
 	for seed := range 1000 {
 		home := filepath.Join(dir, fmt.Sprint(seed))
 		w := &inventedWeek{t: t, rng: rand.New(rand.NewSource(int64(seed))), p: store.Paths{Root: filepath.Join(home, "usage-data"), ClaudeHome: home}}
@@ -402,23 +597,12 @@ func TestThousandInventedWeeks(t *testing.T) {
 			_, _, err := weekAggregate(w.p, window.Options{Days: 7, End: at, Config: cfg}, false)
 			return err
 		}
-		// The clock of a save is the real one. This makes it one of that time.
-		savedAt := func(at time.Time) snapshot.Snapshot {
-			s, err := snapshot.LoadWindow(w.p, "2026-01-10", 7)
-			if err != nil {
-				t.Fatal(err)
-			}
-			s.GeneratedAt = at.Format(time.RFC3339)
-			if _, err := snapshot.Save(w.p, s); err != nil {
-				t.Fatal(err)
-			}
-			return s
-		}
 
 		over := time.Date(2026, 1, 10, 23, 59, 59, 0, time.UTC)
-		first := over
+		first, from := over, over.AddDate(0, 0, -7) // later sessions are found late
 		if w.rng.Intn(2) == 0 {
 			first = time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC) // --end left out, at noon
+			from = first.Add(time.Minute)
 		}
 		for range 1 + w.rng.Intn(5) {
 			w.add(first.AddDate(0, 0, -7), first)
@@ -426,40 +610,49 @@ func TestThousandInventedWeeks(t *testing.T) {
 		if err := save(first); err != nil {
 			t.Fatalf("seed %d, never saved: %v", seed, err)
 		}
-		savedAt(first)
 		if err := save(first); err != nil {
 			t.Fatalf("seed %d, as it is: %v", seed, err)
-		}
-		savedAt(first)
-		from := first.Add(time.Minute)
-		if first == over {
-			from = over.AddDate(0, 0, -7) // a session that is found late
 		}
 		w.grow(from, over)
 		if err := save(over); err != nil {
 			t.Fatalf("seed %d, grown: %v", seed, err)
 		}
-		saved := savedAt(over)
+
 		before := readFile(t, week)
-		if what := w.lose(saved); what != "" {
-			lost[what]++
-			if err := save(over); err == nil || !strings.Contains(err.Error(), "the saved week 2026-01-10 was kept") {
-				t.Fatalf("seed %d, %s gone: %v", seed, what, err)
+		what := w.lose()
+		if w.rng.Intn(2) == 0 {
+			w.add(from, over)
+		}
+		err := save(over)
+		after := readFile(t, week)
+		switch {
+		case err == nil:
+			saved[what]++
+			if less := shrunk(t, before, after); len(less) > 0 {
+				t.Errorf("seed %d, %s gone: saved with less: %q", seed, what, less)
 			}
-			if readFile(t, week) != before {
-				t.Fatalf("seed %d, %s gone: the saved week changed", seed, what)
-			}
+		case !strings.Contains(err.Error(), "the saved week 2026-01-10 was kept") || after != before:
+			t.Errorf("seed %d, %s gone: %v, the file is the same: %t", seed, what, err, after == before)
+		default:
+			kept[what]++
+		}
+		if copies, _ := filepath.Glob(week + ".*"); len(copies) > 0 {
+			t.Errorf("seed %d: copies %q", seed, copies)
 		}
 		if err := os.RemoveAll(home); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, what := range []string{"a session", "a transcript", "facets", "the metadata"} {
-		if lost[what] < 50 {
-			t.Errorf("%s was lost in %d weeks only", what, lost[what])
+	for _, what := range []string{"a session", "a transcript", "facets", "metadata"} {
+		if kept[what] < 50 {
+			t.Errorf("%s: only %d weeks were kept", what, kept[what])
+		}
+		// Of a short session, or one that the config leaves out.
+		if what != "a session" && saved[what] < 50 {
+			t.Errorf("%s: only %d weeks were saved", what, saved[what])
 		}
 	}
-	t.Logf("lost: %v", lost)
+	t.Logf("kept after a loss: %v, saved since nothing was lost: %v", kept, saved)
 }
 
 // TestCorrectionFixNeedsWholeWeeks: a correction fix proposed from half a week

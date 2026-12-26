@@ -219,7 +219,7 @@ func savedLoss(p store.Paths, cfg store.Config, disk window.Loaded, saved snapsh
 			derived++
 		}
 	}
-	if derived > 0 && metadataCounts(saved) {
+	if saved.Sources == nil && derived > 0 && metadataCounts(saved) {
 		return fmt.Sprintf("%d of its sessions have no metadata from /insights, and tool calls, tokens or changed lines saved for it may have come from there", derived)
 	}
 	return ""

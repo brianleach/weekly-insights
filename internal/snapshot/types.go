@@ -33,6 +33,18 @@ type Snapshot struct {
 	// "this week had no failures" and "this week predates the counting" stay
 	// distinguishable in a trend line.
 	Failures *FailureSummary `json:"failures,omitempty"`
+	// Sources says, by short session ID, what was on disk for each session of
+	// the window, so that a later save can tell what is gone. It is nil in
+	// snapshots of versions that did not note it.
+	Sources map[string]Source `json:"sources"`
+}
+
+// Source is what one session of a snapshot was counted from.
+type Source struct {
+	Counted    bool   `json:"counted,omitempty"` // else too short, or left out by the config
+	Metadata   bool   `json:"metadata,omitempty"`
+	Transcript bool   `json:"transcript,omitempty"`
+	Facets     string `json:"facets,omitempty"` // where they were from
 }
 
 // FailureSummary is one window's failed tool calls, split by the fixed classes

@@ -94,7 +94,7 @@ func cmdWeek(args []string) error {
 	// Asked first, so that a week that stays costs no model call and the bundle
 	// made from it stays too.
 	if !*replace {
-		if err := keepSaved(p, o.Config, disk, r.End.Format("2006-01-02"), o.Days); err != nil {
+		if _, err := keepSaved(p, o.Config, disk, r.End.Format("2006-01-02"), o.Days); err != nil {
 			return err
 		}
 	}
@@ -308,10 +308,7 @@ func weekAggregate(p store.Paths, o window.Options, replace bool) (snapshot.Snap
 	if err != nil {
 		return snapshot.Snapshot{}, nil, err
 	}
-	r := disk.Select(o)
-	snap := snapshot.Build(r, o.Days, nil)
-	fails := failures.Collect(p, r.Substantive)
-	snap.Failures = failures.SnapshotSummary(failures.Summarize(fails, len(r.Substantive)))
+	snap, fails := countWeek(p, disk, o, nil)
 	_, err = saveWeek(p, o.Config, disk, snap, replace)
 	return snap, fails, err
 }

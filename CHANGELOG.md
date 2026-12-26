@@ -81,8 +81,9 @@
   changes nothing. `coach check` beside one of them no longer calls a fix removed or edited that you
   did not touch.
 - `aggregate` and `week` no longer save an old week over one that holds more. When sessions,
-  transcripts or facets it was counted from are gone, they say so, keep the saved week and exit 1.
-  `--replace` saves anyway and copies the old file first.
+  metadata, transcripts or facets it was counted from are gone, they say so, keep the saved week and
+  exit 1. `--replace` saves anyway and copies the old file first. A week saved by an older version
+  is copied before it is saved again, since not every loss can be seen in it.
 - `coach check` judges a fix for a correction only when the week before it has all its facets, and
   otherwise prints the command that fills them. A fix for failed calls is judged also when the
   facets came from somewhere else.

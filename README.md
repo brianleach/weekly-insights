@@ -216,7 +216,8 @@ renames it into place, so a reader never sees half a week.
 For a week that was saved before, `week` first looks whether `aggregate` may save it again (see
 step 5 of [Path 2](#path-2-the-numeric-trend)). If not, it stops there: no step runs, no model
 is called, the saved week and its bundle stay, and it exits 1. The next week is saved as always.
-`--replace` saves the old week anyway and keeps a copy.
+`--replace` saves the old week anyway and keeps a copy of the saved week. The old report bundle is
+replaced, and no copy of that is kept.
 
 `projects.html` is the page of the last two. It has one section per project worked on in
 the window, in the order of `coach --projects` (see
@@ -296,8 +297,9 @@ hand in that directory counts too. It exits 1, with the reason on stderr, when
   schedule was installed if none has. A schedule installed within the last 8 days has
   missed nothing yet;
 - a later run left no report: the log was written to more than an hour after the last run
-  finished, or no run has finished. That run stopped early or is still going, and the last
-  5 lines of the log are printed;
+  finished, or no run has finished. That run stopped early, kept a saved week (see
+  [above](#one-command-for-the-week)) or is still going, and the last 5 lines of the log are
+  printed;
 - the schedule runs a binary other than this one.
 
 Otherwise it exits 0, also when nothing is installed or the first run is still to come. A
@@ -381,14 +383,19 @@ The first time through:
    unresolved.
 5. `weekly-insights aggregate --days 7` saves the snapshot (`--explain` shows how
    free-form labels collapsed, `--no-save` and `--quiet` for dry runs). It counts what is on
-   disk now, and Claude Code deletes old transcripts. So it does not save a week over one that was
-   counted from something that is gone: sessions, transcripts when failed calls were saved, facets
-   with a correction or a friction detail, or all of the metadata. Then it writes nothing, says how
-   many are gone and exits 1. A week that grew is saved again. `--replace` saves anyway: it first
+   disk now, and Claude Code deletes old transcripts. So the saved week notes for each session, by
+   the first 8 characters of its ID, whether it had metadata, a transcript and facets
+   (`sources` in the file). A later run does not save over it when any of that is gone: a session,
+   the metadata or the facets of a session it counted, or a transcript when failed calls were
+   saved. Then it writes nothing, says how many are gone and exits 1. What was missing from the start
+   is not missed later, and a week that grew is saved again. `--replace` saves anyway: it first
    copies the old file beside it, as `<week>.json.before-replace`, and prints the path.
-   Two limits: a week that was first saved with a transcript already gone is refused as well, since
-   the saved week does not say so. And when only some of the metadata is gone the week is saved, and
-   tool calls or tokens can be lost.
+   A week saved by an older version has no such notes. It is refused when a loss can be seen, and
+   otherwise it is copied in the same way before it is replaced, and `aggregate` says so.
+   Not a loss, and not refused: a session that is still on disk and does not count any more, since
+   the config leaves it out now, its metadata now says it is too short, or a run without `--end`
+   later the same day starts its window later. A transcript that is still there but shorter, or
+   facets that were made again, are not noticed.
 6. `weekly-insights report` renders it.
 
 Flags for `report`:
@@ -871,9 +878,10 @@ why that week cannot be used, when:
   config leaves them out;
 - the transcript of a session without facets is gone or empty;
 - failed calls were saved for it and any of its transcripts is gone;
-- tool calls, tokens or changed lines were saved for it and any of its sessions has no metadata from
-  `/insights` now, since a transcript alone does not give those;
-- the facets of a session with a saved correction or friction detail are gone;
+- the metadata from `/insights` of a session is gone, since a transcript alone does not give tool
+  calls, tokens or changed lines. For a week of an older version any session without metadata is
+  enough, when such counts were saved;
+- the facets of a session are gone;
 - it was saved during a day, as `week` and `aggregate` do without `--end`, and saving it again as
   whole days would drop sessions of its first day, or its last day is not over. When only that last
   day is in the way, try again tomorrow.
@@ -883,9 +891,8 @@ count. But when the saved week shows that sessions are gone, `coach track --proj
 week for any problem, since some of them may be of the project.
 
 Some changes are not noticed, and then the command can lower what is saved: a transcript that is
-still there but shorter, facets that were replaced since, for example by `extract --force`, and lost
-facets of a session with no saved correction or friction detail. Lost facets are made again and can
-differ. Facets of `/insights` are replaced as well. Copy the week's file in
+still there but shorter, and facets that were replaced since, for example by `extract --force`.
+Lost facets are made again and can differ. Facets of `/insights` are replaced as well. Copy the week's file in
 `~/.claude/usage-data/weekly/` first if you want to keep it.
 
 With more than 20 sessions a week, run `weekly-insights week --all` every week, before and after you
