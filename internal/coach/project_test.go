@@ -191,7 +191,7 @@ func TestApplyRefusesProjectProposals(t *testing.T) {
 	if b, _ := os.ReadFile(md); string(b) != "# Mine\n" {
 		t.Errorf("CLAUDE.md changed: %q", b)
 	}
-	if es, _ := os.ReadDir(reports); len(es) != 0 {
-		t.Errorf("reports dir written: %v", es)
+	if left := tree(t, reports); len(left) != 1 {
+		t.Errorf("reports dir written: %v", left)
 	}
 }

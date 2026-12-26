@@ -3,6 +3,7 @@ package coach
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -245,13 +246,14 @@ func TestRewordRefusesALateEdit(t *testing.T) {
 			opt.Write, opt.Now = true, rewordNow
 			var after map[string]string
 			before := tree(t, reports)
-			beforeRewordWrite = func() {
+			beforeWrite = func() {
 				if err := late(filepath.Join(claude, "CLAUDE.md")); err != nil {
 					t.Fatal(err)
 				}
 				after = tree(t, claude)
+				maps.DeleteFunc(after, func(p, _ string) bool { return strings.Contains(p, ".tmp") })
 			}
-			defer func() { beforeRewordWrite = func() {} }()
+			defer func() { beforeWrite = func() {} }()
 			if _, err := Reword(threeFixes[0].ID, "- New words.", opt); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("err %v", err)
 			}
@@ -561,6 +563,27 @@ func TestProposalShowsTheCurrentWords(t *testing.T) {
 	}
 	if out := ShowText(Shown{Proposal: res.Proposals[0]}); !strings.Contains(out, status) || !strings.Contains(out, words) {
 		t.Errorf("show\n%s", out)
+	}
+}
+
+// A project's fix that is gone comes back with its own first words, whatever a
+// fix with the same first words says now.
+func TestReapplyShowsWhatApplyAdds(t *testing.T) {
+	own := threeFixes[0]
+	own.Rule, own.Source, own.Metric = RuleDrafted, SourceModel, &Metric{Kind: MetricFriction, Key: "slow"}
+	own.ID = idOf(own)
+	for name, h := range map[string]*History{"without history": nil, "with it": {}} {
+		in := Input{Drafted: []Proposal{own}, History: h, InPlace: map[string]Record{
+			"global": {ID: "global", Change: "- Other.", Original: own.Change, RewordedAt: &rewordNow},
+		}, Verdicts: map[string]Verdict{own.ID: {ID: own.ID, Outcome: OutcomeRemoved}}}
+		res := Propose(in)
+		if len(res.Proposals) != 1 || res.Proposals[0].StatusText() != StatusReapplySuggested || res.Proposals[0].words() != own.Change {
+			t.Errorf("%s: %+v", name, res.Proposals)
+		}
+		in.InPlace[own.ID] = Record{ID: own.ID, Change: "- Own.", Original: own.Change, RewordedAt: &rewordNow}
+		if res := Propose(in); len(res.Proposals) != 1 || res.Proposals[0].words() != "- Own." || res.Proposals[0].RewordedAt == nil {
+			t.Errorf("%s, still in the file: %+v", name, res.Proposals)
+		}
 	}
 }
 

@@ -8,17 +8,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/brianleach/weekly-insights/internal/safeio"
 )
 
 // revertBlock is Revert for a target that changed since the apply: it takes
 // rec's fix out of cur and leaves every other byte of it. It refuses, before
 // any write, unless the fix is there once and exactly as apply wrote it.
 func revertBlock(o Outcome, rec Record, cur []byte, mode os.FileMode, opt Options) (Outcome, error) {
-	if err := notSymlink(rec.Target); err != nil {
-		return o, fmt.Errorf("refusing to revert %s: %w", rec.ID, err)
-	}
 	if rec.Change == "" || rec.AppliedAt == nil {
 		return o, fmt.Errorf("refusing to revert %s: %s changed after it was applied, and its record is too old to say which lines are the fix; the edits since:\n%s",
 			rec.ID, rec.Target, editsSince(rec, cur))
@@ -38,25 +33,28 @@ func revertBlock(o Outcome, rec Record, cur []byte, mode os.FileMode, opt Option
 	if !opt.Write {
 		return o, nil
 	}
+	o.SHA256 = hashHex(next)
+	return revertTo(change{target: rec.Target, cur: cur, exists: true, next: next, mode: mode}, o, rec, opt)
+}
+
+// revertTo writes the file without rec's fix and records that.
+func revertTo(c change, o Outcome, rec Record, opt Options) (Outcome, error) {
 	now := opt.now()
-	dir := filepath.Join(opt.ReportsDir, "coach", "backups", now.Format("20060102T150405Z"), rec.ID)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return o, fmt.Errorf("creating %s: %w", dir, err)
-	}
 	// Not apply's name: an apply in the same second has its backup here.
-	backup := filepath.Join(dir, name+".before-revert")
-	if err := safeio.WriteFile(backup, cur, 0o600); err != nil {
-		return o, err
+	backup, err := c.save(rec.ID, filepath.Base(c.target)+".before-revert", "", now, opt, func(backup, _ string) Record {
+		if !o.BlockOnly {
+			backup = rec.Backup
+		}
+		return Record{
+			Action: ActionReverted, ID: rec.ID, Rule: rec.Rule, Target: rec.Target, RevertedAt: &now,
+			Label: rec.Label, Days: rec.Days, Backup: backup, SHA256: o.SHA256, Project: rec.Project,
+		}
+	})
+	if err != nil {
+		return o, unsaved("revert", rec.ID, err)
 	}
 	o.Backup = backup
-	if err := safeio.WriteFile(rec.Target, next, mode); err != nil {
-		return o, err
-	}
-	o.SHA256 = hashHex(next)
-	return o, appendRecord(opt.ReportsDir, Record{
-		Action: ActionReverted, ID: rec.ID, Rule: rec.Rule, Target: rec.Target, RevertedAt: &now,
-		Label: rec.Label, Days: rec.Days, Backup: backup, SHA256: o.SHA256, Project: rec.Project,
-	})
+	return o, nil
 }
 
 // notSymlink refuses a recorded target that became a link since: a write

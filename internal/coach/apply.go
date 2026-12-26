@@ -13,8 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/brianleach/weekly-insights/internal/safeio"
 )
 
 // ManagedHeading is the one CLAUDE.md heading apply writes under.
@@ -267,6 +265,10 @@ func Apply(ps []Proposal, opt Options) ([]Outcome, error) {
 	if opt.ReportsDir == "" {
 		return nil, errors.New("reports directory is empty")
 	}
+	return locked(opt, func() ([]Outcome, error) { return applyEach(ps, opt) })
+}
+
+func applyEach(ps []Proposal, opt Options) ([]Outcome, error) {
 	now := opt.now()
 	var out []Outcome
 	for _, p := range ps {
@@ -313,6 +315,9 @@ func applyOne(p Proposal, opt Options, now time.Time) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
+	if opt.Write {
+		dropLeftovers(path, opt.ReportsDir)
+	}
 	cur, mode, exists, err := readTarget(path)
 	if err != nil {
 		return Outcome{}, err
@@ -336,35 +341,18 @@ func applyOne(p Proposal, opt Options, now time.Time) (Outcome, error) {
 	if !opt.Write {
 		return o, nil
 	}
-	dir := filepath.Join(opt.ReportsDir, "coach", "backups", now.Format("20060102T150405Z"), p.ID)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return o, fmt.Errorf("creating %s: %w", dir, err)
-	}
-	if exists {
-		o.Backup = filepath.Join(dir, name)
-		if err := safeio.WriteFile(o.Backup, cur, 0o600); err != nil {
-			return o, err
-		}
-	}
-	if err := safeio.WriteFile(path, next, mode); err != nil {
-		return o, err
-	}
-	written, err := os.ReadFile(path)
-	if err != nil {
-		return o, err
-	}
-	o.SHA256 = hashHex(written)
-	copyPath := filepath.Join(dir, name+".applied")
-	if err := safeio.WriteFile(copyPath, written, 0o600); err != nil {
-		return o, err
-	}
 	base := p.Evidence
 	base.Quotes, base.SessionIDs = nil, nil
-	return o, appendRecord(opt.ReportsDir, Record{
-		Action: ActionApplied, ID: p.ID, Rule: p.Rule, Target: path, AppliedAt: &now,
-		Label: opt.Label, Days: opt.Days, Title: p.Title, Change: p.Change, Baseline: &base, Backup: o.Backup, AppliedCopy: copyPath, SHA256: o.SHA256,
-		Source: p.Source, Metric: p.Metric, Project: p.Project,
+	c := change{target: path, cur: cur, exists: exists, next: next, mode: mode}
+	o.SHA256 = hashHex(next)
+	o.Backup, err = c.save(p.ID, name, name+".applied", now, opt, func(backup, applied string) Record {
+		return Record{
+			Action: ActionApplied, ID: p.ID, Rule: p.Rule, Target: path, AppliedAt: &now,
+			Label: opt.Label, Days: opt.Days, Title: p.Title, Change: p.Change, Baseline: &base, Backup: backup, AppliedCopy: applied, SHA256: o.SHA256,
+			Source: p.Source, Metric: p.Metric, Project: p.Project,
+		}
 	})
+	return o, err
 }
 
 // Revert undoes the last apply of id. While the target still hashes to what
@@ -374,6 +362,10 @@ func applyOne(p Proposal, opt Options, now time.Time) (Outcome, error) {
 // opt.Project it reverts only that project's fixes, and only while the
 // project's CLAUDE.md still resolves to the file the record names.
 func Revert(id string, opt Options) (Outcome, error) {
+	return locked(opt, func() (Outcome, error) { return revert(id, opt) })
+}
+
+func revert(id string, opt Options) (Outcome, error) {
 	last, o, err := standing(id, "revert", opt)
 	if err != nil {
 		return o, err
@@ -384,6 +376,9 @@ func Revert(id string, opt Options) (Outcome, error) {
 	}
 	if !exists {
 		return o, fmt.Errorf("refusing to revert %s: %s changed after it was applied; the edits since:\n%s", id, last.Target, editsSince(*last, nil))
+	}
+	if err := notSymlink(last.Target); err != nil {
+		return o, fmt.Errorf("refusing to revert %s: %w", id, err)
 	}
 	// The backup of a rewording holds the words before it, not the file
 	// without the fix.
@@ -401,20 +396,11 @@ func Revert(id string, opt Options) (Outcome, error) {
 	if !opt.Write {
 		return o, nil
 	}
-	if last.Backup == "" {
-		err = os.Remove(last.Target)
-	} else {
-		err = safeio.WriteFile(last.Target, want, mode)
+	c := change{target: last.Target, cur: cur, exists: true, next: want, remove: last.Backup == "", mode: mode}
+	if !c.remove {
 		o.SHA256 = hashHex(want)
 	}
-	if err != nil {
-		return o, err
-	}
-	now := opt.now()
-	return o, appendRecord(opt.ReportsDir, Record{
-		Action: ActionReverted, ID: id, Rule: last.Rule, Target: last.Target, RevertedAt: &now,
-		Label: last.Label, Days: last.Days, Backup: last.Backup, SHA256: o.SHA256, Project: last.Project,
-	})
+	return revertTo(c, o, *last, opt)
 }
 
 // standing is the last record of a fix that is still applied, in opt.Project
@@ -459,6 +445,9 @@ func standing(id, verb string, opt Options) (*Record, Outcome, error) {
 				verb, id, opt.Project, target, last.Target)
 		}
 	}
+	if opt.Write {
+		dropLeftovers(last.Target, opt.ReportsDir)
+	}
 	return last, o, nil
 }
 
@@ -494,7 +483,7 @@ func filterRecords(reportsDir, project string) ([]Record, error) {
 
 // allRecords reads every line of applied.jsonl, global and project alike.
 func allRecords(reportsDir string) ([]Record, error) {
-	return readRecords(reportsDir, "applied.jsonl")
+	return readRecords(reportsDir, appliedFile)
 }
 
 func readRecords(reportsDir, name string) ([]Record, error) {
@@ -525,8 +514,33 @@ func readRecords(reportsDir, name string) ([]Record, error) {
 	return out, sc.Err()
 }
 
-func appendRecord(reportsDir string, r Record) error {
-	return appendJSONL(reportsDir, "applied.jsonl", r)
+// appliedFile holds what was applied, reworded and reverted, under
+// <reportsDir>/coach.
+const appliedFile = "applied.jsonl"
+
+// appendRecord appends r to a file of records, or leaves that file as it was:
+// with half a line at its end none of it could be read. It needs the lock, or
+// it could cut off the line of another command.
+func appendRecord(reportsDir, name string, r Record) error {
+	path := filepath.Join(reportsDir, "coach", name)
+	size := int64(0)
+	fi, err := os.Stat(path)
+	switch {
+	case err == nil:
+		size = fi.Size()
+	case !errors.Is(err, fs.ErrNotExist):
+		// With a size not known, cutting could take every line.
+		return err
+	}
+	if err = appendJSONL(reportsDir, name, r); err == nil {
+		return nil
+	}
+	if fi, statErr := os.Stat(path); statErr == nil && fi.Size() > size {
+		if cut := os.Truncate(path, size); cut != nil {
+			return fmt.Errorf("%w; half a line is left at the end of %s: %w", err, path, cut)
+		}
+	}
+	return err
 }
 
 // appendJSONL appends v as one line to <reportsDir>/coach/<name>, owner-only.

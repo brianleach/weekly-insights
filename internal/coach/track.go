@@ -358,9 +358,17 @@ func (r Record) BaselineText() (string, bool) {
 	return plural(wc.Count, "failed call", "failed calls"), wc.Count > 0
 }
 
-// SaveTracked appends the record to tracked.jsonl.
-func SaveTracked(reportsDir string, r Record) error {
-	return appendJSONL(reportsDir, trackedFile, r)
+// SaveTracked appends the record NewTracked made of the line to tracked.jsonl,
+// after it looked the line up again: counting the baseline takes a while, and
+// the line may be edited, gone or tracked by now.
+func SaveTracked(r Record, line string, p Problem, opt Options) error {
+	_, err := locked(opt, func() (Record, error) {
+		if again, err := NewTracked(line, p, *r.AppliedAt, opt); err != nil {
+			return again, err
+		}
+		return r, appendRecord(opt.ReportsDir, trackedFile, r)
+	})
+	return err
 }
 
 // TrackedRecords reads the lines of tracked.jsonl for one project, or the global
@@ -380,6 +388,10 @@ func ActiveTracked(recs []Record) []Record {
 
 // Untrack stops measuring a line. It reads and writes no CLAUDE.md.
 func Untrack(id string, opt Options) (Record, error) {
+	return locked(opt, func() (Record, error) { return untrack(id, opt) })
+}
+
+func untrack(id string, opt Options) (Record, error) {
 	all, err := readRecords(opt.ReportsDir, trackedFile)
 	if err != nil {
 		return Record{}, err
@@ -407,7 +419,7 @@ func Untrack(id string, opt Options) (Record, error) {
 		return *last, nil
 	}
 	now := opt.now()
-	return *last, appendJSONL(opt.ReportsDir, trackedFile, Record{Action: ActionUntracked, ID: id, Rule: last.Rule, Target: last.Target,
+	return *last, appendRecord(opt.ReportsDir, trackedFile, Record{Action: ActionUntracked, ID: id, Rule: last.Rule, Target: last.Target,
 		UntrackedAt: &now, Title: last.Title, Change: last.Change, Project: last.Project})
 }
 

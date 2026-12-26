@@ -129,7 +129,7 @@ func trackLine(w io.Writer, fs *flag.FlagSet, p store.Paths, cfg store.Config, o
 		return fmt.Errorf("refusing to track the line: %w", err)
 	}
 	if opt.Write {
-		if err := coach.SaveTracked(opt.ReportsDir, rec); err != nil {
+		if err := coach.SaveTracked(rec, line, problem, opt); err != nil {
 			return err
 		}
 	}

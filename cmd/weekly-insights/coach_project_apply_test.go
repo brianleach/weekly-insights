@@ -261,6 +261,7 @@ func TestCoachApplyProjectSymlinkToClaudeDir(t *testing.T) {
 			t.Errorf("write=%v: %v\n%s", write, err, out)
 		}
 	}
+	h.dropLock()
 	if lstree(t, h.home) != before {
 		t.Fatal("the home changed")
 	}

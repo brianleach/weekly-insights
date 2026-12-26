@@ -1,6 +1,7 @@
 package safeio
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -174,6 +175,38 @@ func TestWriteFailuresAreReportedAndCleanedUp(t *testing.T) {
 				t.Errorf("failed write left %v behind", leftovers)
 			}
 		})
+	}
+}
+
+// The question comes when the new contents are complete, and a no leaves the
+// file and its directory as they were.
+func TestWriteFileIf(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "notes.md")
+	if err := os.WriteFile(path, []byte("old"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	no := errors.New("no")
+	err := WriteFileIf(path, []byte("new"), 0o600, func() error {
+		tmp, _ := filepath.Glob(filepath.Join(dir, ".notes.md.tmp*"))
+		if len(tmp) != 1 {
+			t.Fatalf("temporary files %q", tmp)
+		}
+		if b, _ := os.ReadFile(tmp[0]); string(b) != "new" {
+			t.Errorf("asked with %q written", b)
+		}
+		return no
+	})
+	b, _ := os.ReadFile(path)
+	entries, _ := os.ReadDir(dir)
+	if err != no || string(b) != "old" || len(entries) != 1 {
+		t.Errorf("err %v, the file holds %q, %d entries", err, b, len(entries))
+	}
+	if err := WriteFileIf(path, []byte("new"), 0o600, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "new" {
+		t.Errorf("the file holds %q", b)
 	}
 }
 

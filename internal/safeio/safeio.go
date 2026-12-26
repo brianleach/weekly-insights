@@ -24,11 +24,19 @@ import (
 
 // WriteFile replaces path with b at the given mode.
 func WriteFile(path string, b []byte, mode os.FileMode) error {
+	return WriteFileIf(path, b, mode, always)
+}
+
+// WriteFileIf is WriteFile, but asks right before the rename, with the new
+// contents complete beside path, and leaves path alone when that is an error.
+func WriteFileIf(path string, b []byte, mode os.FileMode, ask func() error) error {
 	return write(path, mode, func(w io.Writer) error {
 		_, err := w.Write(b)
 		return err
-	})
+	}, ask)
 }
+
+func always() error { return nil }
 
 // CopyFile replaces dst with the contents of src at the given mode.
 func CopyFile(src, dst string, mode os.FileMode) error {
@@ -40,14 +48,15 @@ func CopyFile(src, dst string, mode os.FileMode) error {
 	return write(dst, mode, func(w io.Writer) error {
 		_, err := io.Copy(w, in)
 		return err
-	})
+	}, always)
 }
 
-func write(path string, mode os.FileMode, fill func(io.Writer) error) error {
+func write(path string, mode os.FileMode, fill func(io.Writer) error, ask func() error) error {
 	dir := filepath.Dir(path)
 	// os.CreateTemp creates with 0600 and a name nothing else can predict, so
 	// the contents are owner-only from the first byte.
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp")
+	// The process ID says whether a file that was left behind is still in use.
+	tmp, err := os.CreateTemp(dir, fmt.Sprintf(".%s.tmp%d-", filepath.Base(path), os.Getpid()))
 	if err != nil {
 		return fmt.Errorf("creating temporary file in %s: %w", dir, err)
 	}
@@ -69,6 +78,9 @@ func write(path string, mode os.FileMode, fill func(io.Writer) error) error {
 	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("closing %s: %w", name, err)
+	}
+	if err := ask(); err != nil {
+		return err
 	}
 	if err := os.Rename(name, path); err != nil {
 		return fmt.Errorf("replacing %s: %w", path, err)

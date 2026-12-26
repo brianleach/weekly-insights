@@ -45,13 +45,25 @@ func get(t *testing.T, path string) string {
 	return string(b)
 }
 
-// tree is every path under root with its mode and contents.
+// onlyLock says whether p is the lock or a directory that holds nothing else.
+func onlyLock(p string) bool {
+	if held, _ := filepath.Glob(filepath.Join(p, "*")); len(held) == 1 {
+		return onlyLock(held[0])
+	}
+	return filepath.Base(p) == lockFile
+}
+
+// tree is every path under root with its mode and contents, but for the lock
+// and the directories made for it, which are all that a refused write leaves.
 func tree(t *testing.T, root string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if p != root && onlyLock(p) {
+			return nil
 		}
 		fi, err := os.Lstat(p)
 		if err != nil {

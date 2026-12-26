@@ -48,7 +48,7 @@ func tracked(t *testing.T, opt Options, text string) Record {
 	if err := rec.SetBaseline(checkSnap("2026-11-29", 12, "canonical"), failing(6, harness("s", "edit_before_read"))); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveTracked(opt.ReportsDir, rec); err != nil {
+	if err := appendRecord(opt.ReportsDir, trackedFile, rec); err != nil {
 		t.Fatal(err)
 	}
 	return rec
@@ -570,7 +570,7 @@ func TestTrackTwiceAndUntrack(t *testing.T) {
 			t.Errorf("%s: %v", c.want, err)
 		}
 	}
-	if err := SaveTracked(opt.ReportsDir, Record{Action: ActionTracked, ID: "cccccccccccc", Project: "/work/demo", AppliedAt: &opt.Now}); err != nil {
+	if err := appendRecord(opt.ReportsDir, trackedFile, Record{Action: ActionTracked, ID: "cccccccccccc", Project: "/work/demo", AppliedAt: &opt.Now}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Untrack("cccccccccccc", opt); err == nil || !strings.Contains(err.Error(), "add --project '/work/demo'") {
@@ -587,7 +587,7 @@ func TestTrackedLineWithoutTimes(t *testing.T) {
 	at := midnight("2026-11-30")
 	for id, r := range map[string]Record{"dddddddddddd": {}, "eeeeeeeeeeee": {AppliedAt: &at}, "ffffffffffff": {TrackedAt: &at}} {
 		r.Action, r.ID, r.Change = ActionTracked, id, ownText
-		if err := SaveTracked(opt.ReportsDir, r); err != nil {
+		if err := appendRecord(opt.ReportsDir, trackedFile, r); err != nil {
 			t.Fatal(err)
 		}
 	}
