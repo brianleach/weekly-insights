@@ -40,6 +40,14 @@ func (h *projectHome) week(project string, start time.Time, n, bad int) {
 
 func (h *projectHome) reports() string { return filepath.Join(h.home, "claude-weekly-insights") }
 
+// dropLock takes away all that a refused --write may leave.
+func (h *projectHome) dropLock() {
+	h.t.Helper()
+	if err := os.Remove(filepath.Join(h.reports(), "coach", "lock")); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
 func (h *projectHome) paths() store.Paths {
 	h.t.Helper()
 	p, err := store.DefaultPaths()

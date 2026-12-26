@@ -265,6 +265,10 @@ func Apply(ps []Proposal, opt Options) ([]Outcome, error) {
 	if opt.ReportsDir == "" {
 		return nil, errors.New("reports directory is empty")
 	}
+	return locked(opt, func() ([]Outcome, error) { return applyEach(ps, opt) })
+}
+
+func applyEach(ps []Proposal, opt Options) ([]Outcome, error) {
 	now := opt.now()
 	var out []Outcome
 	for _, p := range ps {
@@ -355,6 +359,10 @@ func applyOne(p Proposal, opt Options, now time.Time) (Outcome, error) {
 // opt.Project it reverts only that project's fixes, and only while the
 // project's CLAUDE.md still resolves to the file the record names.
 func Revert(id string, opt Options) (Outcome, error) {
+	return locked(opt, func() (Outcome, error) { return revert(id, opt) })
+}
+
+func revert(id string, opt Options) (Outcome, error) {
 	last, o, err := standing(id, "revert", opt)
 	if err != nil {
 		return o, err
@@ -469,7 +477,7 @@ func filterRecords(reportsDir, project string) ([]Record, error) {
 
 // allRecords reads every line of applied.jsonl, global and project alike.
 func allRecords(reportsDir string) ([]Record, error) {
-	return readRecords(reportsDir, "applied.jsonl")
+	return readRecords(reportsDir, appliedFile)
 }
 
 func readRecords(reportsDir, name string) ([]Record, error) {
@@ -500,8 +508,29 @@ func readRecords(reportsDir, name string) ([]Record, error) {
 	return out, sc.Err()
 }
 
-func appendRecord(reportsDir string, r Record) error {
-	return appendJSONL(reportsDir, "applied.jsonl", r)
+// appliedFile holds what was applied, reworded and reverted, under
+// <reportsDir>/coach.
+const appliedFile = "applied.jsonl"
+
+// appendRecord appends r to a file of records, or leaves that file as it was:
+// with half a line at its end none of it could be read. It needs the lock, or
+// it could cut off the line of another command.
+func appendRecord(reportsDir, name string, r Record) error {
+	path := filepath.Join(reportsDir, "coach", name)
+	size := int64(0)
+	if fi, err := os.Stat(path); err == nil {
+		size = fi.Size()
+	}
+	err := appendJSONL(reportsDir, name, r)
+	if err == nil {
+		return nil
+	}
+	if fi, statErr := os.Stat(path); statErr == nil && fi.Size() > size {
+		if cut := os.Truncate(path, size); cut != nil {
+			return fmt.Errorf("%w; half a line is left at the end of %s: %w", err, path, cut)
+		}
+	}
+	return err
 }
 
 // appendJSONL appends v as one line to <reportsDir>/coach/<name>, owner-only.

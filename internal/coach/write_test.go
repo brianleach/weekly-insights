@@ -1,7 +1,9 @@
 package coach
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -122,6 +124,115 @@ func TestAnEditMadeMeanwhileIsKept(t *testing.T) {
 			} else if err := os.Remove(w.target); err != nil {
 				t.Fatal(err)
 			}
+		}
+	})
+}
+
+// A mode set meanwhile stays, before the write and before the file is put back.
+func TestAModeSetMeanwhileIsKept(t *testing.T) {
+	for _, late := range []int{1, 2} {
+		forEachWriter(t, func(t *testing.T, w writer) {
+			if _, err := os.Stat(w.target); late == 1 && err != nil {
+				t.Skip("no file yet")
+			}
+			calls, set := 0, false
+			beforeWrite = func() {
+				if calls++; calls == 1 && late == 2 {
+					blockRecords(t, w.opt.ReportsDir)
+				}
+				if calls == late {
+					set = os.Chmod(w.target, 0o604) == nil
+				}
+			}
+			err := w.run()
+			if !set {
+				t.Skip("no file any more")
+			}
+			fi, statErr := os.Stat(w.target)
+			if statErr != nil {
+				t.Fatal(statErr)
+			}
+			if !errors.Is(err, errChanged) || fi.Mode().Perm() != 0o604 {
+				t.Errorf("call %d: %v, the mode is %v", late, err, fi.Mode())
+			}
+		})
+	}
+}
+
+// Changes in the same second want the same name for a copy. Each gets its own.
+func TestCopiesNeverShareAName(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "CLAUDE.md")
+	const n = 200
+	names := make(chan string, n)
+	for i := range n {
+		go func() {
+			f, err := newFile(path)
+			if err != nil {
+				names <- err.Error()
+				return
+			}
+			fmt.Fprint(f, i)
+			f.Close()
+			names <- f.Name()
+		}()
+	}
+	held := map[string]bool{}
+	for range n {
+		held[get(t, <-names)] = true
+	}
+	if len(held) != n {
+		t.Errorf("%d of %d copies are left", len(held), n)
+	}
+}
+
+// A refused change takes away its own copies, not one that was there.
+func TestARefusalLeavesOtherCopies(t *testing.T) {
+	opt, claude, reports := dirs(t)
+	opt.Write = true
+	md := filepath.Join(claude, "CLAUDE.md")
+	put(t, md, "# Mine\n", 0o600)
+	dir := filepath.Join(reports, "coach", "backups", applyNow.Format("20060102T150405Z"), threeFixes[0].ID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(dir, "CLAUDE.md"), "another's\n", 0o600)
+	before := copiesIn(t, reports)
+	defer func() { beforeWrite = func() {} }()
+	beforeWrite = func() { put(t, md, "# Edited\n", 0o600) }
+	if _, err := Apply(threeFixes[:1], opt); !errors.Is(err, errChanged) {
+		t.Fatalf("%v", err)
+	}
+	if after := copiesIn(t, reports); !reflect.DeepEqual(after, before) {
+		t.Errorf("copies %v, before %v", after, before)
+	}
+}
+
+// Without a copy of the file as it was there is no change.
+func TestNoChangeWithoutACopy(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a directory that is read-only")
+	}
+	forEachWriter(t, func(t *testing.T, w writer) {
+		for _, id := range []string{threeFixes[0].ID, allowProposal("Bash(git status:*)").ID} {
+			dir := filepath.Join(w.opt.ReportsDir, "coach", "backups", applyNow.Format("20060102T150405Z"), id)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, 0o500); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(dir, 0o700) })
+		}
+		claude := tree(t, w.opt.ClaudeDir)
+		records, _ := Records(w.opt.ReportsDir)
+		if err := w.run(); !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), "backups") {
+			t.Fatalf("%v", err)
+		}
+		if !reflect.DeepEqual(tree(t, w.opt.ClaudeDir), claude) {
+			t.Error("the file changed")
+		}
+		if after, _ := Records(w.opt.ReportsDir); !reflect.DeepEqual(after, records) {
+			t.Errorf("recorded %v", after)
 		}
 	})
 }

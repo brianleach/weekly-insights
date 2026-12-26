@@ -76,7 +76,9 @@
 - `coach apply`, `coach revert` and `coach reword` look at the file again right before they replace
   it. When you edited it meanwhile they leave it alone and say to run the command again.
   `coach accept` and `coach track` look again before they record your words. When a change cannot be
-  recorded, the file is put back as it was, or the error names the copy from before.
+  recorded, the file is put back as it was, or the error names the copy from before. Two `coach`
+  commands no longer write at the same time: the second one waits a few seconds, then says so and
+  changes nothing.
 
 ## v0.2.0
 

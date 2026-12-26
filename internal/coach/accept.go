@@ -24,6 +24,10 @@ type Acceptance struct {
 // moment: when the edit was made is not known, so only windows that start
 // later count for the new words.
 func Accept(id string, opt Options) (Acceptance, error) {
+	return locked(opt, func() (Acceptance, error) { return accept(id, opt) })
+}
+
+func accept(id string, opt Options) (Acceptance, error) {
 	last, _, err := standing(id, "accept", opt)
 	if err != nil {
 		return Acceptance{}, err
@@ -40,7 +44,7 @@ func Accept(id string, opt Options) (Acceptance, error) {
 	if err := notSymlink(last.Target); err != nil {
 		return refuse(err)
 	}
-	cur, _, _, err := readTarget(last.Target)
+	cur, mode, _, err := readTarget(last.Target)
 	if err != nil {
 		return refuse(err)
 	}
@@ -67,14 +71,14 @@ func Accept(id string, opt Options) (Acceptance, error) {
 		return a, nil
 	}
 	beforeWrite()
-	if err := (change{target: last.Target, cur: cur, exists: true}).unchanged(); err != nil {
+	if err := (change{target: last.Target, cur: cur, exists: true, mode: mode}).unchanged(); err != nil {
 		return refuse(runAgain(err))
 	}
 	now := opt.now()
 	rec := last.reworded(words, now)
 	// Nothing is written to the file, so there is no backup of it.
 	rec.ByHand, rec.Comment, rec.Backup, rec.SHA256 = true, comment, "", hashHex(cur)
-	return a, appendRecord(opt.ReportsDir, rec)
+	return a, appendRecord(opt.ReportsDir, appliedFile, rec)
 }
 
 // validByHand says whether the record can hold a block edited by hand and

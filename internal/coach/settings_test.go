@@ -50,8 +50,8 @@ func TestInvalidSettingsRefusedUntouched(t *testing.T) {
 			t.Fatalf("%s was rewritten", bad)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(reports, "coach")); !os.IsNotExist(err) {
-		t.Fatal("a refused apply wrote to the reports dir")
+	if left := tree(t, reports); len(left) != 1 {
+		t.Fatalf("a refused apply wrote to the reports dir: %v", left)
 	}
 }
 

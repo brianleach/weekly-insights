@@ -25,7 +25,7 @@ func TestAppliedProjects(t *testing.T) {
 		{Action: ActionApplied, ID: "one", AppliedAt: &at, Project: "/work/undone"},
 		{Action: ActionReverted, ID: "one", RevertedAt: &at, Project: "/work/undone"},
 	} {
-		if err := appendRecord(dir, r); err != nil {
+		if err := appendRecord(dir, appliedFile, r); err != nil {
 			t.Fatal(err)
 		}
 	}

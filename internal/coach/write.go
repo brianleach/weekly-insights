@@ -37,12 +37,11 @@ func (c change) unchanged() error {
 	if err := notSymlink(c.target); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	b, err := os.ReadFile(c.target)
-	exists := !errors.Is(err, fs.ErrNotExist)
-	if err != nil && exists {
+	b, mode, exists, err := readTarget(c.target)
+	if err != nil {
 		return err
 	}
-	if exists != c.exists || !bytes.Equal(b, c.cur) {
+	if exists != c.exists || exists && mode != c.mode || !bytes.Equal(b, c.cur) {
 		return fmt.Errorf("%s %w", c.target, errChanged)
 	}
 	return nil
@@ -86,9 +85,13 @@ func (c change) save(id, before, after string, now time.Time, opt Options, recor
 		}
 	}
 	keep := func(name string, b []byte) (string, error) {
-		path := unusedPath(filepath.Join(dir, name))
-		made = append(made, path)
-		return path, safeio.WriteFile(path, b, 0o600)
+		f, err := newFile(filepath.Join(dir, name))
+		if err != nil {
+			return "", err
+		}
+		made = append(made, f.Name())
+		_, err = f.Write(b)
+		return f.Name(), errors.Join(err, f.Close())
 	}
 	if c.exists {
 		if backup, err = keep(before, c.cur); err != nil {
@@ -107,7 +110,7 @@ func (c change) save(id, before, after string, now time.Time, opt Options, recor
 		drop()
 		return "", runAgain(err)
 	}
-	err = appendRecord(opt.ReportsDir, record(backup, applied))
+	err = appendRecord(opt.ReportsDir, appliedFile, record(backup, applied))
 	if err == nil {
 		return backup, nil
 	}
@@ -138,11 +141,12 @@ func runAgain(err error) error {
 	return err
 }
 
-// unusedPath is path, numbered when an earlier change in the same second has it.
-func unusedPath(path string) string {
+// newFile creates path, numbered when another change in the same second has it.
+func newFile(path string) (*os.File, error) {
 	for p, n := path, 2; ; n++ {
-		if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
-			return p
+		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if !errors.Is(err, fs.ErrExist) {
+			return f, err
 		}
 		p = fmt.Sprintf("%s-%d", path, n)
 	}

@@ -486,7 +486,7 @@ func TestRecordsSplitGlobalAndProject(t *testing.T) {
 		{Action: ActionApplied, ID: "g2", Target: "/c/CLAUDE.md"},
 		{Action: ActionApplied, ID: "a2", Target: "/a/CLAUDE.md", Project: "/a", AppliedAt: at},
 	} {
-		if err := appendRecord(reports, r); err != nil {
+		if err := appendRecord(reports, appliedFile, r); err != nil {
 			t.Fatal(err)
 		}
 	}

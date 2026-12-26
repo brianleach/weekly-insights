@@ -13,6 +13,10 @@ import (
 // the fix is still measured by what it was applied for, and the windows from
 // now on count for the new words. It refuses what revert refuses.
 func Reword(id, text string, opt Options) (Outcome, error) {
+	return locked(opt, func() (Outcome, error) { return reword(id, text, opt) })
+}
+
+func reword(id, text string, opt Options) (Outcome, error) {
 	last, o, err := standing(id, "reword", opt)
 	if err != nil {
 		return o, err

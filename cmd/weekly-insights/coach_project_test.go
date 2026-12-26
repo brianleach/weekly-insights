@@ -369,6 +369,7 @@ func TestCoachProjectSavedApart(t *testing.T) {
 	if strings.Contains(out.String(), "+++") || strings.Contains(out.String(), "written") {
 		t.Errorf("a diff or write was printed: %s", out.String())
 	}
+	h.dropLock()
 	if after := tree(t, h.home); fmt.Sprint(after) != fmt.Sprint(before) {
 		t.Errorf("the home changed")
 	}

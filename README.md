@@ -733,10 +733,20 @@ target, time, the snapshot label the proposal came from, its evidence numbers, t
 backup path, and the SHA-256 of the file after the write.
 
 `coach apply`, `coach revert` and `coach reword` read the file again right before they replace it.
-When you or another program changed it since they first read it, they write nothing and say to run
-the command again. An edit saved in the few microseconds between that look and the replacing can
-still be lost. When the line for `applied.jsonl` cannot be written, the file is put back as it was;
-if it was changed again by then it is left alone, and the error names the copy from before.
+When you or another program changed its text or its mode since they first read it, they leave it
+alone and say to run the command again. An edit saved in the moment between that look and the
+replacing can still be lost: well under a thousandth of a second, longer for a longer file.
+
+When the copy of the file cannot be written, the file is not touched. When the line for
+`applied.jsonl` cannot be written, the file is put back as it was and `applied.jsonl` keeps the lines
+it had; if the file was changed again by then it is left alone, and the error names the copy from
+before.
+
+Only one `coach` command writes at a time: apply, revert, reword, accept, track and untrack with
+`--write` hold a lock on `~/claude-weekly-insights/coach/lock` from their first look to the record. A
+second one waits up to 5 seconds, then says that another coach command is running and changes
+nothing. The empty lock file stays; the lock itself is gone when the command ends, also when it is
+killed.
 
 `coach revert <id> --write` takes back that one fix, in any order, and appends a
 `reverted` line to `applied.jsonl`. While the file still has the recorded hash it
@@ -1130,7 +1140,7 @@ go test ./cmd/weekly-insights -run TestLearnsDemo -v
 | `~/claude-weekly-insights/` | this tool | weekly reports, the `progress` memo, `week` bundles and `coach/` proposals |
 | `~/claude-weekly-insights/logs/` | this tool | the scheduled run's `week.log` |
 | `~/Library/LaunchAgents/io.github.brianleach.weekly-insights.plist`, `~/.config/systemd/user/weekly-insights.{service,timer}` | this tool; written only by `schedule install --write` | the weekly schedule |
-| `~/claude-weekly-insights/coach/` | this tool | proposals (project ones under `projects/<key>/`), `backups/`, the `applied.jsonl` record of every apply, rewording and revert, global and project, the `checks.jsonl` verdict history (a project's own under `projects/<key>/`), and the raw `drafts-*.txt` replies of `coach --draft` |
+| `~/claude-weekly-insights/coach/` | this tool | proposals (project ones under `projects/<key>/`), `backups/`, the `applied.jsonl` record of every apply, rewording and revert, global and project, the empty `lock` that keeps two `coach` commands from writing at once, the `checks.jsonl` verdict history (a project's own under `projects/<key>/`), and the raw `drafts-*.txt` replies of `coach --draft` |
 | `DIR/CLAUDE.md` | you; written only by `coach apply`, `coach revert` and `coach reword` with `--project DIR --write` | a project's instructions; read by `coach --project DIR` |
 
 Sensitive outputs are written with restrictive permissions: staged transcripts,

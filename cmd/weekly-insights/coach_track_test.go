@@ -86,6 +86,9 @@ func TestTrackedLineIsJudged(t *testing.T) {
 					t.Fatalf("%v, %v", fi, err)
 				}
 				for path := range after {
+					if strings.HasSuffix(path, filepath.Join("coach", "lock")) {
+						continue
+					}
 					if _, was := before[path]; !was && !strings.HasPrefix(file, filepath.Join(h.home, path)) && !strings.HasPrefix(file, path) {
 						t.Errorf("wrote %s", path)
 					}

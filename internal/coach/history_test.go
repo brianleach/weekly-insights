@@ -550,7 +550,7 @@ func TestRecordedProjects(t *testing.T) {
 		applyRec(id, RuleHarness, TargetClaudeMD, "2026-11-01", "2026-11-02"),
 		in("/work/a", applyRec(id, RuleHarness, TargetClaudeMD, "2026-11-01", "2026-11-02")),
 	} {
-		if err := appendRecord(dir, r); err != nil {
+		if err := appendRecord(dir, appliedFile, r); err != nil {
 			t.Fatal(err)
 		}
 	}
