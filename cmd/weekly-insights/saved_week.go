@@ -30,6 +30,7 @@ func countWeek(p store.Paths, disk window.Loaded, o window.Options, collapses ma
 	for _, m := range r.All {
 		snap.Sources[m.SessionID] = snapshot.Source{Metadata: !disk.IsDerived(m.SessionID)}
 	}
+	snap.ByProject = map[string]snapshot.ProjectCounts{}
 	var fails []failures.Failure
 	for _, s := range r.Substantive {
 		found, read := failures.CollectCounted(p, []model.Session{s})
@@ -38,6 +39,8 @@ func countWeek(p store.Paths, disk window.Loaded, o window.Options, collapses ma
 		src := snap.Sources[id]
 		src.Counted, src.Transcript, src.Facets = true, read > 0, s.FacetSource
 		snap.Sources[id] = src
+		path := cmp.Or(s.Meta.ProjectPath, "?") // as in Projects
+		snap.ByProject[path] = countSession(snap.ByProject[path], s, found, read)
 	}
 	// Failures are counted from the transcripts, which Build does not read, so
 	// the block is attached here. It is additive: a snapshot without it is
@@ -177,6 +180,7 @@ func lostSince(p store.Paths, cfg store.Config, disk window.Loaded, saved snapsh
 		now[m.SessionID] = true
 	}
 	gone, metadata, facets, transcripts := 0, 0, 0, 0
+	failed := saved.Failures != nil && saved.Failures.Total > 0
 	for id, had := range saved.Sources {
 		if !now[id] {
 			gone++
@@ -192,7 +196,7 @@ func lostSince(p store.Paths, cfg store.Config, disk window.Loaded, saved snapsh
 		if _, src := p.LoadFacets(id); src != had.Facets && (src == "" || had.Facets == store.SourceCanonical) {
 			facets++
 		}
-		if had.Transcript && saved.Failures != nil && saved.Failures.Total > 0 {
+		if had.Transcript && (failed || saved.ByProject != nil) {
 			if _, read := failures.CollectCounted(p, []model.Session{{Meta: model.SessionMeta{SessionID: id}}}); read == 0 {
 				transcripts++
 			}
@@ -205,8 +209,10 @@ func lostSince(p store.Paths, cfg store.Config, disk window.Loaded, saved snapsh
 		return fmt.Sprintf("the metadata from /insights of %d of its sessions is gone, and messages, tool calls, tokens or changed lines saved for it came from there", metadata)
 	case facets > 0:
 		return facetsGone(facets)
-	case transcripts > 0:
+	case transcripts > 0 && failed:
 		return transcriptsGone(transcripts)
+	case transcripts > 0:
+		return fmt.Sprintf("%d of its transcripts are gone, and what is saved from them for its projects would be lost", transcripts)
 	}
 	return ""
 }

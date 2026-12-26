@@ -84,7 +84,7 @@ func TestProjects(t *testing.T) {
 			}
 			for _, a := range projects {
 				for _, b := range projects {
-					if a != b && under(a, b) {
+					if a != b && Under(a, b) {
 						t.Errorf("%s contains %s", b, a)
 					}
 				}

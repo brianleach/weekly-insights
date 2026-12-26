@@ -183,7 +183,8 @@ func cmdWeek(args []string) error {
 		step("aggregate", "", nil, reason)
 		snaps, err := snapshot.List(p)
 		if err == nil {
-			files["weekly.html"] = []byte(report.WeeklyHTML(snap, previousSnapshot(snaps, snap)))
+			prev := previousSnapshot(snaps, snap)
+			files["weekly.html"] = []byte(report.WeeklyHTML(snap, prev, projectRows(snap, prev, home, resolveClaudeDir("", home))))
 			files["trend.html"] = []byte(report.TrendHTMLWith(snaps, appliedNotes(*outDir, snaps)))
 			step("weekly", "weekly.html", nil, "this week against the previous snapshot")
 			step("trend", "trend.html", nil, fmt.Sprintf("%d snapshots", len(snaps)))

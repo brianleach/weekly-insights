@@ -127,7 +127,7 @@ func (l Loaded) Select(o Options) Result {
 			res.ExcludedScratch++
 			continue
 		}
-		if project != "" && !under(m.ProjectPath, project) {
+		if project != "" && !Under(m.ProjectPath, project) {
 			res.OtherProject++
 			continue
 		}
@@ -187,9 +187,9 @@ func withUncached(p store.Paths, metas []model.SessionMeta) ([]model.SessionMeta
 	return metas, derived
 }
 
-// under reports whether path is dir or inside it, by whole path segments, so
+// Under reports whether path is dir or inside it, by whole path segments, so
 // /work/app-other is not under /work/app. Both are cleaned first.
-func under(path, dir string) bool {
+func Under(path, dir string) bool {
 	path, dir = filepath.Clean(path), filepath.Clean(dir)
 	if path == dir {
 		return true

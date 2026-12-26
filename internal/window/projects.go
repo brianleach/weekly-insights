@@ -23,7 +23,7 @@ import (
 func Projects(paths, homes, claudeDirs []string) (projects, outside []string) {
 	never := func(dir string) bool {
 		return !filepath.IsAbs(dir) || filepath.Dir(dir) == dir ||
-			slices.ContainsFunc(homes, func(h string) bool { return under(h, dir) }) ||
+			slices.ContainsFunc(homes, func(h string) bool { return Under(h, dir) }) ||
 			slices.ContainsFunc(claudeDirs, func(c string) bool { return filepath.Clean(c) == dir })
 	}
 	var all []string
@@ -50,7 +50,7 @@ func Projects(paths, homes, claudeDirs []string) (projects, outside []string) {
 	}
 	found := repos
 	for _, p := range plain {
-		if !slices.ContainsFunc(repos, func(r string) bool { return under(r, p) }) {
+		if !slices.ContainsFunc(repos, func(r string) bool { return Under(r, p) }) {
 			found = append(found, p)
 		}
 	}
@@ -73,5 +73,5 @@ func Projects(paths, homes, claudeDirs []string) (projects, outside []string) {
 
 // within reports whether path is one of dirs or inside one.
 func within(path string, dirs []string) bool {
-	return slices.ContainsFunc(dirs, func(d string) bool { return under(path, d) })
+	return slices.ContainsFunc(dirs, func(d string) bool { return Under(path, d) })
 }

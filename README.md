@@ -386,9 +386,10 @@ The first time through:
    disk now, and Claude Code deletes old transcripts. So the saved week notes for each session, by
    its ID, whether it had metadata, a transcript and facets. That is `sources` in the file and in the
    JSON that `aggregate` prints without `--quiet`. No page, bundle or other command shows it.
-   A later run does not save over it when any of that is gone: a session,
-   the metadata or the facets of a session it counted, or a transcript when failed calls were
-   saved. Then it writes nothing, says how many are gone and exits 1. What was missing from the start
+   A later run does not save over it when any of that is gone: a session, or the metadata, the
+   facets or the transcript of a session it counted. For a week from a version that did not save the
+   numbers of each project, a transcript is missed only when failed calls were saved. Then it writes
+   nothing, says how many are gone and exits 1. What was missing from the start
    is not missed later, and a week that grew is saved again. `--replace` saves anyway: it first
    copies the old file beside it, as `<week>.json.before-replace`, and prints the path.
    A week saved by an older version has no such notes. It is refused when a loss can be seen, and for
@@ -399,6 +400,11 @@ The first time through:
    the config leaves it out now, its metadata now says it is too short, or a run without `--end`
    later the same day starts its window later. A transcript that is still there but shorter, or
    facets that were made again, are not noticed.
+   The saved week also holds numbers for each project, as `by_project`: for each directory its
+   sessions ran in, how many there were, how many had a transcript that could be read, and their
+   failed and avoidable calls. Beside those it counts the failed calls that have a fixed name, where
+   the facets came from and the friction labels, which no page shows yet. These are numbers and fixed
+   names only, with no command, error or prompt. They stay when the transcripts are deleted.
 6. `weekly-insights report` renders it.
 
 Flags for `report`:
@@ -409,6 +415,26 @@ Flags for `report`:
 - `--html` render a standalone page; with `--out DIR`, write one page per snapshot plus
   `trend.html` (one inline SVG line chart per metric, no scripts) into that directory
 - `--root DIR` usage-data directory
+
+The report ends with a table of every project: its sessions, how many of their transcripts were read,
+its failed calls, how many of those were avoidable, and the avoidable ones per session, beside that
+rate in the week before. The weekly page has the same table. It is read from the saved week, so it is
+the same after the transcripts are gone. Projects are named and ordered as in `coach --projects`, and
+sessions in no project are the last row. The rate counts only the sessions whose transcript was read.
+A gap is never shown as 0:
+
+| It says | when |
+|---|---|
+| `not known` | no transcript was there to read |
+| `-` | fewer than 3 were, too few for a rate |
+| `no sessions` | the project had none the week before |
+| `not saved` | the week before was saved by a version without these numbers |
+| `not compared` | there is no week before, or it has another number of days |
+
+A week saved by such a version keeps its list of sessions per project, and the report says that the
+numbers were not saved. To add them while the transcripts are still there, save it again:
+`weekly-insights aggregate --quiet --days 7 --end LABEL`. That is refused when something the week was
+counted from is seen to be gone.
 
 ### Failed tool calls
 
@@ -1014,9 +1040,9 @@ nothing, the printed status is `reword or revert`, with both commands (`next` in
 allow rule can only be reverted.
 
 `coach check --project DIR` judges only the fixes applied with `coach apply --project
-DIR`, by the same rules. A project has no saved snapshots, so its windows are built in
-memory from DIR's sessions only: the baseline window ends on the date of the proposals
-file the fix came from, and the later ones end whole window lengths after it, counted
+DIR`, by the same rules. It does not read the numbers a saved week holds for a project,
+so its windows are built in memory from DIR's sessions only: the baseline window ends on the
+date of the proposals file the fix came from, and the later ones end whole window lengths after it, counted
 only when they start after the apply and are complete. Whether the fix is still in
 place is read from the target file recorded when it was applied; the global
 `CLAUDE.md` is not read. Verdicts go to
@@ -1061,8 +1087,8 @@ latest verdict since the apply. For a reworded fix all of it is since the reword
 
 Snapshots record per-session rates (so a busy week is not penalised), the three
 friction types that generic extractors miss (`unverified_claim`,
-`unwanted_autonomous_action`, `ignored_stated_preference`), and every correction the
-user typed, verbatim.
+`unwanted_autonomous_action`, `ignored_stated_preference`), every correction the
+user typed, verbatim, and the numbers of each project.
 
 #### What the coach has learned
 

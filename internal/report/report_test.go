@@ -66,7 +66,7 @@ func mustNotContain(t *testing.T, got string, want ...string) {
 }
 
 func TestWeeklyNoPrevious(t *testing.T) {
-	got := Weekly(base(), nil)
+	got := Weekly(base(), nil, nil)
 
 	mustContain(t, got,
 		"# Weekly insights — 2026-09-05 to 2026-09-11",
@@ -94,7 +94,7 @@ func TestWeeklyDeltasAndVerdicts(t *testing.T) {
 	prev.Rates[snapshot.RateNegativePct] = 4           // down-good, regressed
 	prev.Rates[snapshot.RateInterruptions] = 0.5       // unchanged
 
-	got := Weekly(cur, &prev)
+	got := Weekly(cur, &prev, nil)
 
 	mustContain(t, got,
 		"Comparing against **2026-09-04** (14 sessions).",
@@ -129,7 +129,7 @@ func TestWeeklyMissingMetricsAreSkippedOrNA(t *testing.T) {
 	// Absent from only the prior week: the row survives with an unknown delta.
 	delete(prev.Rates, snapshot.RateUnverifiedClaim)
 
-	got := Weekly(cur, &prev)
+	got := Weekly(cur, &prev, nil)
 
 	mustNotContain(t, got, "Ignored preferences / session")
 	mustContain(t, got, "| Unverified claims / session | 0.19 | n/a | n/a | flat |")
@@ -142,7 +142,7 @@ func TestWeeklyGoalAndFrictionDeltas(t *testing.T) {
 	prev.Goals = map[string]int{"fix_bug": 8}
 	prev.Friction = map[string]int{"unverified_claim": 1}
 
-	got := Weekly(cur, &prev)
+	got := Weekly(cur, &prev, nil)
 
 	mustContain(t, got,
 		"| fix_bug | 5 (-3) |",
@@ -161,9 +161,9 @@ func TestWeeklyTiesOrderDeterministically(t *testing.T) {
 
 	// Map iteration order is randomized, so a tie that sorted only by count
 	// would produce different output on different runs.
-	first := Weekly(cur, nil)
+	first := Weekly(cur, nil, nil)
 	for i := 0; i < 20; i++ {
-		if got := Weekly(cur, nil); got != first {
+		if got := Weekly(cur, nil, nil); got != first {
 			t.Fatalf("output not deterministic across runs")
 		}
 	}
@@ -178,7 +178,7 @@ func TestWeeklyOmitsEmptyOptionalSections(t *testing.T) {
 	cur := base()
 	cur.Friction = nil
 
-	got := Weekly(cur, nil)
+	got := Weekly(cur, nil, nil)
 
 	mustContain(t, got, "## Friction", "_None recorded._")
 	mustNotContain(t, got, "### What you had to correct", "### Friction detail")
@@ -202,7 +202,7 @@ func TestWeeklyKeepsEveryCorrectionAndDetail(t *testing.T) {
 		})
 	}
 
-	got := Weekly(cur, nil)
+	got := Weekly(cur, nil, nil)
 
 	// Headings carry the total so a reader can tell at a glance how much there is.
 	mustContain(t, got, "### What you had to correct (20)", "### Friction detail (20)")
@@ -230,7 +230,7 @@ func TestWeeklyGroupsCorrectionsByDayNotSessionOrder(t *testing.T) {
 		})
 	}
 
-	got := Weekly(cur, nil)
+	got := Weekly(cur, nil, nil)
 
 	if n := strings.Count(got, "**2026-09-07**"); n != 1 {
 		t.Errorf("expected one heading for 2026-09-07, got %d", n)

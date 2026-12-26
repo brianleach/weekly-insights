@@ -44,8 +44,26 @@ var tracked = []metric{
 // "flat" rather than as a microscopic regression.
 const epsilon = 1e-9
 
+// ProjectRow is one line of the projects table, each cell as it is printed.
+type ProjectRow struct {
+	Project, Sessions, Read, Failed, Avoidable, Rate, LastWeek string
+}
+
+// projectColumns are the heads of the projects table, in the order of cells.
+var projectColumns = []string{"Project", "Sessions", "Transcripts read", "Failed calls", "Avoidable", "Avoidable per session", "Last week"}
+
+func (r ProjectRow) cells() []string {
+	return []string{r.Project, r.Sessions, r.Read, r.Failed, r.Avoidable, r.Rate, r.LastWeek}
+}
+
+const (
+	projectsNote     = "Avoidable per session counts only the sessions whose transcript was read, and needs 3 of them. Last week is that rate in the week before."
+	projectsNotSaved = "The failed calls of each project were not saved for this week."
+)
+
 // Weekly renders one snapshot as markdown, diffed against prev when non-nil.
-func Weekly(cur snapshot.Snapshot, prev *snapshot.Snapshot) string {
+// projects are the rows for the counts by project that cur holds.
+func Weekly(cur snapshot.Snapshot, prev *snapshot.Snapshot, projects []ProjectRow) string {
 	var b strings.Builder
 	line := func(s string) { b.WriteString(s); b.WriteByte('\n') }
 
@@ -180,12 +198,36 @@ func Weekly(cur snapshot.Snapshot, prev *snapshot.Snapshot) string {
 	line("")
 	line("## Projects")
 	line("")
-	for _, kv := range topN(cur.Projects, 8) {
-		line(fmt.Sprintf("- %s: %d", kv.key, kv.count))
+	switch {
+	case cur.ByProject == nil:
+		for _, kv := range topN(cur.Projects, 8) {
+			line(fmt.Sprintf("- %s: %d", kv.key, kv.count))
+		}
+		line("")
+		line("_" + projectsNotSaved + "_")
+	case len(projects) == 0:
+		line("_None recorded._")
+		line("")
+	default:
+		line("| " + strings.Join(projectColumns, " | ") + " |")
+		line("|---" + strings.Repeat("|---:", len(projectColumns)-1) + "|")
+		for _, p := range projects {
+			line("| " + strings.Join(escapePipes(p.cells()), " | ") + " |")
+		}
+		line("")
+		line("_" + projectsNote + "_")
+		line("")
 	}
-	line("")
 
 	return b.String()
+}
+
+// escapePipes keeps a cell of a markdown table one cell.
+func escapePipes(cells []string) []string {
+	for i, c := range cells {
+		cells[i] = strings.ReplaceAll(c, "|", `\|`)
+	}
+	return cells
 }
 
 // Trend renders every snapshot as one table, oldest first.

@@ -44,6 +44,12 @@
   global `CLAUDE.md` included, and still writes nothing to it. Nothing from a project's `CLAUDE.md`
   is sent anywhere: a project run makes no model call (`--draft` with
   `--project` is refused).
+- **The saved weeks** under `~/.claude/usage-data/weekly/`. `aggregate` and `week` write one per
+  week, mode 0600. It holds your corrections as you typed them, the friction notes, and the directory
+  of each project with its numbers: sessions, transcripts read, failed and avoidable calls, and counts
+  under fixed names. No command, error text or prompt is in those numbers, and no model input holds
+  them. `report` and `week` print the project paths, and check for a `.git` entry in and above each
+  to group them; they open no file there.
 - **The reports directory and the log of the scheduled run.** `schedule status` reads the
   `bundle.json` of each 7 day bundle in the directory the installed schedule writes to, and
   the end of `logs/week.log` there when a run seems to have stopped early, of which it prints
