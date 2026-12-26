@@ -83,7 +83,7 @@ func TestWeekSavesEachProject(t *testing.T) {
 	for _, cmd := range []string{"aggregate", "week"} {
 		h := newProjectHome(t)
 		app, web, notes := h.repo("demo-app"), h.work("demo-app/web"), h.work("notes")
-		h.add(app, baseWeek, map[string]int{"wrong_approach": 2, "made up label": 1}, editBeforeRead, deniedStatus)
+		h.add(app, baseWeek, map[string]int{"wrong_approach": 2, "made up label": 1, "slow_or_verbose": 0, "user_unclear": -2}, editBeforeRead, deniedStatus)
 		h.add(app, baseWeek, map[string]int{"wrong_approach": 1}, missingPath, failedRun)
 		h.add(app, baseWeek, nil)
 		h.add(web, baseWeek, nil, missingPath)

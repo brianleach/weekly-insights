@@ -449,6 +449,7 @@ const projectsCSS = `
 .projects th { font-size: 11px; font-weight: 600; color: #64748b; vertical-align: bottom; }
 .projects th, .projects td { padding: 8px 12px; text-align: right; border-bottom: 1px solid #f1f5f9; }
 .projects th:first-child, .projects td:first-child { text-align: left; overflow-wrap: anywhere; }
+.projects tr:last-child td { border-bottom: none; }
 .projects td { white-space: nowrap; }
 .projects td:first-child { color: #0f172a; font-weight: 500; white-space: normal; }
 @media (max-width: 640px) {
