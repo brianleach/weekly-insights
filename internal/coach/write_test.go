@@ -70,7 +70,7 @@ var writers = map[string]func(t *testing.T) writer{
 func forEachWriter(t *testing.T, test func(t *testing.T, w writer)) {
 	for name, start := range writers {
 		t.Run(name, func(t *testing.T) {
-			defer func() { beforeWrite = func() {} }()
+			defer func() { beforeWrite, afterLook = func() {}, func() {} }()
 			w := start(t)
 			test(t, w)
 		})
@@ -157,6 +157,86 @@ func TestAModeSetMeanwhileIsKept(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An edit or a mode that goes into the old file right after the last look is
+// there afterwards. A file system without hard links is one where the second
+// name cannot be made: the change goes through, and a file there stays.
+func TestAnEditIntoTheOldFileIsKept(t *testing.T) {
+	for how, late := range map[string]func(path string) error{
+		"text": func(path string) error { return os.WriteFile(path, []byte("late\n"), 0o600) },
+		"mode": func(path string) error { return os.Chmod(path, 0o604) },
+	} {
+		for _, linked := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s linked=%v", how, linked), func(t *testing.T) {
+				forEachWriter(t, func(t *testing.T, w writer) {
+					if _, err := os.Stat(w.target); err != nil {
+						t.Skip("no file yet")
+					}
+					second := filepath.Join(w.opt.ClaudeDir, fmt.Sprintf(".%s.old%d", filepath.Base(w.target), os.Getpid()))
+					if !linked {
+						put(t, second, "not ours\n", 0o600)
+					}
+					copies := copiesIn(t, w.opt.ReportsDir)
+					var want map[string]string
+					afterLook = func() {
+						if err := late(w.target); err != nil {
+							t.Fatal(err)
+						}
+						want = map[string]string{w.target: tree(t, w.opt.ClaudeDir)[w.target]}
+					}
+					err := w.run()
+					if !linked {
+						if err != nil || get(t, second) != "not ours\n" {
+							t.Errorf("%v", err)
+						}
+						return
+					}
+					if !errors.Is(err, errChanged) {
+						t.Fatalf("%v", err)
+					}
+					after := tree(t, w.opt.ClaudeDir)
+					delete(after, w.opt.ClaudeDir)
+					if !reflect.DeepEqual(after, want) {
+						t.Errorf("%v, want %v", after, want)
+					}
+					if !reflect.DeepEqual(copiesIn(t, w.opt.ReportsDir), copies) {
+						t.Error("a copy is left")
+					}
+				})
+			})
+		}
+	}
+}
+
+// The old file was edited after the last look, but it cannot take its place.
+func TestAnEditThatCannotGoBack(t *testing.T) {
+	c := change{target: filepath.Join(t.TempDir(), "CLAUDE.md"), cur: []byte("# Mine\n"), exists: true, next: []byte("next\n"), mode: 0o600}
+	old := filepath.Join(filepath.Dir(c.target), ".old")
+	put(t, old, "late\n", 0o600)
+	t.Run("a newer edit stays", func(t *testing.T) {
+		put(t, c.target, "newer\n", 0o600)
+		if err := c.lookOnce(old); err != nil || get(t, c.target) != "newer\n" {
+			t.Errorf("%v, the file holds %q", err, get(t, c.target))
+		}
+		if _, err := os.Stat(old); !os.IsNotExist(err) {
+			t.Errorf("the second name is left: %v", err)
+		}
+	})
+	t.Run("the error names it", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root writes into a directory that is read-only")
+		}
+		put(t, c.target, "next\n", 0o600)
+		put(t, old, "late\n", 0o600)
+		if err := os.Chmod(filepath.Dir(old), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(filepath.Dir(old), 0o700)
+		if err := c.lookOnce(old); !errors.Is(err, errChanged) || !strings.Contains(err.Error(), "the edit is in "+old) || get(t, old) != "late\n" {
+			t.Errorf("%v", err)
+		}
+	})
 }
 
 // Changes in the same second want the same name for a copy. Each gets its own.

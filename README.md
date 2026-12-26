@@ -735,7 +735,10 @@ backup path, and the SHA-256 of the file after the write.
 `coach apply`, `coach revert` and `coach reword` read the file again right before they replace it.
 When you or another program changed its text or its mode since they first read it, they leave it
 alone and say to run the command again. An edit saved in the moment between that look and the
-replacing can still be lost: well under a thousandth of a second, longer for a longer file.
+replacing can still be lost when your editor saves a new file over the old one. That moment grows
+with the file and was under half a thousandth of a second for one of 1 MB. When your editor saves
+into the file itself, the file is put back with your edit, unless the save was still under way or the
+file system has no hard links.
 
 When the copy of the file cannot be written, the file is not touched. When the line for
 `applied.jsonl` cannot be written, the file is put back as it was and `applied.jsonl` keeps the lines

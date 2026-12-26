@@ -29,8 +29,12 @@ var (
 	errUnrecorded = errors.New("the change could not be recorded")
 )
 
-// beforeWrite is replaced in tests that edit the file at the last moment.
-var beforeWrite = func() {}
+// beforeWrite and afterLook are replaced in tests that edit the file at the
+// last moment, before and after it is looked at again.
+var (
+	beforeWrite = func() {}
+	afterLook   = func() {}
+)
 
 // unchanged refuses a target that is no longer the file that was read first.
 func (c change) unchanged() error {
@@ -47,18 +51,50 @@ func (c change) unchanged() error {
 	return nil
 }
 
+// write replaces or removes the target unless it changed. A second name keeps
+// the old file for one more look afterwards, since an editor may have saved
+// into it right after the last one. Without hard links there is no such look.
 func (c change) write() error {
+	old := filepath.Join(filepath.Dir(c.target), fmt.Sprintf(".%s.old%d", filepath.Base(c.target), os.Getpid()))
+	linked := false
 	ask := func() error {
 		beforeWrite()
-		return c.unchanged()
+		linked = c.exists && os.Link(c.target, old) == nil
+		if err := c.unchanged(); err != nil {
+			return err
+		}
+		afterLook()
+		return nil
 	}
+	var err error
 	if !c.remove {
-		return safeio.WriteFileIf(c.target, c.next, c.mode, ask)
+		err = safeio.WriteFileIf(c.target, c.next, c.mode, ask)
+	} else if err = ask(); err == nil {
+		err = os.Remove(c.target)
 	}
-	if err := ask(); err != nil {
+	if !linked {
 		return err
 	}
-	return os.Remove(c.target)
+	if err != nil {
+		os.Remove(old)
+		return err
+	}
+	return c.lookOnce(old)
+}
+
+// lookOnce puts the old file back when it was edited after the last look.
+func (c change) lookOnce(old string) error {
+	was := c
+	was.target = old
+	// A target that is no longer what was written holds a newer edit.
+	if was.unchanged() == nil || c.undone().unchanged() != nil {
+		os.Remove(old)
+		return nil
+	}
+	if err := os.Rename(old, c.target); err != nil {
+		return fmt.Errorf("%s %w, and the edit is in %s: %w", c.target, errChanged, old, err)
+	}
+	return fmt.Errorf("%s %w", c.target, errChanged)
 }
 
 // undone is the change that puts the file back as it was.
