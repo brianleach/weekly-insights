@@ -93,8 +93,13 @@ func TestCheckOutcomes(t *testing.T) {
 		{"not yet on the same day", checkRec(RuleHarness, harness, WeekCount{Count: 6}),
 			[]snapshot.Snapshot{base, checkSnap("2026-12-01", 12, "canonical"), checkSnap("2026-11-30", 12, "canonical")}, failing(0, edit),
 			Files{ClaudeMD: mdWith("aaaaaaaaaaaa", harness)}, OutcomeNotYet, "no complete 7d window"},
-		{"facet source changed", checkRec(RuleHarness, harness, WeekCount{Count: 6}), week("builtin", 12), failing(0, edit),
-			Files{ClaudeMD: mdWith("aaaaaaaaaaaa", harness)}, OutcomeUnmeasurable, "facet source changed between 2026-11-29 (canonical) and 2026-12-08 (builtin)"},
+		// R3 to R5 are counted from transcripts, whatever made the facets.
+		{"harness, facet source changed", checkRec(RuleHarness, harness, WeekCount{Count: 6}), week("builtin", 12), failing(0, edit),
+			Files{ClaudeMD: mdWith("aaaaaaaaaaaa", harness)}, OutcomeStuck, "6 to 0"},
+		{"allow entry, facet source changed", allowRec, week("builtin", 12), failing(7, denied),
+			Files{Allow: []string{"Bash(git status:*)"}}, OutcomeRegressed, "3 to 7"},
+		{"shell, facet source changed", checkRec(RuleShell, shell, WeekCount{Count: 4}), week("builtin", 12), failing(1, nofile),
+			Files{ClaudeMD: mdWith("aaaaaaaaaaaa", shell)}, OutcomeStuck, "4 to 1"},
 		{"small sample", checkRec(RuleHarness, harness, WeekCount{Count: 6}), week("canonical", 9), failing(0, edit),
 			Files{ClaudeMD: mdWith("aaaaaaaaaaaa", harness)}, OutcomeUnmeasurable, "9 substantive sessions"},
 		{"block deleted", checkRec(RuleHarness, harness, WeekCount{Count: 6}), week("canonical", 12), failing(0, edit),
@@ -108,6 +113,8 @@ func TestCheckOutcomes(t *testing.T) {
 	s2 := week("canonical", 12)
 	s2[1].Rates[snapshot.RateUnverifiedClaim] = 0.2
 	cases = append(cases, checkCase{"rate stuck", r2, s2, nil, Files{ClaudeMD: mdWith("aaaaaaaaaaaa", unverified)}, OutcomeStuck, "0.5/session to 0.2/session"})
+	cases = append(cases, checkCase{"rate, facet source changed", r2, week("builtin", 12), nil, Files{ClaudeMD: mdWith("aaaaaaaaaaaa", unverified)},
+		OutcomeUnmeasurable, "facet source changed between 2026-11-29 (canonical) and 2026-12-08 (builtin)"})
 	r1 := checkRec(RuleCorrection, corr, WeekCount{Count: 2})
 	s1 := week("canonical", 12)
 	s1[1].UserCorrections = []snapshot.UserCorrection{{Session: "a", Quote: "use the makefile targets"}, {Session: "a", Quote: "Use the Makefile targets!"}}
@@ -203,7 +210,7 @@ func TestCheckIncompleteWindow(t *testing.T) {
 
 // TestCheckPartOfTheFacets judges weeks with part of their facets: a verdict
 // needs enough of them, and must stay the same with the rest as they were
-// before the fix.
+// before the fix. One of a correction must stay the same whatever the rest hold.
 func TestCheckPartOfTheFacets(t *testing.T) {
 	corr := `- Recurring correction, follow it without being reminded: "Use the Makefile targets."`
 	drafted := "- State the approach first."
@@ -230,18 +237,20 @@ func TestCheckPartOfTheFacets(t *testing.T) {
 		{rate, 10, 21, 0, 25, OutcomeUnmeasurable},
 		{rate, 10, 100, 0, 25, OutcomeUnmeasurable},
 		{rate, 0, 25, 0, 25, OutcomeUnmeasurable},
+		// Of 10 before, 1 is stuck with one in each session not read as well.
 		{quote, 20, 25, 1, 25, OutcomeStuck},
-		{quote, 20, 25, 10, 25, OutcomeHolding},
+		{quote, 20, 25, 10, 25, OutcomeUnmeasurable},
+		{quote, 24, 25, 10, 25, OutcomeHolding},
 		{quote, 20, 25, 16, 25, OutcomeRegressed},
-		// 5 and 2 more is stuck. Ten in 10 sessions before makes it 5 more.
-		{quote, 20, 25, 5, 25, OutcomeStuck},
-		{quote, 20, 25, 5, 10, OutcomeUnmeasurable},
-		{quote, 9, 12, 0, 25, OutcomeUnmeasurable},
+		{quote, 20, 25, 5, 25, OutcomeUnmeasurable},
+		{quote, 9, 12, 0, 25, OutcomeStuck},
+		{quote, 9, 25, 0, 25, OutcomeUnmeasurable},
 		{quote, 0, 25, 0, 25, OutcomeUnmeasurable},
 	} {
 		t.Run(fmt.Sprintf("%s %d of %d, %d events, %d before", c.rec.Rule, c.read, c.of, c.events, c.base), func(t *testing.T) {
 			base, week := checkSnap("2026-11-29", 25, "canonical"), checkSnap("2026-12-08", c.of, "canonical")
 			base.Sessions.WithFacets, week.Sessions.WithFacets = c.base, c.read
+			week.Sessions.FacetSource = map[string]int{"canonical": c.read}
 			week.Friction = map[string]int{frictionGap.Key: c.events}
 			for i := 0; i < c.events; i++ {
 				week.UserCorrections = append(week.UserCorrections, snapshot.UserCorrection{Session: fmt.Sprint(i), Quote: "Use the Makefile targets."})
@@ -254,6 +263,42 @@ func TestCheckPartOfTheFacets(t *testing.T) {
 				t.Errorf("reason %q", v.Reason)
 			}
 		})
+	}
+}
+
+// TestCheckCorrectionNeedsAWholeBaseline: the week a correction fix was proposed
+// from must have all its facets too, and once it has them they are counted.
+func TestCheckCorrectionNeedsAWholeBaseline(t *testing.T) {
+	corr := `- Recurring correction, follow it without being reminded: "Use the Makefile targets."`
+	rec := checkRec(RuleCorrection, corr, WeekCount{Count: 4}) // seen in the half that was read
+	week := func(label string, n, canonical, builtin, hits int) snapshot.Snapshot {
+		s := checkSnap(label, n, "canonical")
+		s.Sessions.WithFacets, s.Sessions.FacetSource = canonical+builtin, map[string]int{"canonical": canonical, "builtin": builtin}
+		for i := range hits {
+			s.UserCorrections = append(s.UserCorrections, snapshot.UserCorrection{Session: fmt.Sprint(i), Quote: "Use the Makefile targets."})
+		}
+		return s
+	}
+	const base, after = "2026-11-29", "2026-12-08"
+	for name, c := range map[string]struct {
+		base, after snapshot.Snapshot
+		want, why   string
+		needs       string
+	}{
+		"half before, all after":        {week(base, 24, 12, 0, 4), week(after, 24, 24, 0, 8), OutcomeUnmeasurable, "window 2026-11-29: 12 of 24 facets read", base},
+		"half before, none seen after":  {week(base, 24, 12, 0, 4), week(after, 24, 24, 0, 0), OutcomeUnmeasurable, "window 2026-11-29: 12 of 24 facets read", base},
+		"the rest from /insights":       {week(base, 24, 12, 12, 4), week(after, 24, 24, 0, 8), OutcomeUnmeasurable, "window 2026-11-29: 12 of 24 facets read", base},
+		"half of both":                  {week(base, 24, 12, 0, 4), week(after, 24, 12, 0, 4), OutcomeUnmeasurable, "window 2026-11-29: 12 of 24 facets read", base},
+		"filled by now":                 {week(base, 24, 24, 0, 8), week(after, 24, 24, 0, 8), OutcomeHolding, "8 to 8, within the noise floor", ""},
+		"filled by now, half after":     {week(base, 24, 24, 0, 8), week(after, 24, 12, 0, 4), OutcomeUnmeasurable, "window 2026-12-08: 12 of 24 facets read", after},
+		"filled, all from /insights":    {week(base, 24, 24, 0, 8), week(after, 24, 0, 24, 0), OutcomeUnmeasurable, "window 2026-12-08: 0 of 24 facets read", after},
+		"too few sessions, half before": {week(base, 9, 5, 0, 4), week(after, 24, 24, 0, 8), OutcomeUnmeasurable, "window 2026-11-29 has 9 substantive sessions, fewer than 10", ""},
+		"half before, too few after":    {week(base, 24, 12, 0, 4), week(after, 9, 9, 0, 8), OutcomeUnmeasurable, "window 2026-12-08 has 9 substantive sessions, fewer than 10", ""},
+	} {
+		v := Check(rec, []snapshot.Snapshot{c.base, c.after}, nil, Files{ClaudeMD: mdWith("aaaaaaaaaaaa", corr)})
+		if v.Outcome != c.want || v.Reason != c.why || v.NeedsFacets.Label != c.needs {
+			t.Errorf("%s: got %s (%s), needs %q", name, v.Outcome, v.Reason, v.NeedsFacets.Label)
+		}
 	}
 }
 

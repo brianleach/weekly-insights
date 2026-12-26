@@ -213,6 +213,12 @@ the file names and the tool version. The directory is 0700 and every file in it
 0600. A rerun for the same window builds the new bundle beside the old one and
 renames it into place, so a reader never sees half a week.
 
+For a week that was saved before, `week` first looks whether `aggregate` may save it again (see
+step 5 of [Path 2](#path-2-the-numeric-trend)). If not, it stops there: no step runs, no model
+is called, the saved week and its bundle stay, and it exits 1. The next week is saved as always.
+`--replace` saves the old week anyway and keeps a copy of the saved week. The old report bundle is
+replaced, and no copy of that is kept.
+
 `projects.html` is the page of the last two. It has one section per project worked on in
 the window, in the order of `coach --projects` (see
 [Coach](#coach-proposed-changes-to-your-setup)): its numbers, whether they are higher or
@@ -291,8 +297,9 @@ hand in that directory counts too. It exits 1, with the reason on stderr, when
   schedule was installed if none has. A schedule installed within the last 8 days has
   missed nothing yet;
 - a later run left no report: the log was written to more than an hour after the last run
-  finished, or no run has finished. That run stopped early or is still going, and the last
-  5 lines of the log are printed;
+  finished, or no run has finished. That run stopped early, kept a saved week (see
+  [above](#one-command-for-the-week)) or is still going, and the last 5 lines of the log are
+  printed;
 - the schedule runs a binary other than this one.
 
 Otherwise it exits 0, also when nothing is installed or the first run is still to come. A
@@ -375,7 +382,23 @@ The first time through:
    (`--dir DIR` checks another directory). It exits non-zero if anything is left
    unresolved.
 5. `weekly-insights aggregate --days 7` saves the snapshot (`--explain` shows how
-   free-form labels collapsed, `--no-save` and `--quiet` for dry runs).
+   free-form labels collapsed, `--no-save` and `--quiet` for dry runs). It counts what is on
+   disk now, and Claude Code deletes old transcripts. So the saved week notes for each session, by
+   its ID, whether it had metadata, a transcript and facets. That is `sources` in the file and in the
+   JSON that `aggregate` prints without `--quiet`. No page, bundle or other command shows it.
+   A later run does not save over it when any of that is gone: a session,
+   the metadata or the facets of a session it counted, or a transcript when failed calls were
+   saved. Then it writes nothing, says how many are gone and exits 1. What was missing from the start
+   is not missed later, and a week that grew is saved again. `--replace` saves anyway: it first
+   copies the old file beside it, as `<week>.json.before-replace`, and prints the path.
+   A week saved by an older version has no such notes. It is refused when a loss can be seen, and for
+   a missing transcript also when that was missing from the start. One `--replace` clears this, since
+   the new file has the notes. Otherwise it is copied in the same way before it is replaced, and
+   `aggregate` says so.
+   Not a loss, and not refused: a session that is still on disk and does not count any more, since
+   the config leaves it out now, its metadata now says it is too short, or a run without `--end`
+   later the same day starts its window later. A transcript that is still there but shorter, or
+   facets that were made again, are not noticed.
 6. `weekly-insights report` renders it.
 
 Flags for `report`:
@@ -858,9 +881,10 @@ why that week cannot be used, when:
   config leaves them out;
 - the transcript of a session without facets is gone or empty;
 - failed calls were saved for it and any of its transcripts is gone;
-- tool calls, tokens or changed lines were saved for it and any of its sessions has no metadata from
-  `/insights` now, since a transcript alone does not give those;
-- the facets of a session with a saved correction or friction detail are gone;
+- the metadata from `/insights` of a session is gone, since a transcript alone does not give tool
+  calls, tokens or changed lines. For a week of an older version any session without metadata is
+  enough, when such counts were saved;
+- the facets of a session are gone;
 - it was saved during a day, as `week` and `aggregate` do without `--end`, and saving it again as
   whole days would drop sessions of its first day, or its last day is not over. When only that last
   day is in the way, try again tomorrow.
@@ -870,14 +894,14 @@ count. But when the saved week shows that sessions are gone, `coach track --proj
 week for any problem, since some of them may be of the project.
 
 Some changes are not noticed, and then the command can lower what is saved: a transcript that is
-still there but shorter, facets that were replaced since, for example by `extract --force`, and lost
-facets of a session with no saved correction or friction detail. Those are made again and can
-differ. Copy the week's file in `~/.claude/usage-data/weekly/` first if you want to keep it.
+still there but shorter, and facets that were replaced since, for example by `extract --force`.
+Lost facets are made again and can differ. Facets of `/insights` are replaced as well. Copy the week's file in
+`~/.claude/usage-data/weekly/` first if you want to keep it.
 
 With more than 20 sessions a week, run `weekly-insights week --all` every week, before and after you
 add a line for a correction. Without `--all` a run only extracts 20 sessions, and the timer of
 `schedule install` does not use it. `--all` makes one model call for each session without facets yet.
-If a saved week cannot be used, save one under another date with
+If a saved week cannot be used, the refusal says so and you save one under another date with
 `weekly-insights week --all --end DAY`. `DAY` is a later full day before `--since` that no week is
 saved for yet. For a later week, one that `coach check` judges, `DAY` is a full day after it.
 
@@ -929,7 +953,10 @@ window, one that started after the fix was applied, and prints one verdict per f
 A fix is `unmeasurable` when:
 
 - transcripts or facets of the latest window are missing, and what is left does not settle it;
-- the facet source changed between the compared windows;
+- it is for a correction (R1), and facets of the week it was proposed from are missing;
+- it is measured as a rate (R2 and drafted fixes for friction), and the facet source changed between
+  the compared windows. Failed calls (R3, R4, R5 and drafted fixes for a failure) are counted from
+  transcripts, so that does not matter for them;
 - one of the windows has fewer than 10 substantive sessions;
 - a model-drafted fix carries no metric.
 
@@ -966,8 +993,14 @@ A fix that would have regressed whatever the missing sessions held is `regressed
 missing transcript is enough for `unmeasurable`. Facets are often incomplete, since `week` extracts
 20 sessions a run by default, so with at least 10 sessions and half of the week read the verdict
 stands if the missing ones would not change it: unread sessions are taken to be no worse than before
-the fix. A correction you track for a line of your own needs more, as said above. For a project fix,
-a session whose metadata is gone too leaves no trace and is not counted as missing.
+the fix. For a project fix, a session whose metadata is gone too leaves no trace and is not counted
+as missing.
+
+A correction, a fix of the coach or a line of your own, needs more. It is counted in sessions, so
+half the facets give about half the count. The week before must have all its facets, and a later week
+with some missing gives a verdict only when it would be the same whatever those sessions hold.
+Otherwise `coach check` prints the command that fills the week, or why there is none. When the week
+before was filled after the fix was applied, it is counted again.
 
 Each run appends one dated line per fix to
 `~/claude-weekly-insights/coach/checks.jsonl` (0600) and never rewrites earlier
@@ -1146,7 +1179,7 @@ go test ./cmd/weekly-insights -run TestLearnsDemo -v
 | `~/.claude/CLAUDE.md` | you; written only by `coach apply`, `coach revert` and `coach reword` with `--write` | your global instructions; read by `progress` and **sent to the model**, and read locally by `coach` |
 | `~/.claude/settings.json` | you; written only by `coach apply` and `coach revert` with `--write` | read by `coach` for `permissions.allow` |
 | `~/.claude/usage-data/weekly-facets/` | this tool | canonical-vocabulary facets |
-| `~/.claude/usage-data/weekly/` | this tool | snapshots |
+| `~/.claude/usage-data/weekly/` | this tool | snapshots, and the copies `--replace` makes of them |
 | `~/claude-weekly-insights/` | this tool | weekly reports, the `progress` memo, `week` bundles and `coach/` proposals |
 | `~/claude-weekly-insights/logs/` | this tool | the scheduled run's `week.log` |
 | `~/Library/LaunchAgents/io.github.brianleach.weekly-insights.plist`, `~/.config/systemd/user/weekly-insights.{service,timer}` | this tool; written only by `schedule install --write` | the weekly schedule |

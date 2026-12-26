@@ -78,6 +78,9 @@ func Load(p store.Paths) (Loaded, error) {
 // metadata is summarized from the transcript.
 func (l Loaded) IsDerived(sessionID string) bool { return l.derived[sessionID] }
 
+// Sessions are all sessions on disk, in any window.
+func (l Loaded) Sessions() []model.SessionMeta { return l.metas }
+
 // Select reads the session-meta cache and returns the sessions in the window.
 func Select(p store.Paths, o Options) (Result, error) {
 	l, err := Load(p)

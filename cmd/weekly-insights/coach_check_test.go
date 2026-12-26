@@ -37,7 +37,7 @@ func checkFixture(t *testing.T) (string, []string) {
 	unverified := "- Before reporting a task done, state how you verified it: the command you ran and what it showed. If you could not verify it, say so."
 	corr := `- Recurring correction, follow it without being reminded: "Use the Makefile targets."`
 	shell := "- Check that a path exists before reading or running it, and prefer absolute paths."
-	parse := "- Keep shell commands simple: no nested quoting or multi-line constructs inline. Write a script file for anything complex."
+	preference := "- When the user states a preference, follow it for the rest of the session instead of going back to your default."
 	for _, s := range []struct {
 		label, src string
 		rate       float64
@@ -84,7 +84,7 @@ func checkFixture(t *testing.T) (string, []string) {
 		rec("333333333333", coach.RuleCorrection, corr, "2026-11-29", &applied, coach.WeekCount{Count: 2}),
 		allow,
 		rec("555555555555", coach.RuleShell, shell, "2026-11-29", &applied, coach.WeekCount{Count: 5}),
-		rec("666666666666", coach.RuleShell, parse, "2026-11-22", &applied, coach.WeekCount{Count: 4}),
+		rec("666666666666", coach.RuleFriction, preference, "2026-11-22", &applied, coach.WeekCount{Count: 4, Rate: 0.4}),
 		rec("777777777777", coach.RuleHarness, harness, "2026-11-29", &applied, coach.WeekCount{Count: 3}),
 		{Action: coach.ActionReverted, ID: "777777777777", RevertedAt: &applied},
 	}
@@ -98,7 +98,7 @@ func checkFixture(t *testing.T) (string, []string) {
 		return "<!-- weekly-insights:" + id + " 2026-11-30 -->\n" + change + "\n"
 	}
 	writeFile(t, md, "# Mine\n\n"+coach.ManagedHeading+"\n\n"+block("111111111111", harness)+block("222222222222", unverified)+
-		block("333333333333", corr)+block("666666666666", parse))
+		block("333333333333", corr)+block("666666666666", preference))
 	writeFile(t, filepath.Join(claude, "settings.json"), `{"permissions":{"allow":["Bash(git log:*)"]}}`)
 	return home, []string{"--root", root}
 }

@@ -9,11 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
 	"github.com/brianleach/weekly-insights/internal/extract"
-	"github.com/brianleach/weekly-insights/internal/failures"
 	"github.com/brianleach/weekly-insights/internal/model"
 	"github.com/brianleach/weekly-insights/internal/snapshot"
 	"github.com/brianleach/weekly-insights/internal/store"
@@ -80,7 +80,7 @@ func cmdCoachCheck(w io.Writer, args []string) error {
 			text = "no applied fixes for project " + coach.Printable(project) + "\n"
 		}
 	}
-	_, err = io.WriteString(w, text+afterCommands(fs, project, vs)+coach.OwnChecksText(own)+ownCommands(fs, p, o.Config, project, own, now))
+	_, err = io.WriteString(w, text+afterCommands(fs, project, vs)+facetCommands(fs, p, o.Config, project, vs, now)+coach.OwnChecksText(own)+ownCommands(fs, p, o.Config, project, own, now))
 	return err
 }
 
@@ -132,13 +132,19 @@ func givenFlags(fs *flag.FlagSet, names ...string) string {
 	return out
 }
 
+// anotherWeek is what to do when a week cannot be used and any other would do.
+func anotherWeek(fs *flag.FlagSet) string {
+	return "save one under another date: weekly-insights week --all --end DAY" + givenFlags(fs, "config", "root")
+}
+
 // fillFacets is what to do about the sessions of a week that have no facets: the
-// command that fills them, or why this week cannot be used. A global line is
-// counted from the saved week, so the command saves that again, from what is on
-// disk now. It is only given when nothing saved would be lost by that.
-func fillFacets(fs *flag.FlagSet, p store.Paths, cfg store.Config, project string, saved snapshot.Snapshot, now time.Time) string {
+// command that fills them, or why this week cannot be used and what to do next.
+// A global line or fix is counted from the saved week, so the command saves that
+// again, from what is on disk now. It is not given when something saved is seen
+// to be lost by that. Facets that are lost and made again can still differ.
+func fillFacets(fs *flag.FlagSet, p store.Paths, cfg store.Config, project string, saved snapshot.Snapshot, now time.Time, next string) string {
 	unusable := func(format string, args ...any) string {
-		return "this week cannot be used: " + fmt.Sprintf(format, args...)
+		return "this week cannot be used: " + fmt.Sprintf(format, args...) + "; " + next
 	}
 	day, err := time.Parse("2006-01-02", saved.Window.Label)
 	if err != nil {
@@ -149,7 +155,7 @@ func fillFacets(fs *flag.FlagSet, p store.Paths, cfg store.Config, project strin
 		return unusable("%v", err)
 	}
 	// The window --end selects, which is whole days.
-	again := disk.Select(window.Options{Days: 7, End: day.Add(24*time.Hour - time.Second), Config: cfg, Project: project})
+	again := disk.Select(window.Options{Days: saved.Window.Days, End: day.Add(24*time.Hour - time.Second), Config: cfg, Project: project})
 	var need []model.Session
 	for _, s := range again.Substantive {
 		if window.NeedsExtraction(s) {
@@ -164,10 +170,10 @@ func fillFacets(fs *flag.FlagSet, p store.Paths, cfg store.Config, project strin
 			return unusable("%s", why)
 		}
 		if again.End.After(now) {
-			return unusable("its last day is not over, and saving it again takes whole days; try again tomorrow")
+			return "this week cannot be used: its last day is not over, and saving it again takes whole days; try again tomorrow"
 		}
 	}
-	flags := " --days 7 --end " + coach.ShellQuote(saved.Window.Label) + givenFlags(fs, "config", "root")
+	flags := fmt.Sprintf(" --days %d --end %s", saved.Window.Days, coach.ShellQuote(saved.Window.Label)) + givenFlags(fs, "config", "root")
 	out := "to fill them: weekly-insights extract --all" + flags
 	if project == "" {
 		out += " && weekly-insights aggregate --quiet" + flags
@@ -176,19 +182,14 @@ func fillFacets(fs *flag.FlagSet, p store.Paths, cfg store.Config, project strin
 }
 
 // savedLoss is why saving a week again, with the sessions of again, could lose
-// something saved in it, or "". Of what a session holds it compares no totals,
-// since one that went on after the save would make up for one that is lost.
+// something saved in it, or "". Beside what is gone these are sessions that are
+// still there and would not count any more. aggregate saves without those, since
+// they can be counted again.
 func savedLoss(p store.Paths, cfg store.Config, disk window.Loaded, saved snapshot.Snapshot, again window.Result) string {
-	o := savedWindow(saved, cfg)
-	// A session that started after the save would make up for one that is gone.
-	if at, err := time.Parse(time.RFC3339, saved.GeneratedAt); err == nil && at.Before(o.End) {
-		o.Start, o.End = disk.Select(o).Start, at
+	if why := lostSince(p, cfg, disk, saved); why != "" {
+		return why
 	}
-	was, had := disk.Select(o), saved.Sessions
-	if gone := had.InWindow - len(was.All); gone > 0 {
-		return fmt.Sprintf("%d of the %d sessions saved for it are gone, transcript and metadata", gone, had.InWindow)
-	}
-
+	was, had := disk.Select(beforeSave(saved, cfg, disk)), saved.Sessions
 	out := 0
 	for dir, n := range saved.Projects {
 		if cfg.Excluded(dir) {
@@ -218,35 +219,34 @@ func savedLoss(p store.Paths, cfg store.Config, disk window.Loaded, saved snapsh
 			derived++
 		}
 	}
-	v := saved.Volume
-	v.Messages, v.Hours, v.DaysActive = 0, 0, 0 // a transcript gives these too
-	if derived > 0 && (v != snapshot.Volume{} || len(saved.Tools) > 0) {
+	if saved.Sources == nil && derived > 0 && metadataCounts(saved) {
 		return fmt.Sprintf("%d of its sessions have no metadata from /insights, and tool calls, tokens or changed lines saved for it may have come from there", derived)
 	}
+	return ""
+}
 
-	quoted, detailed := map[string]bool{}, map[string]bool{}
-	for _, c := range saved.UserCorrections {
-		quoted[c.Session] = true
-	}
-	for _, d := range saved.FrictionDetails {
-		detailed[d.Session] = true
-	}
-	lost := 0
-	for _, s := range was.Substantive {
-		// The facets of /insights hold no corrections.
-		id := snapshot.ShortID(s.Meta.SessionID)
-		if quoted[id] && window.NeedsExtraction(s) || detailed[id] && s.Facets == nil {
-			lost++
+// facetCommands is what to do about each week that facets are missing in, once.
+func facetCommands(fs *flag.FlagSet, p store.Paths, cfg store.Config, project string, vs []coach.Verdict, now time.Time) string {
+	out := ""
+	for _, v := range vs {
+		if v.NeedsFacets.Label == "" {
+			continue
+		}
+		week := snapshot.Snapshot{Window: v.NeedsFacets}
+		next := "the next whole week is judged on its own"
+		if project == "" {
+			// One that cannot be read has no label, and so gets no command.
+			week, _ = snapshot.LoadWindow(p, v.NeedsFacets.Label, v.NeedsFacets.Days)
+			next = anotherWeek(fs)
+		}
+		if v.Before != nil && v.Before.Window == v.NeedsFacets.Label {
+			next = "it is the week the fix was proposed from, so the fix cannot be judged"
+		}
+		if line := "unmeasurable, facets are missing; " + fillFacets(fs, p, cfg, project, week, now, next) + "\n"; !strings.Contains(out, line) {
+			out += line
 		}
 	}
-	if lost > 0 {
-		return fmt.Sprintf("the facets of %d of its sessions are gone, and what is saved from them would be lost", lost)
-	}
-
-	if _, read := failures.CollectCounted(p, was.Substantive); saved.Failures != nil && saved.Failures.Total > 0 && read < len(was.Substantive) {
-		return fmt.Sprintf("%d of its transcripts are gone, and failed calls saved for it may be in them", len(was.Substantive)-read)
-	}
-	return ""
+	return out
 }
 
 // ownCommands is what to run next for the tracked lines that need it: for one
@@ -256,16 +256,8 @@ func savedLoss(p store.Paths, cfg store.Config, disk window.Loaded, saved snapsh
 func ownCommands(fs *flag.FlagSet, p store.Paths, cfg store.Config, project string, own []coach.Verdict, now time.Time) string {
 	scope := scopeFlag(project)
 	flags := scope + givenFlags(fs, "config", "root", "claude-dir")
-	out := ""
+	out := facetCommands(fs, p, cfg, project, own, now)
 	for _, v := range own {
-		if v.NeedsFacets != "" {
-			week := snapshot.Snapshot{Window: snapshot.Window{Label: v.NeedsFacets}}
-			if project == "" {
-				// One that cannot be read has no label, and so gets no command.
-				week, _ = snapshot.LoadWindow(p, v.NeedsFacets, 7)
-			}
-			out += "unmeasurable, facets are missing; " + fillFacets(fs, p, cfg, project, week, now) + "\n"
-		}
 		if v.Outcome == coach.OutcomeNotFound {
 			out += "not found, edited or taken out; to start again: weekly-insights coach track --line 'THE LINE NOW' --for " +
 				coach.ShellQuote(v.Title) + flags + "\n  and to stop looking for the old one: weekly-insights coach untrack " + v.ID + scope + "\n"

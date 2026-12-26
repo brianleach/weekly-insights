@@ -189,7 +189,9 @@ func TestTrackBaseline(t *testing.T) {
 			out, err := h.track(opt, c.since)
 			_, statErr := os.Stat(filepath.Join(h.reports(), "coach", "tracked.jsonl"))
 			if c.refused {
-				if err == nil || !strings.Contains(err.Error(), c.want) || statErr == nil {
+				// What to do next, except where the day itself is wrong.
+				next := strings.HasSuffix(fmt.Sprint(err), "; save one under another date: weekly-insights week --all --end DAY")
+				if err == nil || !strings.Contains(err.Error(), c.want) || statErr == nil || next == strings.HasPrefix(c.want, "is ") {
 					t.Errorf("%s, global %t: %v, %v", c.name, global, err, statErr)
 				}
 			} else if err != nil || !strings.Contains(out, c.want) || statErr != nil {
@@ -321,6 +323,7 @@ func TestFillFacetsKeepsTheSavedWeek(t *testing.T) {
 			h.t.Fatal(err)
 		}
 	}
+	const fill = "fill"
 	for name, c := range map[string]struct {
 		before  func(*projectHome) // the week is saved
 		change  func(*snapshot.Snapshot)
@@ -331,6 +334,7 @@ func TestFillFacetsKeepsTheSavedWeek(t *testing.T) {
 		cfg     store.Config
 		now     time.Time
 		want    string // the reason, else the command is expected
+		older   string // the same for a week that does not note its sources, where it differs; fill is the command
 	}{
 		"all there":                      {},
 		"every session gone":             {prepare: func(h *projectHome) { h.lose(1, 10, true) }, want: "10 of the 10 sessions saved for it are gone"},
@@ -342,8 +346,11 @@ func TestFillFacetsKeepsTheSavedWeek(t *testing.T) {
 		"transcripts with failures gone": {prepare: func(h *projectHome) { h.lose(1, 2, false) }, want: "2 of its transcripts are gone, and failed calls saved for it may be in them"},
 		"no failed calls saved":          {before: func(h *projectHome) { h.said(1, 2) }, prepare: func(h *projectHome) { h.lose(1, 5, false) }},
 		"saved before they were counted": {change: func(s *snapshot.Snapshot) { s.Failures = nil }, prepare: func(h *projectHome) { h.lose(1, 5, false) }},
-		"metadata gone":                  {before: used, prepare: unused, want: "1 of its sessions have no metadata from /insights, and tool calls, tokens or changed lines saved for it may have come from there"},
-		"metadata without counts gone":   {before: func(h *projectHome) { h.timed(3) }, prepare: unused},
+		"metadata gone": {before: used, prepare: unused, want: "the metadata from /insights of 1 of its sessions is gone",
+			older: "1 of its sessions have no metadata from /insights, and tool calls, tokens or changed lines saved for it may have come from there"},
+		"metadata without counts gone":   {before: func(h *projectHome) { h.timed(3) }, prepare: unused, want: "the metadata from /insights of 1 of its sessions is gone", older: fill},
+		"never had metadata":             {before: func(h *projectHome) { used(h); h.timed(4); h.loseMetadata(4, 4) }, older: "1 of its sessions have no metadata"},
+		"saved by a clock that is wrong": {change: func(s *snapshot.Snapshot) { s.GeneratedAt = "2025-01-01T00:00:00Z" }},
 		"too short by the transcript":    {prepare: func(h *projectHome) { h.messages(3, 1) }, want: "1 of the 10 sessions counted in it are too short"},
 		"metadata of a project line":     {before: used, prepare: unused, project: true},
 		"facets with corrections gone":   {prepare: func(h *projectHome) { h.loseFacets(3) }, want: "the facets of 1 of its sessions are gone"},
@@ -355,7 +362,7 @@ func TestFillFacetsKeepsTheSavedWeek(t *testing.T) {
 			writeFile(h.t, filepath.Join(h.root, "facets", sessionID(3)+".json"), "{}")
 		}, want: "the facets of 1 of its sessions are gone"},
 		"facets with a friction detail gone": {before: func(h *projectHome) { h.facets(3, map[string]any{"friction_detail": "It guessed."}) },
-			prepare: func(h *projectHome) { h.loseFacets(3) }, want: "the facets of 1 of its sessions are gone"},
+			prepare: func(h *projectHome) { h.loseFacets(3); h.quiet(6, 6) }, want: "the facets of 1 of its sessions are gone"},
 		"a later session beside one gone": {before: func(h *projectHome) {
 			h.add(h.project, inDay.AddDate(0, 0, -7).Add(6*time.Hour), nil) // the evening before the week
 		}, change: func(s *snapshot.Snapshot) { s.GeneratedAt = inDay.Format(time.RFC3339) }, prepare: func(h *projectHome) {
@@ -378,68 +385,80 @@ func TestFillFacetsKeepsTheSavedWeek(t *testing.T) {
 		"that and no facets possible": {end: inDay, now: inDay.Add(time.Hour), before: func(h *projectHome) { h.said(1, 2) }, prepare: func(h *projectHome) { h.lose(6, 8, false) },
 			want: "facets cannot be made for 3 of its sessions"},
 	} {
-		t.Run(name, func(t *testing.T) {
-			h := newProjectHome(t)
-			h.week(h.project, baseWeek, 10, 2)
-			h.said(3, 10)
-			h.corrections(1, 5, "Use tabs.")
-			if c.early {
-				h.add(h.project, inDay.AddDate(0, 0, -7).Add(time.Hour), nil)
-				h.corrections(11, 11, "Stop.")
-			}
-			if c.before != nil {
-				c.before(h)
-			}
-			if c.end.IsZero() {
-				c.end = time.Date(2026, 1, 10, 23, 59, 59, 0, time.UTC)
-			}
-			if _, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: c.end}); err != nil {
-				t.Fatal(err)
-			}
-			saved, err := snapshot.LoadWindow(h.paths(), label, 7)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if c.change != nil {
-				c.change(&saved)
-			}
-			if c.prepare != nil {
-				c.prepare(h)
-			}
-			if c.now.IsZero() {
-				c.now = projectNow
-			}
-			if c.project {
-				if got := fillFacets(flag.NewFlagSet("", flag.ContinueOnError), h.paths(), c.cfg, h.project, saved, c.now); got != "to fill them: weekly-insights extract --all --days 7 --end '2026-01-10'" {
-					t.Error(got)
-				}
-				return
-			}
-			got := fillFacets(flag.NewFlagSet("", flag.ContinueOnError), h.paths(), c.cfg, "", saved, c.now)
-			if c.want != "" {
+		for _, older := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, older %t", name, older), func(t *testing.T) {
+				h := newProjectHome(t)
+				h.week(h.project, baseWeek, 10, 2)
+				h.said(3, 10)
+				h.corrections(1, 5, "Use tabs.")
 				if c.early {
-					// The count of a project does not come from the saved week.
-					extract := "to fill them: weekly-insights extract --all --days 7 --end '2026-01-10'"
-					if got := fillFacets(flag.NewFlagSet("", flag.ContinueOnError), h.paths(), c.cfg, h.project, saved, c.now); got != extract {
-						t.Errorf("for a project: %s", got)
+					h.add(h.project, inDay.AddDate(0, 0, -7).Add(time.Hour), nil)
+					h.corrections(11, 11, "Stop.")
+				}
+				if c.before != nil {
+					c.before(h)
+				}
+				if c.end.IsZero() {
+					c.end = time.Date(2026, 1, 10, 23, 59, 59, 0, time.UTC)
+				}
+				if _, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: c.end}, false); err != nil {
+					t.Fatal(err)
+				}
+				saved, err := snapshot.LoadWindow(h.paths(), label, 7)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := c.want
+				if older {
+					saved.Sources = nil
+					if c.older != "" {
+						want = strings.TrimPrefix(c.older, fill)
 					}
 				}
-				if !strings.HasPrefix(got, "this week cannot be used: ") || !strings.Contains(got, c.want) || strings.Contains(got, "weekly-insights") {
-					t.Error(got)
+				if c.change != nil {
+					c.change(&saved)
 				}
-				return
-			}
-			if got != "to fill them: weekly-insights extract --all --days 7 --end '2026-01-10' && weekly-insights aggregate --quiet --days 7 --end '2026-01-10'" {
-				t.Fatal(got)
-			}
-			h.corrections(6, 10, "Use tabs.")
-			h.aggregate(label)
-			again, err := snapshot.LoadWindow(h.paths(), label, 7)
-			if err != nil || again.Sessions.Substantive != saved.Sessions.Substantive || again.Sessions.WithFacets != 10 ||
-				len(again.UserCorrections) != 10 || saved.Failures != nil && again.Failures.Total != saved.Failures.Total {
-				t.Errorf("saved again as %+v, %+v, %v", again.Sessions, again.Failures, err)
-			}
-		})
+				if _, err := snapshot.Save(h.paths(), saved); err != nil {
+					t.Fatal(err)
+				}
+				if c.prepare != nil {
+					c.prepare(h)
+				}
+				if c.now.IsZero() {
+					c.now = projectNow
+				}
+				if c.project {
+					if got := fillFacets(flag.NewFlagSet("", flag.ContinueOnError), h.paths(), c.cfg, h.project, saved, c.now, "do NEXT"); got != "to fill them: weekly-insights extract --all --days 7 --end '2026-01-10'" {
+						t.Error(got)
+					}
+					return
+				}
+				got := fillFacets(flag.NewFlagSet("", flag.ContinueOnError), h.paths(), c.cfg, "", saved, c.now, "do NEXT")
+				if want != "" {
+					if c.early {
+						// The count of a project does not come from the saved week.
+						extract := "to fill them: weekly-insights extract --all --days 7 --end '2026-01-10'"
+						if got := fillFacets(flag.NewFlagSet("", flag.ContinueOnError), h.paths(), c.cfg, h.project, saved, c.now, "do NEXT"); got != extract {
+							t.Errorf("for a project: %s", got)
+						}
+					}
+					if !strings.HasPrefix(got, "this week cannot be used: ") || !strings.Contains(got, want) || strings.Contains(got, "weekly-insights") || strings.HasSuffix(got, "; do NEXT") == strings.HasSuffix(got, "tomorrow") {
+						t.Error(got)
+					}
+					return
+				}
+				if got != "to fill them: weekly-insights extract --all --days 7 --end '2026-01-10' && weekly-insights aggregate --quiet --days 7 --end '2026-01-10'" {
+					t.Fatal(got)
+				}
+				h.corrections(6, 10, "Use tabs.")
+				h.aggregate(label)
+				again, err := snapshot.LoadWindow(h.paths(), label, 7)
+				if err != nil || again.Sessions.Substantive != saved.Sessions.Substantive || again.Sessions.WithFacets != 10 ||
+					len(again.UserCorrections) != 10 || saved.Failures != nil && again.Failures.Total != saved.Failures.Total {
+					t.Errorf("saved again as %+v, %+v, %v", again.Sessions, again.Failures, err)
+				}
+			})
+		}
 	}
 }
 
@@ -468,7 +487,7 @@ func TestFillFacetsCountsTheSessionsOfTheWeek(t *testing.T) {
 			h.add(filepath.Join(h.home, "work", "other"), baseWeek, nil)
 			h.lose(h.sessions, h.sessions, false)
 		}
-		saved, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: time.Date(2026, 1, 10, 23, 59, 59, 0, time.UTC), Config: c.cfg})
+		saved, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: time.Date(2026, 1, 10, 23, 59, 59, 0, time.UTC), Config: c.cfg}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -479,7 +498,7 @@ func TestFillFacetsCountsTheSessionsOfTheWeek(t *testing.T) {
 		if c.project {
 			project = h.project
 		}
-		got := fillFacets(flag.NewFlagSet("", flag.ContinueOnError), h.paths(), c.cfg, project, saved, projectNow)
+		got := fillFacets(flag.NewFlagSet("", flag.ContinueOnError), h.paths(), c.cfg, project, saved, projectNow, "do NEXT")
 		if want := map[bool]string{false: "to fill them: ", true: "this week cannot be used: facets cannot be made for 1 "}[c.refused]; !strings.HasPrefix(got, want) {
 			t.Errorf("%s: %s", name, got)
 		}
@@ -521,7 +540,7 @@ func TestLaterFailuresHideNoLostOnes(t *testing.T) {
 			h.said(21, 35)
 			h.corrections(1, 10, "Use tabs.")
 			h.corrections(25, 35, "Stop.")
-			saved, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: noon})
+			saved, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: noon}, false)
 			if err != nil || saved.Sessions.Substantive != 25 || saved.Sessions.WithFacets != 21 || saved.Failures.Total != 6 {
 				t.Fatalf("%+v, %+v, %v", saved.Sessions, saved.Failures, err)
 			}
@@ -536,7 +555,7 @@ func TestLaterFailuresHideNoLostOnes(t *testing.T) {
 			before := readFile(t, week)
 			var out bytes.Buffer
 			err = trackLine(&out, flag.NewFlagSet("", flag.ContinueOnError), h.paths(), store.Config{}, opt, ownLine, "correction:Use tabs.", "2026-01-11")
-			if err == nil || !strings.HasSuffix(err.Error(), "this week cannot be used: 2 of its transcripts are gone, and failed calls saved for it may be in them") {
+			if err == nil || !strings.HasSuffix(err.Error(), "this week cannot be used: 2 of its transcripts are gone, and failed calls saved for it may be in them; save one under another date: weekly-insights week --all --end DAY") {
 				t.Errorf("%s%v", out.String(), err)
 			}
 			if strings.Contains(fmt.Sprint(err), "weekly-insights aggregate") {
@@ -595,7 +614,8 @@ func TestGoneSessionsEraseNoWeek(t *testing.T) {
 						want = gone + " of the 10 sessions saved for the week that ended 2026-01-10 are gone"
 					}
 				}
-				if !strings.Contains(said, want) || (want == "" && said != "") || strings.Contains(said, "to fill them") {
+				if !strings.Contains(said, want) || (want == "" && said != "") || strings.Contains(said, "to fill them") ||
+					(want != "" && !strings.HasSuffix(strings.TrimSpace(said), "; save one under another date: weekly-insights week --all --end DAY")) {
 					t.Errorf("global %t, from %d, later %t: %s", global, from, later, said)
 				}
 				if strings.Contains(said, "weekly-insights aggregate") {

@@ -555,12 +555,15 @@ func TestWeekProjectCheckReadsHomeWhateverOut(t *testing.T) {
 func TestWeekProjectCheckWithoutAnAggregate(t *testing.T) {
 	w := newWeekProjects(t)
 	w.fix("alpha", 0)
-	// A file where the snapshot directory goes, so the snapshot cannot be saved.
+	// A link to nowhere where the snapshot directory goes: no week is saved, and
+	// none can be.
 	weekly := filepath.Join(w.root, "weekly")
 	if err := os.RemoveAll(weekly); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, weekly, "")
+	if err := os.Symlink(filepath.Join(w.root, "nowhere"), weekly); err != nil {
+		t.Fatal(err)
+	}
 	m, _, err := w.run()
 	if err == nil {
 		t.Error("week passed without a snapshot")

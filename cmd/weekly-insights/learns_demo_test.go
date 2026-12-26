@@ -101,6 +101,7 @@ func demoFixture(t *testing.T) (home string, root string, plain coach.Result) {
 		writeFile(t, filepath.Join(root, "session-meta", id+".json"), fmt.Sprintf(
 			`{"session_id":%q,"project_path":"/work/app","start_time":%q,"duration_minutes":30,"user_message_count":10}`,
 			id, start.Format(time.RFC3339)))
+		writeFile(t, filepath.Join(projects, id+".jsonl"), "{}\n")
 		if n > 10 {
 			continue
 		}
@@ -142,7 +143,7 @@ func demoFixture(t *testing.T) (home string, root string, plain coach.Result) {
 		t.Fatal(err)
 	}
 	end, _ := time.Parse("2006-01-02", demoCurrent)
-	snap, fails, err := weekAggregate(p, window.Options{Days: 7, End: end.Add(24*time.Hour - time.Second)})
+	snap, fails, err := weekAggregate(p, window.Options{Days: 7, End: end.Add(24*time.Hour - time.Second)}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

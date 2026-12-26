@@ -82,7 +82,7 @@ func TestCheckDraftedOutcomes(t *testing.T) {
 		{"failure three events is not noise", hkRec(), hkWeek("canonical"), mixed(2), hkMD, OutcomeStuck, "5 to 2"},
 		{"failure regressed", hkRec(), hkWeek("canonical"), mixed(9), hkMD, OutcomeRegressed, "5 to 9"},
 		{"failure not yet", hkRec(), hkWeek("canonical")[:1], mixed(1), hkMD, OutcomeNotYet, "no complete 7d window"},
-		{"failure facet source changed", hkRec(), hkWeek("builtin"), mixed(1), hkMD, OutcomeUnmeasurable, "facet source changed"},
+		{"failure facet source changed", hkRec(), hkWeek("builtin"), mixed(1), hkMD, OutcomeStuck, "5 to 1"},
 		{"failure block gone, marker kept", hkRec(), hkWeek("canonical"), mixed(1),
 			Files{ClaudeMD: mdDrafted("aaaaaaaaaaaa", "\n- something else")}, OutcomeRemoved, "keeps the comment but its block is gone"},
 	}

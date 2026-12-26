@@ -76,9 +76,9 @@ type Verdict struct {
 	// names the problem and AppliedAt is the day the line counts from.
 	Yours bool   `json:"yours,omitempty"`
 	Line  string `json:"line,omitempty"`
-	// NeedsFacets is the week a correction could be judged on if every session
-	// of it had facets. It is for showing, and is not saved.
-	NeedsFacets string `json:"-"`
+	// NeedsFacets is the week a correction could be judged on, or against, if
+	// every session of it had facets. It is for showing, and is not saved.
+	NeedsFacets snapshot.Window `json:"-"`
 }
 
 // Incomplete is a window with sessions whose files are gone. Of is the files
@@ -218,19 +218,34 @@ func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) 
 		return v
 	}
 	latest := after[len(after)-1]
-	if rec.Rule == RuleCorrection && lost != nil && v.Before != nil && base != nil && sources(*base) == store.SourceCanonical &&
-		min(base.Sessions.Substantive, latest.Sessions.Substantive) >= MinRateSessions {
-		v.NeedsFacets = lost.Window
+	// A correction is counted in sessions, so half the facets give about half the
+	// count. The baseline of a tracked line was counted when it had them all.
+	var half *Incomplete
+	if rec.Rule == RuleCorrection && v.Before != nil && base != nil && min(base.Sessions.Substantive, latest.Sessions.Substantive) >= MinRateSessions {
+		if lost != nil {
+			v.NeedsFacets = latest.Window
+		}
+		if !v.Yours {
+			half = incomplete(rec, *base, calls)
+		}
+		if half != nil {
+			v.NeedsFacets = base.Window
+		} else if whole, err := Measure(rec, *base, nil); err == nil {
+			// The record may be from before the week had all its facets.
+			v.Before.Count = max(v.Before.Count, whole.Count)
+		}
 	}
 	switch {
 	case v.Before == nil:
 		v.Outcome, v.Reason = OutcomeUnmeasurable, "the record has no baseline"
 	case base == nil:
 		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("baseline snapshot %s (%dd) not found", rec.Label, rec.WindowDays())
+	case half != nil:
+		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("window %s: %s", half.Window, half.text())
 	case lost != nil && lost.Read == 0:
 		// Before the facet source, which a window without facets lacks too.
 		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("window %s: %s", lost.Window, lost.text())
-	case sources(*base) != sources(latest):
+	case comparesRates(rec.Rule, rec.Metric) && sources(*base) != sources(latest):
 		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("facet source changed between %s (%s) and %s (%s)",
 			base.Window.Label, sources(*base), latest.Window.Label, sources(latest))
 	default:
@@ -251,8 +266,8 @@ func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) 
 		least := now
 		least.Rate = now.Rate * float64(lost.Read) / float64(lost.Expected)
 		o, _ := judge(rate, *v.Before, least)
-		keep := o == OutcomeRegressed || (lost.enough() && filledOutcome(rate, *v.Before, now, *base, *lost) == v.Outcome)
-		if v.Yours && rec.Rule == RuleCorrection {
+		keep := o == OutcomeRegressed || (lost.enough() && filledOutcome(*v.Before, now, *lost) == v.Outcome)
+		if rec.Rule == RuleCorrection {
 			// The baseline is a full count, so the verdict only stands when it
 			// would with the correction in every session not read.
 			most := now
@@ -261,7 +276,7 @@ func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) 
 			keep = o == v.Outcome
 		}
 		if keep {
-			v.NeedsFacets = ""
+			v.NeedsFacets = snapshot.Window{}
 			v.Reason += ", " + lost.text()
 		} else {
 			v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("window %s: %s", lost.Window, lost.text())
@@ -277,19 +292,12 @@ func (in Incomplete) enough() bool {
 	return in.Of == "facets" && in.Read >= MinRateSessions && 2*in.Read >= in.Expected
 }
 
-// filledOutcome is the outcome when the sessions not read are taken to be as
-// they were before the fix: at the baseline rate, or for a correction at the
-// baseline count per baseline session with facets. base has facets, since its
-// facet source is that of a window with some.
-func filledOutcome(rate bool, before, now WeekCount, base snapshot.Snapshot, lost Incomplete) string {
+// filledOutcome is the outcome of a rate when the sessions not read are taken to
+// be as they were before the fix.
+func filledOutcome(before, now WeekCount, lost Incomplete) string {
 	unread := float64(lost.Expected - lost.Read)
-	if rate {
-		all := (now.Rate*float64(lost.Read) + before.Rate*unread) / float64(lost.Expected)
-		return outcome(before.Rate, all, (all-before.Rate)*float64(now.Count))
-	}
-	b := float64(before.Count)
-	all := float64(now.Count) + b/float64(base.Sessions.WithFacets)*unread
-	return outcome(b, all, all-b)
+	all := (now.Rate*float64(lost.Read) + before.Rate*unread) / float64(lost.Expected)
+	return outcome(before.Rate, all, (all-before.Rate)*float64(now.Count))
 }
 
 // incomplete says how much of a window the fix is measured from is gone, nil
@@ -300,7 +308,7 @@ func incomplete(rec Record, s snapshot.Snapshot, calls func(snapshot.Snapshot) C
 		c := calls(s)
 		in.Of, in.Read, in.Expected = "transcripts", c.Read, c.Sessions
 	}
-	if rec.Rule == RuleCorrection && rec.Action == ActionTracked {
+	if rec.Rule == RuleCorrection {
 		// Facets of the builtin hold no corrections.
 		in.Read = s.Sessions.FacetSource[store.SourceCanonical]
 	}
