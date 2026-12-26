@@ -33,9 +33,10 @@ type Snapshot struct {
 	// "this week had no failures" and "this week predates the counting" stay
 	// distinguishable in a trend line.
 	Failures *FailureSummary `json:"failures,omitempty"`
-	// Sources says, by short session ID, what was on disk for each session of
-	// the window, so that a later save can tell what is gone. It is nil in
-	// snapshots of versions that did not note it.
+	// Sources says, by session ID, what was on disk for each session of the
+	// window, so that a later save can tell what is gone. The ID is whole, since
+	// those of agents all start alike. It is nil in snapshots of versions that
+	// did not note it.
 	Sources map[string]Source `json:"sources"`
 }
 

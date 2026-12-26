@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -27,13 +28,13 @@ func countWeek(p store.Paths, disk window.Loaded, o window.Options, collapses ma
 	snap := snapshot.Build(r, o.Days, collapses)
 	snap.Sources = map[string]snapshot.Source{}
 	for _, m := range r.All {
-		snap.Sources[snapshot.ShortID(m.SessionID)] = snapshot.Source{Metadata: !disk.IsDerived(m.SessionID)}
+		snap.Sources[m.SessionID] = snapshot.Source{Metadata: !disk.IsDerived(m.SessionID)}
 	}
 	var fails []failures.Failure
 	for _, s := range r.Substantive {
 		found, read := failures.CollectCounted(p, []model.Session{s})
 		fails = append(fails, found...)
-		id := snapshot.ShortID(s.Meta.SessionID)
+		id := s.Meta.SessionID
 		src := snap.Sources[id]
 		src.Counted, src.Transcript, src.Facets = true, read > 0, s.FacetSource
 		snap.Sources[id] = src
@@ -69,7 +70,26 @@ func saveWeek(p store.Paths, cfg store.Config, disk window.Loaded, snap snapshot
 			fmt.Fprintf(os.Stderr, "the week saved before is kept as %s\n", copied)
 		}
 	}
-	return snapshot.Save(p, snap)
+	path, err := snapshot.Save(p, snap)
+	if err == nil {
+		dropCutOff(p.Snapshots(), time.Now())
+	}
+	return path, err
+}
+
+// cutOff is the temporary name of a copy that copySaved makes.
+var cutOff = regexp.MustCompile(`^\.\d{4}-\d{2}-\d{2}(-\d+d)?\.json\.copy-\d+$`)
+
+// dropCutOff removes the copies that a kill left unfinished. One of the last
+// day may be of a run that is still going. What cannot be removed is tried
+// again at the next save.
+func dropCutOff(dir string, now time.Time) {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if fi, err := e.Info(); err == nil && fi.Mode().IsRegular() && cutOff.MatchString(e.Name()) && now.Sub(fi.ModTime()) > 24*time.Hour {
+			os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
 }
 
 // keepSaved is an error when the week saved for these days must not be replaced.
@@ -86,7 +106,7 @@ func keepSaved(p store.Paths, cfg store.Config, disk window.Loaded, label string
 	} else if why = lostSince(p, cfg, disk, saved); why == "" {
 		return saved.Sources != nil, nil
 	}
-	return false, fmt.Errorf("the saved week %s was kept and nothing was written: %s; to save it anyway add --replace, which copies the old file first",
+	return false, fmt.Errorf("the saved week %s was kept and nothing was written: %s; to save it anyway add --replace once, which copies the old file first and clears this",
 		strings.TrimSuffix(snapshot.FileName(label, days), ".json"), why)
 }
 
@@ -152,14 +172,13 @@ func lostSince(p store.Paths, cfg store.Config, disk window.Loaded, saved snapsh
 	if saved.Sources == nil {
 		return seenLost(p, cfg, disk, saved)
 	}
-	now := map[string]string{}
+	now := map[string]bool{}
 	for _, m := range disk.Sessions() {
-		now[snapshot.ShortID(m.SessionID)] = m.SessionID
+		now[m.SessionID] = true
 	}
 	gone, metadata, facets, transcripts := 0, 0, 0, 0
-	for short, had := range saved.Sources {
-		id, ok := now[short]
-		if !ok {
+	for id, had := range saved.Sources {
+		if !now[id] {
 			gone++
 			continue
 		}
@@ -248,7 +267,7 @@ func seenLost(p store.Paths, cfg store.Config, disk window.Loaded, saved snapsho
 			}
 		}
 		if _, read := failures.CollectCounted(p, counted); read < len(counted) {
-			return transcriptsGone(len(counted) - read)
+			return transcriptsGone(len(counted)-read) + " (the week is from an older version, which did not note whether they were there when it was saved)"
 		}
 	}
 	// With some metadata left it is not known whether the others ever had any.

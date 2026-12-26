@@ -118,7 +118,7 @@ func TestSavedWeekIsKept(t *testing.T) {
 				before, files := readFile(t, week), lstree(t, h.home)
 				_, err := h.saveCmd(cmd, "2026-01-10")
 				if err == nil || !strings.Contains(err.Error(), "the saved week 2026-01-10 was kept and nothing was written: "+c.want) ||
-					!strings.HasSuffix(err.Error(), "; to save it anyway add --replace, which copies the old file first") {
+					!strings.HasSuffix(err.Error(), "; to save it anyway add --replace once, which copies the old file first and clears this") {
 					t.Fatalf("got %v", err)
 				}
 				if readFile(t, week) != before || lstree(t, h.home) != files {
@@ -227,7 +227,7 @@ func TestWeekOfAnOlderVersion(t *testing.T) {
 		"a session":              {func(h *projectHome) { h.lose(8, 8, true) }, "1 of the 10 sessions saved for it are gone"},
 		"facets without a quote": {func(h *projectHome) { h.loseFacets(5) }, "the facets of 1 of its sessions are gone"},
 		"facets with a quote":    {func(h *projectHome) { h.loseFacets(3); h.quiet(9, 9) }, "the facets of 1 of its sessions are gone"},
-		"a transcript":           {func(h *projectHome) { h.lose(1, 1, false) }, "1 of its transcripts are gone"},
+		"a transcript":           {func(h *projectHome) { h.lose(1, 1, false) }, "1 of its transcripts are gone, and failed calls saved for it may be in them (the week is from an older version, which did not note whether they were there when it was saved); to save it anyway add --replace once, "},
 	} {
 		for _, cmd := range []string{"aggregate", "week"} {
 			h, week := savedHome(t)
@@ -251,6 +251,216 @@ func TestWeekOfAnOlderVersion(t *testing.T) {
 				t.Errorf("%s %s, once more: %v, copies %q\n%s", cmd, name, err, again, stderr)
 			}
 		}
+	}
+}
+
+// TestOneReplaceClearsAnOlderWeek: a transcript was missing from the start, and
+// the older version did not note that.
+func TestOneReplaceClearsAnOlderWeek(t *testing.T) {
+	h, week := savedHome(t)
+	h.lose(1, 1, false)
+	h.older(week)
+	for i, c := range []struct {
+		flag []string
+		kept bool
+	}{{nil, true}, {nil, true}, {[]string{"--replace"}, false}, {nil, false}, {nil, false}} {
+		if stderr, err := h.saveCmd("aggregate", "2026-01-10", c.flag...); (err != nil) != c.kept {
+			t.Errorf("run %d: %v\n%s", i, err, stderr)
+		}
+	}
+	if copies, _ := filepath.Glob(week + ".*"); len(copies) != 1 {
+		t.Errorf("copies %q", copies)
+	}
+}
+
+// agent adds a session of an agent. The IDs of those share their first
+// characters.
+func (h *projectHome) agent(id string, start time.Time, facets bool) (files []string) {
+	h.t.Helper()
+	meta := filepath.Join(h.root, "session-meta", id+".json")
+	writeFile(h.t, meta, fmt.Sprintf(`{"session_id":%q,"project_path":%q,"start_time":%q,"duration_minutes":30,"user_message_count":10}`, id, h.project, start.Format(time.RFC3339)))
+	transcript := filepath.Join(h.claude, "projects", "-work", id+".jsonl")
+	writeFile(h.t, transcript, `{"type":"user","message":{"content":"Build it."}}`+"\n")
+	files = []string{meta, transcript}
+	if facets {
+		f := filepath.Join(h.root, "weekly-facets", id+".json")
+		writeFile(h.t, f, `{"outcome":"fully_achieved"}`)
+		files = append(files, f)
+	}
+	return files
+}
+
+// TestSessionsThatStartAlike: two sessions with the same first characters in
+// their IDs are two sessions.
+func TestSessionsThatStartAlike(t *testing.T) {
+	t.Run("one of them gone", func(t *testing.T) {
+		h, week := savedHome(t)
+		h.agent("agent-aaaa1111", baseWeek, false)
+		files := h.agent("agent-aaaa2222", baseWeek, false)
+		if _, err := h.saveCmd("aggregate", "2026-01-10"); err != nil {
+			t.Fatal(err)
+		}
+		before := readFile(t, week)
+		for _, f := range files {
+			if err := os.Remove(f); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := h.saveCmd("aggregate", "2026-01-10"); err == nil || !strings.Contains(err.Error(), "1 of the 12 sessions saved for it are gone") || readFile(t, week) != before {
+			t.Errorf("got %v", err)
+		}
+	})
+	t.Run("both there", func(t *testing.T) {
+		h, _ := savedHome(t)
+		// By name the first, by time the last.
+		h.agent("agent-aaaa1111", baseWeek.Add(time.Hour), true)
+		h.agent("agent-aaaa2222", baseWeek, false)
+		for i := range 3 {
+			if _, err := h.saveCmd("aggregate", "2026-01-10"); err != nil {
+				t.Fatalf("save %d: %v", i, err)
+			}
+		}
+	})
+}
+
+// TestCutOffCopiesAreRemoved: only what copySaved names so, only after a day,
+// and only when a week is saved.
+func TestCutOffCopiesAreRemoved(t *testing.T) {
+	h, week := savedHome(t)
+	dir := filepath.Dir(week)
+	day := 24 * time.Hour
+	files := map[string]struct {
+		age  time.Duration
+		gone bool
+	}{
+		".2026-01-10.json.copy-123":       {day + time.Minute, true},
+		".2025-12-27.json.copy-9":         {30 * day, true}, // of another week
+		".2026-01-10-10d.json.copy-4":     {2 * day, true},
+		".2026-01-10.json.copy-124":       {day - time.Minute, false},
+		".2026-01-10.json.copy-":          {2 * day, false},
+		".2026-01-10.json.copy-12a":       {2 * day, false},
+		".2026-01-10.json.copy-12.json":   {2 * day, false},
+		".notes.json.copy-12":             {2 * day, false},
+		"2026-01-10.json.copy-12":         {2 * day, false},
+		"x.2026-01-10.json.copy-12":       {2 * day, false},
+		"2026-01-10.json.before-replace":  {2 * day, false},
+		".2026-01-10.json.before-replace": {2 * day, false},
+	}
+	for name, f := range files {
+		writeFile(t, filepath.Join(dir, name), "{")
+		at := time.Now().Add(-f.age)
+		if err := os.Chtimes(filepath.Join(dir, name), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	folder := filepath.Join(dir, ".2026-01-10.json.copy-77")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * day)
+	if err := os.Chtimes(folder, old, old); err != nil {
+		t.Fatal(err)
+	}
+	there := func(name string) bool {
+		_, err := os.Lstat(filepath.Join(dir, name))
+		return err == nil
+	}
+	h.lose(1, 1, false)
+	if _, err := h.saveCmd("aggregate", "2026-01-10"); err == nil {
+		t.Fatal("saved")
+	}
+	for name := range files {
+		if !there(name) {
+			t.Errorf("%s is gone after a refusal", name)
+		}
+	}
+	if _, err := h.saveCmd("aggregate", "2026-01-17"); err != nil {
+		t.Fatal(err)
+	}
+	for name, f := range files {
+		if there(name) == f.gone {
+			t.Errorf("%s: still there %t", name, there(name))
+		}
+	}
+	if !there(filepath.Base(folder)) {
+		t.Error("a directory was removed")
+	}
+}
+
+// TestSourcesAreShownNowhere: what a week was counted from is in its file and in
+// the JSON of aggregate, and in no page, bundle, table or other output.
+func TestSourcesAreShownNowhere(t *testing.T) {
+	h, week := savedHome(t)
+	h.week(h.project, afterWeek, 10, 1)
+	if _, err := h.saveCmd("aggregate", "2026-01-24"); err != nil {
+		t.Fatal(err)
+	}
+	// Names that are nowhere else on disk.
+	const mark = "sourcemark"
+	for _, label := range []string{"2026-01-10", "2026-01-24"} {
+		path := filepath.Join(filepath.Dir(week), label+".json")
+		var s snapshot.Snapshot
+		if err := json.Unmarshal([]byte(readFile(t, path)), &s); err != nil {
+			t.Fatal(err)
+		}
+		s.Sources[mark] = snapshot.Source{Counted: true, Facets: mark}
+		if _, err := snapshot.Save(h.paths(), s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shown := func(what, text string) {
+		t.Helper()
+		for _, s := range []string{mark, `"sources"`, "&#34;sources&#34;", "&quot;sources&quot;", sessionID(1), sessionID(12)} {
+			if strings.Contains(text, s) {
+				t.Errorf("%s shows %q", what, s)
+			}
+		}
+	}
+	root := []string{"--root", h.root}
+	pages := filepath.Join(t.TempDir(), "pages")
+	for name, run := range map[string]func() error{
+		"report":         func() error { return cmdReport(root) },
+		"report --trend": func() error { return cmdReport(append(root, "--trend")) },
+		"report --html":  func() error { return cmdReport(append(root, "--html", "--out", pages)) },
+		"coach":          func() error { return cmdCoach(h.args()) },
+		"coach --json":   func() error { return cmdCoach(h.args("--json")) },
+		"coach check":    func() error { return cmdCoachCheck(os.Stdout, append(root, "--claude-dir", h.claude)) },
+	} {
+		var out string
+		var err error
+		stderr := captureStderr(t, func() { out, err = captureStdout(t, run) })
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		shown(name, out+stderr)
+	}
+	// The bundle of a week whose trend and comparison read both.
+	stderr, err := h.saveCmd("week", "2026-01-31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown("week", stderr)
+	read := 0
+	for _, dir := range []string{pages, h.reports()} {
+		if err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			read++
+			shown(path, readFile(t, path))
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if read < 10 {
+		t.Errorf("only %d files were read", read)
+	}
+	out, err := captureStdout(t, func() error {
+		return cmdAggregate(append(root, "--days", "7", "--end", "2026-01-24", "--include-scratch", "--no-save"))
+	})
+	if err != nil || !strings.Contains(out, `"sources"`) || !strings.Contains(out, sessionID(12)) {
+		t.Errorf("the JSON of aggregate has no sources: %v", err)
 	}
 }
 

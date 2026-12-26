@@ -384,14 +384,17 @@ The first time through:
 5. `weekly-insights aggregate --days 7` saves the snapshot (`--explain` shows how
    free-form labels collapsed, `--no-save` and `--quiet` for dry runs). It counts what is on
    disk now, and Claude Code deletes old transcripts. So the saved week notes for each session, by
-   the first 8 characters of its ID, whether it had metadata, a transcript and facets
-   (`sources` in the file). A later run does not save over it when any of that is gone: a session,
+   its ID, whether it had metadata, a transcript and facets. That is `sources` in the file and in the
+   JSON that `aggregate` prints without `--quiet`. No page, bundle or other command shows it.
+   A later run does not save over it when any of that is gone: a session,
    the metadata or the facets of a session it counted, or a transcript when failed calls were
    saved. Then it writes nothing, says how many are gone and exits 1. What was missing from the start
    is not missed later, and a week that grew is saved again. `--replace` saves anyway: it first
    copies the old file beside it, as `<week>.json.before-replace`, and prints the path.
-   A week saved by an older version has no such notes. It is refused when a loss can be seen, and
-   otherwise it is copied in the same way before it is replaced, and `aggregate` says so.
+   A week saved by an older version has no such notes. It is refused when a loss can be seen, and for
+   a missing transcript also when that was missing from the start. One `--replace` clears this, since
+   the new file has the notes. Otherwise it is copied in the same way before it is replaced, and
+   `aggregate` says so.
    Not a loss, and not refused: a session that is still on disk and does not count any more, since
    the config leaves it out now, its metadata now says it is too short, or a run without `--end`
    later the same day starts its window later. A transcript that is still there but shorter, or
