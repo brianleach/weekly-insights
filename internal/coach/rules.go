@@ -115,7 +115,7 @@ func ruleCorrections(cur snapshot.Snapshot, prev []snapshot.Snapshot, _ []failur
 			Rule:   RuleCorrection,
 			Title:  "Recurring correction",
 			Target: TargetClaudeMD,
-			Change: fmt.Sprintf("- Recurring correction, follow it without being reminded: %q", truncateRunes(oneLine(g.first.Quote), maxQuoteRunes)),
+			Change: correctionChange(g.first.Quote),
 			Risk:   "low",
 			Evidence: Evidence{
 				Count: len(sessions), Sessions: len(sessions), Population: cur.Sessions.Substantive,
@@ -124,6 +124,12 @@ func ruleCorrections(cur snapshot.Snapshot, prev []snapshot.Snapshot, _ []failur
 		})
 	}
 	return out, nil
+}
+
+// correctionChange is the R1 change for a quote. RepeatedQuotes reads the quote
+// back from it.
+func correctionChange(quote string) string {
+	return fmt.Sprintf("- Recurring correction, follow it without being reminded: %q", truncateRunes(oneLine(quote), maxQuoteRunes))
 }
 
 // ruleFriction is R2, the friction rate that is not going down.

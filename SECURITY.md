@@ -34,6 +34,10 @@
   `progress` sends.
   `coach accept`, global or project, reads the `CLAUDE.md` a fix is in and never writes it. With
   `--write` it saves the lines it prints, the words you gave that fix by hand, in `applied.jsonl`.
+  `coach track`, global or project, reads the `CLAUDE.md` your line is in and never writes it. With
+  `--write` it saves that one line, with what you track it for, in `tracked.jsonl` in the owner-only
+  reports directory, and `coach check` saves it again with each verdict in `tracked-checks.jsonl`.
+  Neither file is part of any model input. `coach untrack` opens no `CLAUDE.md` and deletes neither.
   `coach check --project DIR` opens no `CLAUDE.md` but the target file recorded at
   apply time, judges from that project's sessions only, and sends nothing. If that
   target was later replaced by a symlink, the check reads the file it points to, the

@@ -44,6 +44,9 @@ weekly-insights coach reword <id> --text "- ..."  # dry run: other words for tha
 weekly-insights coach accept <id>       # dry run: the user edited that fix by hand, go on measuring their words
 weekly-insights coach check             # verdicts on fixes already applied, with the next command for each that regressed
 weekly-insights coach show --after <id>  # what still happened since a fix was applied (--project DIR for a project's); reads only
+weekly-insights coach track --list      # what a line the user wrote can be tracked for; reads only
+weekly-insights coach track --line "- ..." --for NAME --since YYYY-MM-DD  # dry run: measure a line the user wrote (--project DIR for a project's)
+weekly-insights coach untrack <id>      # dry run: stop measuring it
 weekly-insights coach history           # what stuck, per fix and per kind; reads only
 weekly-insights coach history --projects  # the same for the fixes in every project; reads only
 weekly-insights coach --projects        # every project in the window, worst first, higher or lower than last week, with its top fix; writes nothing
@@ -66,12 +69,21 @@ records those words and leaves CLAUDE.md alone; only the weeks after that judge 
 To reword it, agree on the words with the user first, then `coach reword <id> --text "- ..."`: 1 to 3
 lines that each start with `- `. The old words keep their verdict and the new ones are judged by
 the weeks after them. An allow rule cannot be reworded.
+When the user asks whether a line of their own works, find the problem it is for in `coach track
+--list`, ask them which day they added it, and show them the dry run of `coach track`. If nothing on
+the list fits, say that it cannot be measured; do not pick the nearest one. `coach check` then lists
+it under `yours`. When that says `not found`, the line was edited or taken out: show the user the
+`track` command it prints. When facets are missing, `track` and `check` print the command that fills
+them, or why that week cannot be used. The command calls the model once per session, so ask the user
+before you run it. When there is none, do not run `aggregate` for that week yourself: it would save
+the week again without the sessions that are gone.
 
 Show the user the dry-run diff. **Never run `coach apply <id> --write` (or
-`coach revert <id> --write`, `coach reword <id> --write`, `coach accept <id> --write`, or any of them with
+`coach revert <id> --write`, `coach reword <id> --write`, `coach accept <id> --write`,
+`coach track --write`, `coach untrack <id> --write`, or any of them with
 `--project DIR`) unless the user has said yes to that
-specific ID in this conversation.** All but `accept` edit their global CLAUDE.md or
-settings.json, or the project's DIR/CLAUDE.md. A yes to one
+specific ID or line in this conversation.** All but `accept`, `track` and `untrack` edit their
+global CLAUDE.md or settings.json, or the project's DIR/CLAUDE.md. A yes to one
 ID is not a yes to others.
 
 **Do not pass `--draft` to `coach` (or `--coach-draft` to `week`) unless the user

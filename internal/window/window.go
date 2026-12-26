@@ -74,6 +74,10 @@ func Load(p store.Paths) (Loaded, error) {
 	return Loaded{paths: p, metas: metas, derived: derived}, nil
 }
 
+// IsDerived says whether the cache has no record of the session, so its
+// metadata is summarized from the transcript.
+func (l Loaded) IsDerived(sessionID string) bool { return l.derived[sessionID] }
+
 // Select reads the session-meta cache and returns the sessions in the window.
 func Select(p store.Paths, o Options) (Result, error) {
 	l, err := Load(p)

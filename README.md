@@ -171,6 +171,7 @@ weekly-insights coach check                 # later weeks: did the fix stick?
 weekly-insights coach show --after <id>     # what still happened since the fix was applied
 weekly-insights coach reword <id> --text "- ..."   # other words for a fix that does not help (dry run)
 weekly-insights coach accept <id>           # you edited a fix by hand: go on measuring your words (dry run)
+weekly-insights coach track --line "- ..." --for NAME   # does a line you wrote yourself work? (dry run)
 weekly-insights coach history               # what stuck, per fix and per kind of fix
 weekly-insights coach --draft --dry-run     # the exact input a model draft would send; nothing sent
 weekly-insights schedule install            # dry run of a weekly timer that runs week
@@ -178,8 +179,8 @@ weekly-insights schedule install --write    # install it
 ```
 
 `week` and `coach` only read the Claude config directory. Only `coach apply`, `coach revert`
-and `coach reword` with `--write` change it, and only for the IDs you name. `coach accept` only
-reads it. The scheduled run is `week`, so each week's bundle carries new proposals and the `coach check`
+and `coach reword` with `--write` change it, and only for the IDs you name. `coach accept`
+and `coach track` only read it. The scheduled run is `week`, so each week's bundle carries new proposals and the `coach check`
 verdicts on the fixes already applied; it never applies anything. Details:
 [One command for the week](#one-command-for-the-week),
 [Coach](#coach-proposed-changes-to-your-setup),
@@ -789,6 +790,90 @@ bundle only `project-check`, `projects` and their `projects.html` read the proje
 `coach.html`, the trend page and the `coach-check` step do not. `coach revert`
 without `--project` refuses a project fix and names the command that reverts it.
 
+#### Does a line you wrote yourself work?
+
+```
+weekly-insights coach track --list                    # the problems a line can be tracked for
+weekly-insights coach track --line "- Check that a command exists." --for command_not_found --since 2026-12-06          # dry run
+weekly-insights coach track --line "- Check that a command exists." --for command_not_found --since 2026-12-06 --write  # tracks it
+weekly-insights coach untrack 5b0e1d7a94c2 --write    # stops
+```
+
+`coach track` measures a line of your own `CLAUDE.md`, or with `--project DIR` one of
+`DIR/CLAUDE.md`, like a fix of the coach. It never changes the file. `--for` names something the
+rules R1 to R5 already count; `--list` prints them, and anything else is refused with that list. For
+a denied command it is `'denied:git push'`, for a correction `'correction:YOUR WORDS'`. The gaps
+that model drafts are made for are not on the list.
+
+The line must be there as one whole line, once. Case, spaces and punctuation do not matter, and a
+line in an HTML comment does not count. A line in the block of a coach fix is refused, since
+`coach check` judges that already, and so is a note right under one with no blank line between.
+
+`--since` is the day you added the line, in UTC. The baseline is the last saved 7 day week that
+ended before that day, and the whole weeks from that day on are judged. Without `--since` it is the
+last saved week that has ended, and measuring starts now. Failed calls (R3, R4 and R5) are counted
+again from the transcripts of that week's sessions. A correction (R1) and a rate (R2) of a global
+line are read from the saved week, as `aggregate` left it. For a project all of it is counted from
+the project's own sessions.
+
+`coach track` refuses, and writes nothing, when there is no such week, when it has fewer than 10
+substantive sessions, or when files of it are missing. One missing transcript is enough. For a rate
+at least 10 facets and half of the week must be there. For a correction every session needs its
+facets, since it is counted in sessions: half the facets give about half the count. The facets of
+the built-in `/insights` hold no corrections, so they do not count here. The refusal says how many
+are missing and, when they can all be filled, prints the command for it: `extract --all` for that
+week, which calls the model, and for a global line `aggregate` after it, which saves the week again.
+
+Saving a week again counts it from what is on disk now. So there is no command, and the refusal says
+why that week cannot be used, when:
+
+- sessions saved for it are gone, transcript and metadata, or no longer count, for example since the
+  config leaves them out;
+- the transcript of a session without facets is gone or empty;
+- failed calls were saved for it and any of its transcripts is gone;
+- tool calls, tokens or changed lines were saved for it and any of its sessions has no metadata from
+  `/insights` now, since a transcript alone does not give those;
+- the facets of a session with a saved correction or friction detail are gone;
+- it was saved during a day, as `week` and `aggregate` do without `--end`, and saving it again as
+  whole days would drop sessions of its first day, or its last day is not over. When only that last
+  day is in the way, try again tomorrow.
+
+Only the second of these can apply to a line of a project, since the saved week is not used for its
+count. But when the saved week shows that sessions are gone, `coach track --project` refuses that
+week for any problem, since some of them may be of the project.
+
+Some changes are not noticed, and then the command can lower what is saved: a transcript that is
+still there but shorter, facets that were replaced since, for example by `extract --force`, and lost
+facets of a session with no saved correction or friction detail. Those are made again and can
+differ. Copy the week's file in `~/.claude/usage-data/weekly/` first if you want to keep it.
+
+With more than 20 sessions a week, run `weekly-insights week --all` every week, before and after you
+add a line for a correction. Without `--all` a run only extracts 20 sessions, and the timer of
+`schedule install` does not use it. `--all` makes one model call for each session without facets yet.
+If a saved week cannot be used, save one under another date with
+`weekly-insights week --all --end DAY`. `DAY` is a later full day before `--since` that no week is
+saved for yet. For a later week, one that `coach check` judges, `DAY` is a full day after it.
+
+A later week with facets missing gives a correction a verdict only when it would be the same
+whatever those sessions hold. Otherwise it is `unmeasurable`, and `coach check` prints the same
+command for that week, or why there is none. It prints neither when facets would not help, for
+example when that week or the baseline week has fewer than 10 sessions, or when the baseline week is
+not saved any more. In a later week of a project, a session whose transcript and metadata are gone
+leaves no trace, as for a project fix below: it is not counted as missing, and the count is too low.
+
+`coach check` and `coach history` list these lines apart, as `yours` (`yours` in the JSON too),
+with the verdicts below. They count nowhere else: the ranking, the drafts, `coach history
+--projects` and the pages of `week` do not read them, and `week` does not judge them, so run
+`coach check` for that. Until then `coach history` says `unchecked` and prints that command, and
+after that it shows the day of the last check. A line has no comment to find it by, so when you edit
+it, it is `not found` (`not_found` in the JSON), like one you took out. `coach check` then prints the
+commands to track it as it is now and to stop looking for the old words.
+
+`coach untrack <id>` stops the measuring and leaves the file alone. `coach revert`, `coach reword`
+and `coach accept` refuse such a line: it is your own text. `coach show --after` is for fixes only.
+The lines are in `~/claude-weekly-insights/coach/tracked.jsonl` and their verdicts in
+`tracked-checks.jsonl` beside it (both 0600). A version from before `coach track` never opens them.
+
 #### Did it stick?
 
 ```
@@ -850,8 +935,9 @@ sessions were read of how many there were. A fix that would have regressed whate
 sessions held is `regressed`. Beyond that, one missing transcript is enough for `unmeasurable`.
 Facets are often incomplete, since `week` extracts 20 sessions a run by default, so with at least
 10 sessions and half of the week read the verdict stands if the missing ones would not change it:
-unread sessions are taken to be no worse than before the fix. For a project fix, a session whose
-metadata is gone too leaves no trace and is not counted as missing.
+unread sessions are taken to be no worse than before the fix. A correction you track for a line of
+your own needs more, as said above. For a project fix, a session whose metadata is gone too leaves
+no trace and is not counted as missing.
 
 Each run appends one dated line per fix to
 `~/claude-weekly-insights/coach/checks.jsonl` (0600) and never rewrites earlier

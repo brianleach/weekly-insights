@@ -41,7 +41,13 @@ func AppliedFix(reportsDir, project, id string) (Record, error) {
 		return Record{}, fmt.Errorf("%s is a fix for a project: add --project %s", id, ShellQuote(elsewhere.Project))
 	case elsewhere != nil:
 		return Record{}, fmt.Errorf("%s is a global fix: leave out --project", id)
-	case project != "":
+	}
+	if yours, err := isYours(reportsDir, id); err != nil {
+		return Record{}, err
+	} else if yours {
+		return Record{}, fmt.Errorf("coach show --after is for fixes only: %s is your own line, and coach check gives its verdict", id)
+	}
+	if project != "" {
 		return Record{}, fmt.Errorf("%s was never applied to %s", id, project)
 	}
 	return Record{}, fmt.Errorf("%s was never applied", id)

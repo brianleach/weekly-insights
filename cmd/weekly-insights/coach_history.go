@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
@@ -16,8 +17,8 @@ import (
 // cmdCoachHistory is `coach history`: the track record of every applied fix
 // and every kind of fix, read from coach/applied.jsonl, coach/checks.jsonl
 // and the proposals files. With --project it reads that project's lines and
-// files instead, and with --projects those of every project. It writes
-// nothing anywhere.
+// files instead, and with --projects those of every project. The lines the
+// person tracks come apart, after the fixes. It writes nothing anywhere.
 func cmdCoachHistory(w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("coach history", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "print the history as JSON")
@@ -50,8 +51,15 @@ func cmdCoachHistory(w io.Writer, args []string) error {
 	if err != nil {
 		return err
 	}
+	own, err := coach.OwnLines(reports, project)
+	if err != nil {
+		return err
+	}
 	if *asJSON {
-		b, err := marshalIndent(h)
+		b, err := marshalIndent(struct {
+			coach.History
+			Yours []coach.OwnLine `json:"yours,omitempty"`
+		}{h, own})
 		if err != nil {
 			return err
 		}
@@ -64,6 +72,10 @@ func cmdCoachHistory(w io.Writer, args []string) error {
 		if len(h.Fixes) == 0 {
 			text = "no applied fixes for project " + project + "\n"
 		}
+	}
+	text += coach.OwnLinesText(own)
+	if slices.ContainsFunc(own, func(l coach.OwnLine) bool { return l.Outcome == coach.OutcomeUnchecked && l.UntrackedAt == nil }) {
+		text += "unchecked, for a verdict: weekly-insights coach check" + scopeFlag(project) + "\n"
 	}
 	_, err = io.WriteString(w, text)
 	return err

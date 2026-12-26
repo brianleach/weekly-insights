@@ -8,10 +8,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
+	"github.com/brianleach/weekly-insights/internal/extract"
 	"github.com/brianleach/weekly-insights/internal/failures"
+	"github.com/brianleach/weekly-insights/internal/model"
 	"github.com/brianleach/weekly-insights/internal/snapshot"
 	"github.com/brianleach/weekly-insights/internal/store"
 	"github.com/brianleach/weekly-insights/internal/window"
@@ -58,8 +61,12 @@ func cmdCoachCheck(w io.Writer, args []string) error {
 	if err != nil {
 		return err
 	}
+	own, err := runOwnCheck(p, o.Config, reports, cd, project, now)
+	if err != nil {
+		return err
+	}
 	if *asJSON {
-		b, err := marshalIndent(vs)
+		b, err := marshalIndent(append(vs, own...))
 		if err != nil {
 			return err
 		}
@@ -73,7 +80,7 @@ func cmdCoachCheck(w io.Writer, args []string) error {
 			text = "no applied fixes for project " + coach.Printable(project) + "\n"
 		}
 	}
-	_, err = io.WriteString(w, text+afterCommands(fs, project, vs))
+	_, err = io.WriteString(w, text+afterCommands(fs, project, vs)+coach.OwnChecksText(own)+ownCommands(fs, p, o.Config, project, own, now))
 	return err
 }
 
@@ -106,6 +113,167 @@ func afterCommands(fs *flag.FlagSet, project string, vs []coach.Verdict) string 
 	return out
 }
 
+// scopeFlag is --project for a project, else nothing.
+func scopeFlag(project string) string {
+	if project == "" {
+		return ""
+	}
+	return " --project " + coach.ShellQuote(project)
+}
+
+// givenFlags are those of names that were given to this command, as they were.
+func givenFlags(fs *flag.FlagSet, names ...string) string {
+	out := ""
+	fs.Visit(func(f *flag.Flag) {
+		if slices.Contains(names, f.Name) {
+			out += " --" + f.Name + " " + coach.ShellQuote(f.Value.String())
+		}
+	})
+	return out
+}
+
+// fillFacets is what to do about the sessions of a week that have no facets: the
+// command that fills them, or why this week cannot be used. A global line is
+// counted from the saved week, so the command saves that again, from what is on
+// disk now. It is only given when nothing saved would be lost by that.
+func fillFacets(fs *flag.FlagSet, p store.Paths, cfg store.Config, project string, saved snapshot.Snapshot, now time.Time) string {
+	unusable := func(format string, args ...any) string {
+		return "this week cannot be used: " + fmt.Sprintf(format, args...)
+	}
+	day, err := time.Parse("2006-01-02", saved.Window.Label)
+	if err != nil {
+		return unusable("%q is not a day", saved.Window.Label)
+	}
+	disk, err := window.Load(p)
+	if err != nil {
+		return unusable("%v", err)
+	}
+	// The window --end selects, which is whole days.
+	again := disk.Select(window.Options{Days: 7, End: day.Add(24*time.Hour - time.Second), Config: cfg, Project: project})
+	var need []model.Session
+	for _, s := range again.Substantive {
+		if window.NeedsExtraction(s) {
+			need = append(need, s)
+		}
+	}
+	if left := len(need) - len(extract.Plan(extract.Options{Paths: p, Sessions: need, All: true}).Items); left > 0 {
+		return unusable("facets cannot be made for %d of its sessions, since the transcript is gone or empty", left)
+	}
+	if project == "" {
+		if why := savedLoss(p, cfg, disk, saved, again); why != "" {
+			return unusable("%s", why)
+		}
+		if again.End.After(now) {
+			return unusable("its last day is not over, and saving it again takes whole days; try again tomorrow")
+		}
+	}
+	flags := " --days 7 --end " + coach.ShellQuote(saved.Window.Label) + givenFlags(fs, "config", "root")
+	out := "to fill them: weekly-insights extract --all" + flags
+	if project == "" {
+		out += " && weekly-insights aggregate --quiet" + flags
+	}
+	return out
+}
+
+// savedLoss is why saving a week again, with the sessions of again, could lose
+// something saved in it, or "". Of what a session holds it compares no totals,
+// since one that went on after the save would make up for one that is lost.
+func savedLoss(p store.Paths, cfg store.Config, disk window.Loaded, saved snapshot.Snapshot, again window.Result) string {
+	o := savedWindow(saved, cfg)
+	// A session that started after the save would make up for one that is gone.
+	if at, err := time.Parse(time.RFC3339, saved.GeneratedAt); err == nil && at.Before(o.End) {
+		o.Start, o.End = disk.Select(o).Start, at
+	}
+	was, had := disk.Select(o), saved.Sessions
+	if gone := had.InWindow - len(was.All); gone > 0 {
+		return fmt.Sprintf("%d of the %d sessions saved for it are gone, transcript and metadata", gone, had.InWindow)
+	}
+
+	out := 0
+	for dir, n := range saved.Projects {
+		if cfg.Excluded(dir) {
+			out += n
+		}
+	}
+	if out > 0 {
+		return fmt.Sprintf("the config now leaves out %d of the %d sessions counted in it", out, had.Substantive)
+	}
+	if short := had.Substantive - len(was.Substantive); short > 0 {
+		return fmt.Sprintf("%d of the %d sessions counted in it are too short by the metadata there is now", short, had.Substantive)
+	}
+
+	moved := 0
+	for _, m := range was.All {
+		if !slices.ContainsFunc(again.All, func(o model.SessionMeta) bool { return o.SessionID == m.SessionID }) {
+			moved++
+		}
+	}
+	if moved > 0 {
+		return fmt.Sprintf("it was saved during a day, and saving it again takes whole days, which would drop %d of its sessions", moved)
+	}
+
+	derived := 0
+	for _, s := range was.Substantive {
+		if disk.IsDerived(s.Meta.SessionID) {
+			derived++
+		}
+	}
+	v := saved.Volume
+	v.Messages, v.Hours, v.DaysActive = 0, 0, 0 // a transcript gives these too
+	if derived > 0 && (v != snapshot.Volume{} || len(saved.Tools) > 0) {
+		return fmt.Sprintf("%d of its sessions have no metadata from /insights, and tool calls, tokens or changed lines saved for it may have come from there", derived)
+	}
+
+	quoted, detailed := map[string]bool{}, map[string]bool{}
+	for _, c := range saved.UserCorrections {
+		quoted[c.Session] = true
+	}
+	for _, d := range saved.FrictionDetails {
+		detailed[d.Session] = true
+	}
+	lost := 0
+	for _, s := range was.Substantive {
+		// The facets of /insights hold no corrections.
+		id := snapshot.ShortID(s.Meta.SessionID)
+		if quoted[id] && window.NeedsExtraction(s) || detailed[id] && s.Facets == nil {
+			lost++
+		}
+	}
+	if lost > 0 {
+		return fmt.Sprintf("the facets of %d of its sessions are gone, and what is saved from them would be lost", lost)
+	}
+
+	if _, read := failures.CollectCounted(p, was.Substantive); saved.Failures != nil && saved.Failures.Total > 0 && read < len(was.Substantive) {
+		return fmt.Sprintf("%d of its transcripts are gone, and failed calls saved for it may be in them", len(was.Substantive)-read)
+	}
+	return ""
+}
+
+// ownCommands is what to run next for the tracked lines that need it: for one
+// that is not found, the commands that track it as it is now and stop looking
+// for the old words, and for a correction whose last week has facets missing,
+// what to do about them.
+func ownCommands(fs *flag.FlagSet, p store.Paths, cfg store.Config, project string, own []coach.Verdict, now time.Time) string {
+	scope := scopeFlag(project)
+	flags := scope + givenFlags(fs, "config", "root", "claude-dir")
+	out := ""
+	for _, v := range own {
+		if v.NeedsFacets != "" {
+			week := snapshot.Snapshot{Window: snapshot.Window{Label: v.NeedsFacets}}
+			if project == "" {
+				// One that cannot be read has no label, and so gets no command.
+				week, _ = snapshot.LoadWindow(p, v.NeedsFacets, 7)
+			}
+			out += "unmeasurable, facets are missing; " + fillFacets(fs, p, cfg, project, week, now) + "\n"
+		}
+		if v.Outcome == coach.OutcomeNotFound {
+			out += "not found, edited or taken out; to start again: weekly-insights coach track --line 'THE LINE NOW' --for " +
+				coach.ShellQuote(v.Title) + flags + "\n  and to stop looking for the old one: weekly-insights coach untrack " + v.ID + scope + "\n"
+		}
+	}
+	return out
+}
+
 // runCoachCheck judges every active applied record and appends the verdicts.
 func runCoachCheck(p store.Paths, cfg store.Config, reports, claudeDir string, now time.Time) ([]coach.Verdict, error) {
 	recs, err := coach.Records(reports)
@@ -117,6 +285,43 @@ func runCoachCheck(p store.Paths, cfg store.Config, reports, claudeDir string, n
 		return nil, nil
 	}
 	fillChanges(reports, active)
+	vs, err := judgeGlobal(p, cfg, claudeDir, active, now)
+	if err != nil {
+		return nil, err
+	}
+	if err := coach.AppendChecks(reports, vs); err != nil {
+		return vs, err
+	}
+	all, err := coach.AllVerdicts(reports)
+	coach.AddEarlierWords(vs, recs, all)
+	return vs, err
+}
+
+// runOwnCheck judges the lines the person tracks, in one project or in the
+// global CLAUDE.md, and saves the verdicts apart from those on fixes.
+func runOwnCheck(p store.Paths, cfg store.Config, reports, claudeDir, project string, now time.Time) ([]coach.Verdict, error) {
+	recs, err := coach.TrackedRecords(reports, project)
+	if err != nil {
+		return nil, err
+	}
+	active := coach.ActiveTracked(recs)
+	if len(active) == 0 {
+		return nil, nil
+	}
+	var vs []coach.Verdict
+	if project != "" {
+		vs, err = judgeProject(p, cfg, loadedOnce(p), active, now)
+	} else {
+		vs, err = judgeGlobal(p, cfg, claudeDir, active, now)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return vs, coach.AppendTrackedChecks(reports, vs)
+}
+
+// judgeGlobal judges records against the saved snapshots.
+func judgeGlobal(p store.Paths, cfg store.Config, claudeDir string, recs []coach.Record, now time.Time) ([]coach.Verdict, error) {
 	snaps, err := snapshot.List(p)
 	if err != nil {
 		return nil, err
@@ -125,8 +330,20 @@ func runCoachCheck(p store.Paths, cfg store.Config, reports, claudeDir string, n
 	if err != nil {
 		return nil, err
 	}
+	calls := savedCalls(p, cfg)
+	vs := make([]coach.Verdict, 0, len(recs))
+	for _, rec := range recs {
+		v := coach.Check(rec, snaps, calls, files)
+		v.CheckedAt = now
+		vs = append(vs, v)
+	}
+	return vs, nil
+}
+
+// savedCalls reads the failed calls of a saved snapshot's window, once each.
+func savedCalls(p store.Paths, cfg store.Config) func(snapshot.Snapshot) coach.Calls {
 	cache := map[string]coach.Calls{}
-	calls := func(s snapshot.Snapshot) coach.Calls {
+	return func(s snapshot.Snapshot) coach.Calls {
 		key := fmt.Sprintf("%s/%d", s.Window.Label, s.Window.Days)
 		if c, ok := cache[key]; ok {
 			return c
@@ -137,18 +354,6 @@ func runCoachCheck(p store.Paths, cfg store.Config, reports, claudeDir string, n
 		cache[key] = coach.Calls{Failures: fs, Read: read, Sessions: len(r.Substantive) + goneSessions(s, r)}
 		return cache[key]
 	}
-	vs := make([]coach.Verdict, 0, len(active))
-	for _, rec := range active {
-		v := coach.Check(rec, snaps, calls, files)
-		v.CheckedAt = now
-		vs = append(vs, v)
-	}
-	if err := coach.AppendChecks(reports, vs); err != nil {
-		return vs, err
-	}
-	all, err := coach.AllVerdicts(reports)
-	coach.AddEarlierWords(vs, recs, all)
-	return vs, err
 }
 
 // goneSessions is at most how many sessions saved in s are not in r because
@@ -183,36 +388,9 @@ func runCoachCheckProject(p store.Paths, cfg store.Config, sel selectFunc, repor
 	if err != nil {
 		return nil, err
 	}
-	type built struct {
-		snap  snapshot.Snapshot
-		calls coach.Calls
-	}
-	cache := map[string]built{}
-	key := func(label string, days int) string { return fmt.Sprintf("%s/%d", label, days) }
-	calls := func(s snapshot.Snapshot) coach.Calls {
-		return cache[key(s.Window.Label, s.Window.Days)].calls
-	}
-	vs := []coach.Verdict{}
-	for _, rec := range coach.Active(recs) {
-		v, err := checkProjectFix(rec, now, calls, func(end time.Time) (snapshot.Snapshot, error) {
-			days := rec.WindowDays()
-			k := key(end.Format("2006-01-02"), days)
-			if b, ok := cache[k]; ok {
-				return b.snap, nil
-			}
-			r, err := sel(fixWindow(rec, end, cfg))
-			if err != nil {
-				return snapshot.Snapshot{}, err
-			}
-			fs, read := failures.CollectCounted(p, r.Substantive)
-			cache[k] = built{projectSnapshot(p, days, r, fs), coach.Calls{Failures: fs, Read: read, Sessions: len(r.Substantive)}}
-			return cache[k].snap, nil
-		})
-		if err != nil {
-			return nil, err
-		}
-		v.CheckedAt, v.Project = now, rec.Project
-		vs = append(vs, v)
+	vs, err := judgeProject(p, cfg, sel, coach.Active(recs), now)
+	if err != nil {
+		return nil, err
 	}
 	if err := coach.AppendProjectChecks(reports, project, vs); err != nil {
 		return vs, err
@@ -220,6 +398,57 @@ func runCoachCheckProject(p store.Paths, cfg store.Config, sel selectFunc, repor
 	all, err := coach.AllProjectVerdicts(reports, project)
 	coach.AddEarlierWords(vs, recs, all)
 	return vs, err
+}
+
+// judgeProject judges records of one project against its own windows.
+func judgeProject(p store.Paths, cfg store.Config, sel selectFunc, recs []coach.Record, now time.Time) ([]coach.Verdict, error) {
+	w := projectWindows{p: p, cfg: cfg, sel: sel, built: map[string]builtWindow{}}
+	vs := []coach.Verdict{}
+	for _, rec := range recs {
+		v, err := checkProjectFix(rec, now, w.calls, func(end time.Time) (snapshot.Snapshot, error) { return w.build(rec, end) })
+		if err != nil {
+			return nil, err
+		}
+		v.CheckedAt, v.Project = now, rec.Project
+		vs = append(vs, v)
+	}
+	return vs, nil
+}
+
+// projectWindows builds the windows of one project, each once.
+type projectWindows struct {
+	p     store.Paths
+	cfg   store.Config
+	sel   selectFunc
+	built map[string]builtWindow
+}
+
+type builtWindow struct {
+	snap  snapshot.Snapshot
+	calls coach.Calls
+}
+
+func windowKey(label string, days int) string { return fmt.Sprintf("%s/%d", label, days) }
+
+// calls is the failed calls of a window that was built.
+func (w projectWindows) calls(s snapshot.Snapshot) coach.Calls {
+	return w.built[windowKey(s.Window.Label, s.Window.Days)].calls
+}
+
+// build is the window of rec's project that ends at end.
+func (w projectWindows) build(rec coach.Record, end time.Time) (snapshot.Snapshot, error) {
+	days := rec.WindowDays()
+	k := windowKey(end.Format("2006-01-02"), days)
+	if b, ok := w.built[k]; ok {
+		return b.snap, nil
+	}
+	r, err := w.sel(fixWindow(rec, end, w.cfg))
+	if err != nil {
+		return snapshot.Snapshot{}, err
+	}
+	fs, read := failures.CollectCounted(w.p, r.Substantive)
+	w.built[k] = builtWindow{projectSnapshot(w.p, days, r, fs), coach.Calls{Failures: fs, Read: read, Sessions: len(r.Substantive)}}
+	return w.built[k].snap, nil
 }
 
 // checkProjectFix judges one project record. snap builds the project's window

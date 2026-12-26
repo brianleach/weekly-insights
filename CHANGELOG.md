@@ -68,6 +68,11 @@
 - Edit a fix in your own editor and keep measuring it. `coach check` now says `edited`, not
   `removed`, and `coach accept <id>` takes your words as the fix, with `--project DIR` for a
   project's. It never changes `CLAUDE.md`. The weeks after you accept them judge the new words.
+- Find out whether a line you wrote yourself works. `coach track --line "- ..." --for NAME` measures
+  a line of your `CLAUDE.md`, or of a project's with `--project DIR`, against the week before you
+  added it. `coach check` and `coach history` list it apart as `yours`, and it never counts for or
+  against the coach's own fixes. `coach track --list` prints what a line can be tracked for, and
+  `coach untrack <id>` stops. Neither changes `CLAUDE.md`.
 
 ## v0.2.0
 
