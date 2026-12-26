@@ -50,19 +50,41 @@ func lock(reportsDir string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := waitLock(f); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func waitLock(f *os.File) error {
 	for end := time.Now().Add(lockWait); ; time.Sleep(5 * time.Millisecond) {
 		got, err := tryLock(f)
-		if got {
-			return f, nil
-		}
-		if err == nil && time.Now().After(end) {
-			err = errBusy
-		} else if err != nil {
-			err = fmt.Errorf("locking %s: %w", path, err)
-		}
-		if err != nil {
-			f.Close()
-			return nil, err
+		switch {
+		case got:
+			return nil
+		case err != nil:
+			return fmt.Errorf("locking %s: %w", f.Name(), err)
+		case time.Now().After(end):
+			return errBusy
 		}
 	}
+}
+
+// Settled runs read while no coach command writes, so that the records and the
+// files it reads belong together. Where the lock fails for another reason than
+// such a command, none can write, and read runs without it.
+func Settled(reportsDir string, read func() error) error {
+	// Without this folder there are no records, and reading makes no folder.
+	if _, err := os.Stat(filepath.Join(reportsDir, "coach")); err != nil {
+		return read()
+	}
+	held, err := lock(reportsDir)
+	if errors.Is(err, errBusy) {
+		return err
+	}
+	if err == nil {
+		defer held.Close()
+	}
+	return read()
 }

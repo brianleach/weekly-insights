@@ -55,7 +55,8 @@ func write(path string, mode os.FileMode, fill func(io.Writer) error, ask func()
 	dir := filepath.Dir(path)
 	// os.CreateTemp creates with 0600 and a name nothing else can predict, so
 	// the contents are owner-only from the first byte.
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp")
+	// The process ID says whether a file that was left behind is still in use.
+	tmp, err := os.CreateTemp(dir, fmt.Sprintf(".%s.tmp%d-", filepath.Base(path), os.Getpid()))
 	if err != nil {
 		return fmt.Errorf("creating temporary file in %s: %w", dir, err)
 	}

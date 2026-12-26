@@ -315,6 +315,9 @@ func applyOne(p Proposal, opt Options, now time.Time) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
+	if opt.Write {
+		dropLeftovers(path, opt.ReportsDir)
+	}
 	cur, mode, exists, err := readTarget(path)
 	if err != nil {
 		return Outcome{}, err
@@ -442,6 +445,9 @@ func standing(id, verb string, opt Options) (*Record, Outcome, error) {
 				verb, id, opt.Project, target, last.Target)
 		}
 	}
+	if opt.Write {
+		dropLeftovers(last.Target, opt.ReportsDir)
+	}
 	return last, o, nil
 }
 
@@ -518,11 +524,15 @@ const appliedFile = "applied.jsonl"
 func appendRecord(reportsDir, name string, r Record) error {
 	path := filepath.Join(reportsDir, "coach", name)
 	size := int64(0)
-	if fi, err := os.Stat(path); err == nil {
+	fi, err := os.Stat(path)
+	switch {
+	case err == nil:
 		size = fi.Size()
+	case !errors.Is(err, fs.ErrNotExist):
+		// With a size not known, cutting could take every line.
+		return err
 	}
-	err := appendJSONL(reportsDir, name, r)
-	if err == nil {
+	if err = appendJSONL(reportsDir, name, r); err == nil {
 		return nil
 	}
 	if fi, statErr := os.Stat(path); statErr == nil && fi.Size() > size {

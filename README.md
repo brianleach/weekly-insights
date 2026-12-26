@@ -748,7 +748,15 @@ Only one of these commands writes at a time: apply, revert, reword, accept and u
 hold a lock on `~/claude-weekly-insights/coach/lock` from their first look to the record. `coach
 track` counts a week first, then takes the lock, looks your line up again and records it. A second
 command waits up to 5 seconds, then says that another coach command is running and changes nothing.
-The empty lock file stays; the lock itself is gone when the command ends, also when it is killed.
+`coach check` waits in the same way, and holds the lock only while it reads the records and the files
+the fixes are in. The empty lock file stays; the lock itself is gone when the command ends, also when
+it is killed. With a home folder on a drive that has no file locks, such as some network drives,
+`--write` is refused for all of these commands.
+
+A command that was killed can leave `.CLAUDE.md.old<number>` or `.CLAUDE.md.tmp<number>-<number>`
+beside `CLAUDE.md`, and the same for `settings.json`. The next apply, revert, reword or accept of a
+fix in that file with `--write` removes them once that command is gone. An `.old` file that is not the
+same as the file now or as a copy in `backups` may hold an edit of yours, so it stays.
 
 `coach revert <id> --write` takes back that one fix, in any order, and appends a
 `reverted` line to `applied.jsonl`. While the file still has the recorded hash it
@@ -952,14 +960,14 @@ a rewording, from the moment you accept them.
 When files of a week are missing, the reason and the `incomplete` field of `--json` say how many
 sessions were read of how many there were. The reason gives that for the latest week only, and not
 for a fix that is `unmeasurable` for another cause: a week with fewer than 10 sessions, a changed
-facet source, or no baseline to compare with. `incomplete` lists every such week also then.
+facet source, or no baseline to compare with. `incomplete` still lists every week with missing files.
 
-A fix that would have regressed whatever the missing sessions held is `regressed`. Beyond that, one missing transcript is enough for `unmeasurable`.
-Facets are often incomplete, since `week` extracts 20 sessions a run by default, so with at least
-10 sessions and half of the week read the verdict stands if the missing ones would not change it:
-unread sessions are taken to be no worse than before the fix. A correction you track for a line of
-your own needs more, as said above. For a project fix, a session whose metadata is gone too leaves
-no trace and is not counted as missing.
+A fix that would have regressed whatever the missing sessions held is `regressed`. Beyond that, one
+missing transcript is enough for `unmeasurable`. Facets are often incomplete, since `week` extracts
+20 sessions a run by default, so with at least 10 sessions and half of the week read the verdict
+stands if the missing ones would not change it: unread sessions are taken to be no worse than before
+the fix. A correction you track for a line of your own needs more, as said above. For a project fix,
+a session whose metadata is gone too leaves no trace and is not counted as missing.
 
 Each run appends one dated line per fix to
 `~/claude-weekly-insights/coach/checks.jsonl` (0600) and never rewrites earlier

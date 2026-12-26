@@ -276,16 +276,12 @@ func ownCommands(fs *flag.FlagSet, p store.Paths, cfg store.Config, project stri
 
 // runCoachCheck judges every active applied record and appends the verdicts.
 func runCoachCheck(p store.Paths, cfg store.Config, reports, claudeDir string, now time.Time) ([]coach.Verdict, error) {
-	recs, err := coach.Records(reports)
-	if err != nil {
+	recs, active, files, err := readSettled(reports, func() ([]coach.Record, error) { return coach.Records(reports) }, coach.Active, globalFiles(claudeDir))
+	if err != nil || len(active) == 0 {
 		return nil, err
 	}
-	active := coach.Active(recs)
-	if len(active) == 0 {
-		return nil, nil
-	}
 	fillChanges(reports, active)
-	vs, err := judgeGlobal(p, cfg, claudeDir, active, now)
+	vs, err := judgeGlobal(p, cfg, files, active, now)
 	if err != nil {
 		return nil, err
 	}
@@ -300,19 +296,19 @@ func runCoachCheck(p store.Paths, cfg store.Config, reports, claudeDir string, n
 // runOwnCheck judges the lines the person tracks, in one project or in the
 // global CLAUDE.md, and saves the verdicts apart from those on fixes.
 func runOwnCheck(p store.Paths, cfg store.Config, reports, claudeDir, project string, now time.Time) ([]coach.Verdict, error) {
-	recs, err := coach.TrackedRecords(reports, project)
-	if err != nil {
-		return nil, err
+	read := globalFiles(claudeDir)
+	if project != "" {
+		read = targetFiles
 	}
-	active := coach.ActiveTracked(recs)
-	if len(active) == 0 {
-		return nil, nil
+	_, active, files, err := readSettled(reports, func() ([]coach.Record, error) { return coach.TrackedRecords(reports, project) }, coach.ActiveTracked, read)
+	if err != nil || len(active) == 0 {
+		return nil, err
 	}
 	var vs []coach.Verdict
 	if project != "" {
-		vs, err = judgeProject(p, cfg, loadedOnce(p), active, now)
+		vs, err = judgeProject(p, cfg, loadedOnce(p), files, active, now)
 	} else {
-		vs, err = judgeGlobal(p, cfg, claudeDir, active, now)
+		vs, err = judgeGlobal(p, cfg, files, active, now)
 	}
 	if err != nil {
 		return nil, err
@@ -320,20 +316,57 @@ func runOwnCheck(p store.Paths, cfg store.Config, reports, claudeDir, project st
 	return vs, coach.AppendTrackedChecks(reports, vs)
 }
 
-// judgeGlobal judges records against the saved snapshots.
-func judgeGlobal(p store.Paths, cfg store.Config, claudeDir string, recs []coach.Record, now time.Time) ([]coach.Verdict, error) {
-	snaps, err := snapshot.List(p)
-	if err != nil {
-		return nil, err
+// filesOf is what a record is judged by: the files it was applied to.
+type filesOf func(coach.Record) coach.Files
+
+// readSettled loads records and reads the files the active ones are judged by,
+// while no coach command writes: a fix that one takes out in between would look
+// as if the person had removed it.
+func readSettled(reports string, load func() ([]coach.Record, error), activeOf func([]coach.Record) []coach.Record,
+	read func([]coach.Record) (filesOf, error)) (recs, active []coach.Record, files filesOf, err error) {
+	err = coach.Settled(reports, func() error {
+		if recs, err = load(); err != nil {
+			return err
+		}
+		if active = activeOf(recs); len(active) == 0 {
+			return nil
+		}
+		files, err = read(active)
+		return err
+	})
+	return recs, active, files, err
+}
+
+func globalFiles(claudeDir string) func([]coach.Record) (filesOf, error) {
+	return func([]coach.Record) (filesOf, error) {
+		files, _, err := readClaudeFiles(claudeDir)
+		return func(coach.Record) coach.Files { return files }, err
 	}
-	files, _, err := readClaudeFiles(claudeDir)
+}
+
+// targetFiles reads the file each project fix was applied to.
+func targetFiles(recs []coach.Record) (filesOf, error) {
+	files := map[string]coach.Files{}
+	for _, rec := range recs {
+		f, err := targetFile(rec)
+		if err != nil {
+			return nil, err
+		}
+		files[rec.Target] = f
+	}
+	return func(rec coach.Record) coach.Files { return files[rec.Target] }, nil
+}
+
+// judgeGlobal judges records against the saved snapshots.
+func judgeGlobal(p store.Paths, cfg store.Config, files filesOf, recs []coach.Record, now time.Time) ([]coach.Verdict, error) {
+	snaps, err := snapshot.List(p)
 	if err != nil {
 		return nil, err
 	}
 	calls := savedCalls(p, cfg)
 	vs := make([]coach.Verdict, 0, len(recs))
 	for _, rec := range recs {
-		v := coach.Check(rec, snaps, calls, files)
+		v := coach.Check(rec, snaps, calls, files(rec))
 		v.CheckedAt = now
 		vs = append(vs, v)
 	}
@@ -384,11 +417,11 @@ func fixWindow(rec coach.Record, end time.Time, cfg store.Config) window.Options
 // target each record names; DIR is not resolved again, and nothing global is
 // read or written. It reads session metadata only through sel.
 func runCoachCheckProject(p store.Paths, cfg store.Config, sel selectFunc, reports, project string, now time.Time) ([]coach.Verdict, error) {
-	recs, err := coach.ProjectRecords(reports, project)
+	recs, active, files, err := readSettled(reports, func() ([]coach.Record, error) { return coach.ProjectRecords(reports, project) }, coach.Active, targetFiles)
 	if err != nil {
 		return nil, err
 	}
-	vs, err := judgeProject(p, cfg, sel, coach.Active(recs), now)
+	vs, err := judgeProject(p, cfg, sel, files, active, now)
 	if err != nil {
 		return nil, err
 	}
@@ -401,11 +434,11 @@ func runCoachCheckProject(p store.Paths, cfg store.Config, sel selectFunc, repor
 }
 
 // judgeProject judges records of one project against its own windows.
-func judgeProject(p store.Paths, cfg store.Config, sel selectFunc, recs []coach.Record, now time.Time) ([]coach.Verdict, error) {
+func judgeProject(p store.Paths, cfg store.Config, sel selectFunc, files filesOf, recs []coach.Record, now time.Time) ([]coach.Verdict, error) {
 	w := projectWindows{p: p, cfg: cfg, sel: sel, built: map[string]builtWindow{}}
 	vs := []coach.Verdict{}
 	for _, rec := range recs {
-		v, err := checkProjectFix(rec, now, w.calls, func(end time.Time) (snapshot.Snapshot, error) { return w.build(rec, end) })
+		v, err := checkProjectFix(rec, files(rec), now, w.calls, func(end time.Time) (snapshot.Snapshot, error) { return w.build(rec, end) })
 		if err != nil {
 			return nil, err
 		}
@@ -453,7 +486,7 @@ func (w projectWindows) build(rec coach.Record, end time.Time) (snapshot.Snapsho
 
 // checkProjectFix judges one project record. snap builds the project's window
 // ending at a time, and calls returns the failed calls of one it built.
-func checkProjectFix(rec coach.Record, now time.Time, calls func(snapshot.Snapshot) coach.Calls,
+func checkProjectFix(rec coach.Record, files coach.Files, now time.Time, calls func(snapshot.Snapshot) coach.Calls,
 	snap func(end time.Time) (snapshot.Snapshot, error)) (coach.Verdict, error) {
 	base, after, err := coach.ProjectWindowEnds(rec, now)
 	if err != nil {
@@ -467,10 +500,6 @@ func checkProjectFix(rec coach.Record, now time.Time, calls func(snapshot.Snapsh
 			return coach.Verdict{}, err
 		}
 		snaps = append(snaps, s)
-	}
-	files, err := targetFile(rec)
-	if err != nil {
-		return coach.Verdict{}, err
 	}
 	return coach.Check(rec, snaps, calls, files), nil
 }

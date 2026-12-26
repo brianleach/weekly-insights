@@ -23,9 +23,11 @@ import (
 // job is what a helper process does with a pair of directories.
 type job struct {
 	Claude, Reports string
-	// Fix is the one of threeFixes to apply. Hold takes the lock instead.
+	// Fix is the one of threeFixes to apply. Hold takes the lock instead, and
+	// Stop stops the apply right before it replaces the file.
 	Fix  int
 	Hold bool
+	Stop bool
 }
 
 // TestHelperProcess is no test: it is a second coach command for the tests
@@ -46,6 +48,12 @@ func TestHelperProcess(t *testing.T) {
 			in.Scan()
 			held.Close()
 			continue
+		}
+		if j.Stop {
+			afterLook = func() {
+				fmt.Println("reply stopped")
+				in.Scan()
+			}
 		}
 		_, err := Apply([]Proposal{threeFixes[j.Fix]}, Options{ClaudeDir: j.Claude, ReportsDir: j.Reports, Now: applyNow, Write: true})
 		fmt.Println("reply", err)
@@ -268,6 +276,196 @@ func TestAKilledCommandHoldsNothing(t *testing.T) {
 	h.cmd.Wait()
 	if _, err := Apply(threeFixes, opt); err != nil {
 		t.Error(err)
+	}
+}
+
+// A lock that fails for another reason than a command that holds it is an
+// error at once, and not taken for one that is held.
+func TestALockThatFails(t *testing.T) {
+	f, err := os.Create(filepath.Join(t.TempDir(), lockFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if got, err := tryLock(f); got || !errors.Is(err, syscall.EBADF) {
+		t.Errorf("%v, %v", got, err)
+	}
+	start := time.Now()
+	if err := waitLock(f); !errors.Is(err, syscall.EBADF) || !strings.HasPrefix(err.Error(), "locking "+f.Name()+": ") {
+		t.Errorf("%v", err)
+	}
+	if took := time.Since(start); took > lockWait/2 {
+		t.Errorf("waited %v", took)
+	}
+}
+
+func TestSettled(t *testing.T) {
+	shortWait(t)
+	opt, _, reports := dirs(t)
+	calls := 0
+	read := func() error { calls++; return nil }
+	if err := Settled(reports, read); err != nil || calls != 1 || len(tree(t, reports)) != 1 {
+		t.Errorf("without records: %v, %d calls", err, calls)
+	}
+	if left, _ := os.ReadDir(reports); len(left) != 0 {
+		t.Errorf("reading made %v", left)
+	}
+	held := hold(t, opt)
+	if err := Settled(reports, read); !errors.Is(err, errBusy) || calls != 1 {
+		t.Errorf("beside a command: %v, %d calls", err, calls)
+	}
+	held.Close()
+	if err := Settled(reports, func() error {
+		_, err := lock(reports)
+		return err
+	}); !errors.Is(err, errBusy) {
+		t.Errorf("a command can write while this reads: %v", err)
+	}
+	// No command can take this lock, so none can write.
+	path := filepath.Join(reports, "coach", lockFile)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Settled(reports, read); err != nil || calls != 2 {
+		t.Errorf("without a lock: %v, %d calls", err, calls)
+	}
+}
+
+// killed is the ID of a process that is gone, after it stopped in an apply of
+// the first fix when stop is set.
+func killed(t *testing.T, opt Options, stop bool) int {
+	t.Helper()
+	h := startHelper(t)
+	if stop {
+		h.start(job{Claude: opt.ClaudeDir, Reports: opt.ReportsDir, Stop: true})
+		if r := h.reply(); r != "stopped" {
+			t.Fatal(r)
+		}
+	}
+	if err := h.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	h.cmd.Wait()
+	return h.cmd.Process.Pid
+}
+
+func dotfiles(t *testing.T, dir string) []string {
+	t.Helper()
+	names, err := filepath.Glob(filepath.Join(dir, ".*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return names
+}
+
+func TestTheNextCommandClearsUpAfterAKilledOne(t *testing.T) {
+	opt, claude, _ := dirs(t)
+	md := filepath.Join(claude, "CLAUDE.md")
+	put(t, md, "# Mine\n", 0o600)
+	killed(t, opt, true)
+	if left := dotfiles(t, claude); len(left) != 2 {
+		t.Fatalf("the killed command left %v", left)
+	}
+	if _, err := Apply(threeFixes[:1], opt); err != nil || len(dotfiles(t, claude)) != 2 {
+		t.Errorf("a dry run cleared up: %v", err)
+	}
+	opt.Write = true
+	if _, err := Apply(threeFixes[:1], opt); err != nil || len(dotfiles(t, claude)) != 0 {
+		t.Errorf("%v, left %v", err, dotfiles(t, claude))
+	}
+	if got := get(t, md); !strings.HasPrefix(got, "# Mine\n") || !strings.Contains(got, threeFixes[0].Change) {
+		t.Errorf("the file holds %q", got)
+	}
+}
+
+// Only what this tool left goes, only when its process is gone, and a second
+// name with an edit that is nowhere else stays.
+func TestWhatIsLeftOver(t *testing.T) {
+	for name, run := range map[string]func(opt Options) error{
+		"apply":  func(opt Options) error { _, err := Apply(threeFixes[1:2], opt); return err },
+		"revert": func(opt Options) error { _, err := Revert(threeFixes[0].ID, opt); return err },
+		"reword": func(opt Options) error { _, err := Reword(threeFixes[0].ID, "- New words.", opt); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			opt, claude, _ := dirs(t)
+			opt.Write = true
+			md := filepath.Join(claude, "CLAUDE.md")
+			put(t, md, "# Mine\n", 0o600)
+			applyAll(t, opt, threeFixes[0])
+			dead, alive := killed(t, opt, false), os.Getpid()
+			goes := map[string]string{
+				fmt.Sprintf(".CLAUDE.md.tmp%d-12", dead): "half",
+				// The file from before the apply, which is in backups.
+				fmt.Sprintf(".CLAUDE.md.old%d", dead): "# Mine\n",
+			}
+			stays := map[string]string{
+				fmt.Sprintf(".CLAUDE.md.tmp%d-12", alive):     "half",
+				fmt.Sprintf(".CLAUDE.md.tmp%d", dead):         "no number after it",
+				fmt.Sprintf(".CLAUDE.md.old%d-12", dead):      "a number after it",
+				fmt.Sprintf(".CLAUDE.md.old%d.bak", dead):     "# Mine\n",
+				fmt.Sprintf(".CLAUDE.md.old0%d", dead):        "# Mine\n",
+				fmt.Sprintf(".CLAUDE.md.keep.tmp%d-12", dead): "mine",
+				fmt.Sprintf(".settings.json.tmp%d-12", dead):  "another file's",
+				fmt.Sprintf("CLAUDE.md.old%d", dead):          "# Mine\n",
+				".CLAUDE.md.old":                              "# Mine\n",
+				".CLAUDE.md.tmp99999999999999999999-1":        "no process ID",
+			}
+			for _, files := range []map[string]string{goes, stays} {
+				for file, s := range files {
+					put(t, filepath.Join(claude, file), s, 0o600)
+				}
+			}
+			link := filepath.Join(claude, fmt.Sprintf(".CLAUDE.md.tmp%d-34", dead))
+			if err := os.Symlink(md, link); err != nil {
+				t.Fatal(err)
+			}
+			if err := run(opt); err != nil {
+				t.Fatal(err)
+			}
+			for file := range goes {
+				if _, err := os.Lstat(filepath.Join(claude, file)); !os.IsNotExist(err) {
+					t.Errorf("%s is left: %v", file, err)
+				}
+			}
+			for file, s := range stays {
+				if b, err := os.ReadFile(filepath.Join(claude, file)); err != nil || string(b) != s {
+					t.Errorf("%s: %q, %v", file, b, err)
+				}
+			}
+			if _, err := os.Lstat(link); err != nil {
+				t.Errorf("the symlink: %v", err)
+			}
+			edit := filepath.Join(claude, fmt.Sprintf(".CLAUDE.md.old%d", dead))
+			put(t, edit, "# Mine\nan edit that is nowhere else\n", 0o600)
+			if _, err := Apply(threeFixes[2:], opt); err != nil || !strings.Contains(get(t, edit), "nowhere else") {
+				t.Errorf("%v", err)
+			}
+			// Once the edit is in the file, it is.
+			put(t, md, get(t, edit), 0o600)
+			if _, err := Apply(threeFixes[2:], opt); err != nil {
+				t.Error(err)
+			}
+			if _, err := os.Lstat(edit); !os.IsNotExist(err) {
+				t.Errorf("the second name of an edit that is in the file is left: %v", err)
+			}
+		})
+	}
+}
+
+// Without the size from before, an append that fails could be cut to nothing.
+func TestARecordFileThatCannotBeLookedAt(t *testing.T) {
+	reports := t.TempDir()
+	if err := os.Mkdir(filepath.Join(reports, "coach"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(appliedFile, filepath.Join(reports, "coach", appliedFile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := appendRecord(reports, appliedFile, Record{ID: "aaaaaaaaaaaa"}); !errors.Is(err, syscall.ELOOP) {
+		t.Errorf("%v", err)
 	}
 }
 

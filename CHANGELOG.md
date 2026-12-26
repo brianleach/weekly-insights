@@ -78,7 +78,8 @@
   `coach accept` and `coach track` look again before they record your words. When a change cannot be
   recorded, the file is put back as it was, or the error names the copy from before. Two `coach`
   commands no longer write at the same time: the second one waits a few seconds, then says so and
-  changes nothing.
+  changes nothing. `coach check` beside one of them no longer calls a fix removed or edited that you
+  did not touch.
 
 ## v0.2.0
 
