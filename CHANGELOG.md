@@ -88,6 +88,11 @@
   otherwise prints the command that fills them. A fix for failed calls is judged also when the
   facets came from somewhere else.
 - When `coach track` or `coach check` cannot use a week, it says what to do next.
+- A saved week keeps each project's numbers. `report` and the weekly page list every project with its
+  sessions, failed calls and how many of those were avoidable, beside the week before, also after
+  Claude Code deleted the transcripts. A project whose transcripts were already gone says `not
+  known`, not 0. So a week is now also kept when one of its transcripts is gone and it had no failed
+  calls.
 
 ## v0.2.0
 

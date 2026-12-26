@@ -779,6 +779,11 @@ func cmdReport(args []string) error {
 	if err != nil {
 		return err
 	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	claudeDir := resolveClaudeDir("", home)
 	if len(snaps) == 0 {
 		return fmt.Errorf("no snapshots in %s: run \"weekly-insights aggregate\" first", p.Snapshots())
 	}
@@ -799,7 +804,7 @@ func cmdReport(args []string) error {
 			}
 			label := snaps[i].Window.Label
 			path := filepath.Join(*outDir, "week-"+label+".html")
-			page := report.WeeklyHTML(snaps[i], prev)
+			page := report.WeeklyHTML(snaps[i], prev, projectRows(snaps[i], prev, home, claudeDir))
 			if err := writeSensitive(path, []byte(page)); err != nil {
 				return fmt.Errorf("writing %s: %w", path, err)
 			}
@@ -857,11 +862,12 @@ func cmdReport(args []string) error {
 	if prev != nil && prev.Window.Label == cur.Window.Label {
 		prev = nil
 	}
+	rows := projectRows(cur, prev, home, claudeDir)
 	if *asHTML {
-		fmt.Print(report.WeeklyHTML(cur, prev))
+		fmt.Print(report.WeeklyHTML(cur, prev, rows))
 		return nil
 	}
-	fmt.Print(report.Weekly(cur, prev))
+	fmt.Print(report.Weekly(cur, prev, rows))
 	return nil
 }
 

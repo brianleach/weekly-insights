@@ -11,17 +11,17 @@ import (
 
 // The HTML report deliberately borrows the builtin /insights design system:
 // a stats strip, two-column bar-chart cards, and colored callout cards, with
-// no data tables. It is rendered straight from the Snapshot rather than by
-// converting the markdown, because bar charts and delta cards have no
+// one data table, that of the projects. It is rendered straight from the
+// Snapshot rather than by converting the markdown, because bar charts and delta cards have no
 // markdown equivalent and the person reading it week after week already knows
 // the builtin's layout.
 
 // WeeklyHTML renders one snapshot as a standalone page, diffed against prev
-// when non-nil.
-func WeeklyHTML(cur snapshot.Snapshot, prev *snapshot.Snapshot) string {
+// when non-nil. projects are the rows for the counts by project that cur holds.
+func WeeklyHTML(cur snapshot.Snapshot, prev *snapshot.Snapshot, projects []ProjectRow) string {
 	var b strings.Builder
 	title := "Weekly Insights " + cur.Window.Label
-	pageOpen(&b, title)
+	pageOpen(&b, title, projectsCSS)
 
 	fmt.Fprintf(&b, "<h1>Weekly Insights</h1>\n")
 	sub := fmt.Sprintf("%s to %s", longDate(cur.Window.Start), longDate(cur.Window.End))
@@ -32,7 +32,7 @@ func WeeklyHTML(cur snapshot.Snapshot, prev *snapshot.Snapshot) string {
 
 	nav(&b, [][2]string{
 		{"#wow", "Week over week"}, {"#wanted", "What you wanted"},
-		{"#used", "How you used it"}, {"#corrections", "What you corrected"},
+		{"#used", "How you used it"}, {"#projects", "Projects"}, {"#corrections", "What you corrected"},
 		{"#friction", "Friction detail"},
 	})
 
@@ -99,6 +99,8 @@ func WeeklyHTML(cur snapshot.Snapshot, prev *snapshot.Snapshot) string {
 	chart(&b, "Outcomes", cur.Outcomes, nil, 5, "#0891b2")
 	chart(&b, "Satisfaction signals", cur.Satisfaction, nil, 8, "#d97706")
 	b.WriteString("</div>\n")
+
+	projectsSection(&b, cur, projects)
 
 	// Corrections ------------------------------------------------------------
 	fmt.Fprintf(&b, "<h2 id=\"corrections\">What You Had To Correct <span class=\"count\">%d</span></h2>\n", len(cur.UserCorrections))
@@ -194,7 +196,7 @@ func TrendHTML(snaps []snapshot.Snapshot) string { return TrendHTMLWith(snaps, n
 // TrendHTMLWith is TrendHTML with extra annotations drawn on the charts.
 func TrendHTMLWith(snaps []snapshot.Snapshot, notes []Annotation) string {
 	var b strings.Builder
-	pageOpen(&b, "Weekly Trend")
+	pageOpen(&b, "Weekly Trend", "")
 	b.WriteString("<h1>Weekly Trend</h1>\n")
 	if len(snaps) == 0 {
 		b.WriteString("<p class=\"empty\">No snapshots yet.</p>\n")
@@ -317,6 +319,32 @@ func nav(b *strings.Builder, links [][2]string) {
 	b.WriteString("</div>\n")
 }
 
+// projectsSection is the table of every project.
+func projectsSection(b *strings.Builder, cur snapshot.Snapshot, projects []ProjectRow) {
+	b.WriteString("<h2 id=\"projects\">Projects</h2>\n")
+	switch {
+	case cur.ByProject == nil:
+		fmt.Fprintf(b, "<p class=\"empty\">%s</p>\n", projectsNotSaved)
+		return
+	case len(projects) == 0:
+		b.WriteString("<p class=\"empty\">None recorded.</p>\n")
+		return
+	}
+	fmt.Fprintf(b, "<p class=\"section-intro\">%s</p>\n<table class=\"projects\">\n<thead><tr>", projectsNote)
+	for _, c := range projectColumns {
+		fmt.Fprintf(b, "<th>%s</th>", c)
+	}
+	b.WriteString("</tr></thead>\n<tbody>\n")
+	for _, p := range projects {
+		b.WriteString("<tr>")
+		for i, c := range p.cells() {
+			fmt.Fprintf(b, "<td data-label=\"%s\">%s</td>", projectColumns[i], esc(c))
+		}
+		b.WriteString("</tr>\n")
+	}
+	b.WriteString("</tbody>\n</table>\n")
+}
+
 // chart renders a horizontal bar chart card. When prev is non-nil each row
 // carries last week's count as a muted delta so a shift is visible without a
 // second chart.
@@ -403,15 +431,37 @@ func shortDate(s string) string {
 	return t.Format("Jan 2")
 }
 
-func pageOpen(b *strings.Builder, title string) {
+// pageOpen starts a page. extraCSS is for that page only.
+func pageOpen(b *strings.Builder, title, extraCSS string) {
 	b.WriteString("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n")
 	b.WriteString("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n")
-	fmt.Fprintf(b, "<title>%s</title>\n<style>\n%s</style>\n</head>\n<body>\n<div class=\"container\">\n", esc(title), css)
+	fmt.Fprintf(b, "<title>%s</title>\n<style>\n%s</style>\n</head>\n<body>\n<div class=\"container\">\n", esc(title), css+extraCSS)
 }
 
 func pageClose(b *strings.Builder) {
 	b.WriteString("</div>\n</body>\n</html>\n")
 }
+
+// projectsCSS is the projects table. On a phone each row is a card with the
+// column names beside the numbers, so that the page does not scroll sideways.
+const projectsCSS = `
+.projects { width: 100%; border-collapse: collapse; background: white; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 13px; margin-bottom: 24px; }
+.projects th { font-size: 11px; font-weight: 600; color: #64748b; vertical-align: bottom; }
+.projects th, .projects td { padding: 8px 12px; text-align: right; border-bottom: 1px solid #f1f5f9; }
+.projects th:first-child, .projects td:first-child { text-align: left; overflow-wrap: anywhere; }
+.projects tr:last-child td { border-bottom: none; }
+.projects td { white-space: nowrap; }
+.projects td:first-child { color: #0f172a; font-weight: 500; white-space: normal; }
+@media (max-width: 640px) {
+.projects, .projects tbody, .projects tr { display: block; }
+.projects thead { display: none; }
+.projects tr { padding: 10px 0; border-bottom: 1px solid #e2e8f0; }
+.projects tr:last-child { border-bottom: none; }
+.projects td { display: flex; justify-content: space-between; gap: 12px; padding: 2px 14px; border-bottom: none; }
+.projects td::before { content: attr(data-label); color: #64748b; }
+.projects td:first-child::before { content: none; }
+}
+`
 
 // css mirrors the builtin /insights stylesheet (light theme, Inter, 800px
 // column, slate palette) with additions for the delta cards, quote cards and

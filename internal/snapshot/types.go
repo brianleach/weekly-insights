@@ -38,6 +38,29 @@ type Snapshot struct {
 	// those of agents all start alike. It is nil in snapshots of versions that
 	// did not note it.
 	Sources map[string]Source `json:"sources"`
+	// ByProject is what was counted for each recorded path, with the keys of
+	// Projects. It is nil in snapshots of versions that did not save it, which is
+	// not the same as a week without sessions.
+	ByProject map[string]ProjectCounts `json:"by_project"`
+}
+
+// ProjectCounts is what the sessions of one path add to a week. It holds counts
+// and no rates, so that paths and weeks can be added up.
+//
+// Known, FacetSource and Friction are shown nowhere yet. They are saved because
+// they cannot be counted any more once Claude Code deleted the files.
+type ProjectCounts struct {
+	Sessions int `json:"sessions"`
+	// TranscriptsRead is how many of the sessions had a transcript that could be
+	// read. Failed and Avoidable are counted from those only.
+	TranscriptsRead int `json:"transcripts_read"`
+	Failed          int `json:"failed"`
+	Avoidable       int `json:"avoidable"`
+	// Known are the failed calls that have a fixed name, as class/name. All the
+	// others are left out, since what names them is a word of the user.
+	Known       map[string]int `json:"known"`
+	FacetSource map[string]int `json:"facet_source"`
+	Friction    map[string]int `json:"friction"`
 }
 
 // Source is what one session of a snapshot was counted from.

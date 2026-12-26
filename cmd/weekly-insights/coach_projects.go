@@ -200,15 +200,7 @@ func coachProjectsRun(p store.Paths, o window.Options, sel selectFunc, home, cla
 		}
 		rep.Projects = append(rep.Projects, row)
 	}
-	slices.SortFunc(rep.Projects, func(a, b coach.ProjectRow) int {
-		if a.Ranked != b.Ranked {
-			if a.Ranked {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Or(cmp.Compare(b.Rate, a.Rate), cmp.Compare(b.Sessions, a.Sessions), cmp.Compare(a.Project, b.Project))
-	})
+	slices.SortFunc(rep.Projects, worstFirst)
 	count := map[string]int{}
 	for _, s := range r.Substantive {
 		count[filepath.Clean(s.Meta.ProjectPath)]++
@@ -224,6 +216,18 @@ func coachProjectsRun(p store.Paths, o window.Options, sel selectFunc, home, cla
 		rep.Outside = append(rep.Outside, outsideSessions{Path: path, Sessions: n})
 	}
 	return rep, nil
+}
+
+// worstFirst orders projects by avoidable failures per session, then sessions,
+// then path. Those with too few sessions to rank come last.
+func worstFirst(a, b coach.ProjectRow) int {
+	if a.Ranked != b.Ranked {
+		if a.Ranked {
+			return -1
+		}
+		return 1
+	}
+	return cmp.Or(cmp.Compare(b.Rate, a.Rate), cmp.Compare(b.Sessions, a.Sessions), cmp.Compare(a.Project, b.Project))
 }
 
 func avoidable(fails []failures.Failure) int {

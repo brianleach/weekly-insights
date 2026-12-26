@@ -51,8 +51,8 @@ func TestUnder(t *testing.T) {
 		{"/work", "/work/app", false},
 		{"", "/work/app", false},
 	} {
-		if got := under(c.path, c.dir); got != c.want {
-			t.Errorf("under(%q, %q) = %v, want %v", c.path, c.dir, got, c.want)
+		if got := Under(c.path, c.dir); got != c.want {
+			t.Errorf("Under(%q, %q) = %v, want %v", c.path, c.dir, got, c.want)
 		}
 	}
 }

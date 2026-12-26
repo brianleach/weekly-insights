@@ -10,16 +10,17 @@ import (
 func TestWeeklyHTMLHasBuiltinLayout(t *testing.T) {
 	cur, prev := base(), base()
 	prev.Rates[snapshot.RateFrictionPerSession] = 5.0
-	got := WeeklyHTML(cur, &prev)
+	got := WeeklyHTML(cur, &prev, nil)
 
-	// The layout borrowed from the builtin: stats strip, bar-chart cards, no tables.
+	// The layout borrowed from the builtin: stats strip and bar-chart cards. The one
+	// table is that of the projects, which a week without counts by project lacks.
 	for _, want := range []string{"<!doctype html>", `class="stats-row"`, `class="charts-row"`, `class="chart-card"`, `class="bar-row"`, `class="delta-grid"`, `class="nav-toc"`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
 	if strings.Contains(got, "<table") {
-		t.Error("HTML report must not use tables; the builtin layout uses bar charts")
+		t.Error("a week without counts by project must have no table")
 	}
 	if !strings.Contains(got, `delta-card better`) {
 		t.Error("expected the friction delta card to be marked better")
@@ -27,7 +28,7 @@ func TestWeeklyHTMLHasBuiltinLayout(t *testing.T) {
 }
 
 func TestWeeklyHTMLFirstSnapshotHasNoDeltas(t *testing.T) {
-	got := WeeklyHTML(base(), nil)
+	got := WeeklyHTML(base(), nil, nil)
 	if strings.Contains(got, `class="delta-grid"`) {
 		t.Error("no prior week: delta grid must be omitted")
 	}
@@ -40,7 +41,7 @@ func TestWeeklyHTMLEscapesUserText(t *testing.T) {
 	cur := base()
 	cur.UserCorrections = []snapshot.UserCorrection{{Session: "s", Date: "2026-09-07", Quote: `use <script> & "quotes"`}}
 	cur.FrictionDetails = []snapshot.FrictionDetail{{Session: "s", Date: "2026-09-07", Project: "<b>", Detail: "a & b"}}
-	got := WeeklyHTML(cur, nil)
+	got := WeeklyHTML(cur, nil, nil)
 
 	if strings.Contains(got, "<script>") || strings.Contains(got, "<strong><b>") {
 		t.Error("user text was not escaped")
@@ -62,7 +63,7 @@ func TestWeeklyHTMLKeepsEveryCorrectionGroupedByDay(t *testing.T) {
 		}
 		cur.UserCorrections = append(cur.UserCorrections, snapshot.UserCorrection{Session: "s", Date: day, Quote: quoteFor(i)})
 	}
-	got := WeeklyHTML(cur, nil)
+	got := WeeklyHTML(cur, nil, nil)
 	for i := 0; i < 20; i++ {
 		if !strings.Contains(got, quoteFor(i)) {
 			t.Errorf("correction %d dropped", i)
@@ -81,7 +82,7 @@ func TestWeeklyHTMLNoEmDash(t *testing.T) {
 	// User quotes are verbatim and exempt, so test with none present.
 	cur := base()
 	cur.UserCorrections, cur.FrictionDetails = nil, nil
-	if strings.Contains(WeeklyHTML(cur, nil), "—") {
+	if strings.Contains(WeeklyHTML(cur, nil, nil), "—") {
 		t.Error("report text contains an em dash")
 	}
 	if strings.Contains(TrendHTML([]snapshot.Snapshot{base()}), "—") {
@@ -205,7 +206,7 @@ func TestTrendHTMLEmpty(t *testing.T) {
 func TestWeeklyHTMLFootnoteSummarisesFacetSources(t *testing.T) {
 	cur := base()
 	cur.Sessions.FacetSource = map[string]int{"builtin": 2, "canonical": 3}
-	got := WeeklyHTML(cur, nil)
+	got := WeeklyHTML(cur, nil, nil)
 	if !strings.Contains(got, "Facets: 3 canonical, 2 builtin.") {
 		t.Error("expected facet sources listed canonical first, then builtin")
 	}
@@ -214,7 +215,7 @@ func TestWeeklyHTMLFootnoteSummarisesFacetSources(t *testing.T) {
 func TestWeeklyHTMLSkipsMetricsMissingFromBothWeeks(t *testing.T) {
 	cur, prev := base(), base()
 	cur.Rates, prev.Rates = nil, nil
-	got := WeeklyHTML(cur, &prev)
+	got := WeeklyHTML(cur, &prev, nil)
 
 	if !strings.Contains(got, `class="delta-grid"`) {
 		t.Fatal("expected the delta grid when a prior week exists")
@@ -233,7 +234,7 @@ func TestHumanizeEmptyLabel(t *testing.T) {
 func TestWeeklyHTMLEscapesUnparseableWindowDate(t *testing.T) {
 	cur := base()
 	cur.Window.Start = "<soon>"
-	got := WeeklyHTML(cur, nil)
+	got := WeeklyHTML(cur, nil, nil)
 
 	if strings.Contains(got, "<soon>") {
 		t.Error("unparseable date was not escaped")
