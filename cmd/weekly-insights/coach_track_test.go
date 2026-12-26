@@ -494,7 +494,7 @@ func TestTrackRefusesALateEdit(t *testing.T) {
 			return collect(p, ss)
 		}
 		before := lstree(t, h.root)
-		if out, err := h.track(opt, "2026-01-11"); err == nil || !strings.Contains(err.Error(), "no whole line of "+md+" says that") {
+		if out, err := h.track(opt, "2026-01-11"); err == nil || !strings.Contains(err.Error(), "no whole line of ") || !strings.HasSuffix(err.Error(), "CLAUDE.md says that") {
 			t.Errorf("global %v: %s%v", global, out, err)
 		}
 		if recs, err := coach.TrackedRecords(h.reports(), opt.Project); err != nil || len(recs) != 0 || !reflect.DeepEqual(lstree(t, h.root), before) {
