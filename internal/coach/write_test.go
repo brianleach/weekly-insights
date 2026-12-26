@@ -321,7 +321,7 @@ func TestNoChangeWithoutACopy(t *testing.T) {
 func TestAFileMadeMeanwhileIsKept(t *testing.T) {
 	defer func() { beforeWrite = func() {} }()
 	w := writers["apply creates the file"](t)
-	beforeWrite = func() { put(t, w.target, "", 0o644) }
+	beforeWrite = func() { put(t, w.target, "", 0o600) }
 	if err := w.run(); err == nil || get(t, w.target) != "" {
 		t.Errorf("%v, the file holds %q", err, get(t, w.target))
 	}

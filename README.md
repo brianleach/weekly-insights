@@ -735,21 +735,20 @@ backup path, and the SHA-256 of the file after the write.
 `coach apply`, `coach revert` and `coach reword` read the file again right before they replace it.
 When you or another program changed its text or its mode since they first read it, they leave it
 alone and say to run the command again. An edit saved in the moment between that look and the
-replacing can still be lost when your editor saves a new file over the old one. That moment grows
-with the file and was under half a thousandth of a second for one of 1 MB. When your editor saves
-into the file itself, the file is put back with your edit, unless the save was still under way or the
-file system has no hard links.
+replacing can still be lost when your editor saves a new file over the old one. That moment is short,
+and longer for a longer file. When your editor saves into the file itself, the file is put back with
+your edit, unless the save was still under way or the file system has no hard links.
 
 When the copy of the file cannot be written, the file is not touched. When the line for
 `applied.jsonl` cannot be written, the file is put back as it was and `applied.jsonl` keeps the lines
 it had; if the file was changed again by then it is left alone, and the error names the copy from
 before.
 
-Only one `coach` command writes at a time: apply, revert, reword, accept, track and untrack with
-`--write` hold a lock on `~/claude-weekly-insights/coach/lock` from their first look to the record. A
-second one waits up to 5 seconds, then says that another coach command is running and changes
-nothing. The empty lock file stays; the lock itself is gone when the command ends, also when it is
-killed.
+Only one of these commands writes at a time: apply, revert, reword, accept and untrack with `--write`
+hold a lock on `~/claude-weekly-insights/coach/lock` from their first look to the record. `coach
+track` counts a week first, then takes the lock, looks your line up again and records it. A second
+command waits up to 5 seconds, then says that another coach command is running and changes nothing.
+The empty lock file stays; the lock itself is gone when the command ends, also when it is killed.
 
 `coach revert <id> --write` takes back that one fix, in any order, and appends a
 `reverted` line to `applied.jsonl`. While the file still has the recorded hash it

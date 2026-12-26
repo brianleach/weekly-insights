@@ -271,6 +271,26 @@ func TestAKilledCommandHoldsNothing(t *testing.T) {
 	}
 }
 
+// Without a reports directory the lock would be made in the working directory.
+func TestNoLockWithoutAReportsDirectory(t *testing.T) {
+	here := t.TempDir()
+	t.Chdir(here)
+	opt := Options{ClaudeDir: t.TempDir(), Write: true}
+	for name, run := range map[string]func() error{
+		"revert":  func() error { _, err := Revert(threeFixes[0].ID, opt); return err },
+		"reword":  func() error { _, err := Reword(threeFixes[0].ID, "- New words.", opt); return err },
+		"accept":  func() error { _, err := Accept(threeFixes[0].ID, opt); return err },
+		"untrack": func() error { _, err := Untrack(threeFixes[0].ID, opt); return err },
+	} {
+		if err := run(); err == nil || err.Error() != "reports directory is empty" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if left, err := os.ReadDir(here); err != nil || len(left) != 0 {
+		t.Errorf("made %v, %v", left, err)
+	}
+}
+
 func TestTheLockIsNoSymlink(t *testing.T) {
 	opt, claude, reports := dirs(t)
 	opt.Write = true
