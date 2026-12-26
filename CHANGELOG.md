@@ -80,6 +80,13 @@
   commands no longer write at the same time: the second one waits a few seconds, then says so and
   changes nothing. `coach check` beside one of them no longer calls a fix removed or edited that you
   did not touch.
+- `aggregate` and `week` no longer save an old week over one that holds more. When sessions,
+  transcripts or facets it was counted from are gone, they say so, keep the saved week and exit 1.
+  `--replace` saves anyway and copies the old file first.
+- `coach check` judges a fix for a correction only when the week before it has all its facets, and
+  otherwise prints the command that fills them. A fix for failed calls is judged also when the
+  facets came from somewhere else.
+- When `coach track` or `coach check` cannot use a week, it says what to do next.
 
 ## v0.2.0
 

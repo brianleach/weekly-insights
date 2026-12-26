@@ -41,7 +41,7 @@ func (h *projectHome) aggregate(labels ...string) {
 	h.t.Helper()
 	for _, l := range labels {
 		end, _ := time.Parse("2006-01-02", l)
-		if _, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: end.Add(24*time.Hour - time.Second), IncludeScratch: true}); err != nil {
+		if _, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: end.Add(24*time.Hour - time.Second), IncludeScratch: true}, false); err != nil {
 			h.t.Fatal(err)
 		}
 	}

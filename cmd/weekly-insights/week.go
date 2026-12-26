@@ -71,6 +71,7 @@ func cmdWeek(args []string) error {
 	conc := fs.Int("concurrency", extract.DefaultConcurrency, "extract: parallel model calls")
 	timeout := fs.Duration("timeout", extract.DefaultTimeout, "extract: limit for one session's model call")
 	budget := fs.Duration("budget", extract.DefaultBudget, "extract: total wall-clock limit")
+	replace := fs.Bool("replace", false, replaceUsage)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -85,9 +86,17 @@ func cmdWeek(args []string) error {
 	if *outDir == "" {
 		*outDir = filepath.Join(home, "claude-weekly-insights")
 	}
-	r, err := window.Select(p, o)
+	disk, err := window.Load(p)
 	if err != nil {
 		return err
+	}
+	r := disk.Select(o)
+	// Asked first, so that a week that stays costs no model call and the bundle
+	// made from it stays too.
+	if !*replace {
+		if err := keepSaved(p, o.Config, disk, r.End.Format("2006-01-02"), o.Days); err != nil {
+			return err
+		}
 	}
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
@@ -155,7 +164,7 @@ func cmdWeek(args []string) error {
 
 	// Aggregate reads the window again: insights harvests and extract writes
 	// facets, and both should count.
-	snap, fails, err := weekAggregate(p, o)
+	snap, fails, err := weekAggregate(p, o, *replace)
 	now := time.Now().UTC()
 	if err != nil {
 		step("aggregate", "", err, "aggregate")
@@ -294,15 +303,16 @@ func weekExtract(ctx context.Context, p store.Paths, o window.Options, opts extr
 
 // weekAggregate is aggregate without the printing: build, attach failures,
 // save. It returns the window's failures for the steps after it.
-func weekAggregate(p store.Paths, o window.Options) (snapshot.Snapshot, []failures.Failure, error) {
-	r, err := window.Select(p, o)
+func weekAggregate(p store.Paths, o window.Options, replace bool) (snapshot.Snapshot, []failures.Failure, error) {
+	disk, err := window.Load(p)
 	if err != nil {
 		return snapshot.Snapshot{}, nil, err
 	}
+	r := disk.Select(o)
 	snap := snapshot.Build(r, o.Days, nil)
 	fails := failures.Collect(p, r.Substantive)
 	snap.Failures = failures.SnapshotSummary(failures.Summarize(fails, len(r.Substantive)))
-	_, err = snapshot.Save(p, snap)
+	_, err = saveWeek(p, o.Config, disk, snap, replace)
 	return snap, fails, err
 }
 

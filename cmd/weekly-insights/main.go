@@ -97,7 +97,8 @@ Commands:
               is installed and how the last run went, exits 1 when it went wrong)
   prepare     render the window's transcripts to text for facet extraction
   extract     extract canonical facets headless through claude -p, validated
-  aggregate   build and save a snapshot of the window
+  aggregate   build and save a snapshot of the window; a saved week stays when what
+              it was counted from is gone (--replace saves anyway and keeps a copy)
   report      render the newest snapshot, diffed against the previous one
               (--html for a browsable page, --out DIR for one file per week)
   validate    enforce the canonical vocabulary on extracted facets
@@ -701,6 +702,7 @@ func cmdAggregate(args []string) error {
 	explain := fs.Bool("explain", false, "print how each free-form label collapsed")
 	noSave := fs.Bool("no-save", false, "do not write the snapshot")
 	quiet := fs.Bool("quiet", false, "do not print the snapshot JSON")
+	replace := fs.Bool("replace", false, replaceUsage)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -708,10 +710,11 @@ func cmdAggregate(args []string) error {
 	if err != nil {
 		return err
 	}
-	r, err := window.Select(p, o)
+	disk, err := window.Load(p)
 	if err != nil {
 		return err
 	}
+	r := disk.Select(o)
 	var collapses map[string]map[string]bool
 	if *explain {
 		collapses = map[string]map[string]bool{}
@@ -746,7 +749,7 @@ func cmdAggregate(args []string) error {
 		}
 	}
 	if !*noSave {
-		path, err := snapshot.Save(p, snap)
+		path, err := saveWeek(p, o.Config, disk, snap, *replace)
 		if err != nil {
 			return err
 		}

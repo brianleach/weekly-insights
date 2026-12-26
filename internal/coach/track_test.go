@@ -396,12 +396,12 @@ func TestCheckTrackedCorrection(t *testing.T) {
 		}
 		snaps := []snapshot.Snapshot{base, week("2026-12-07", c.with, c.hits)}
 		v := Check(rec, snaps, nil, Files{ClaudeMD: ownText})
-		if v.Outcome != c.want || v.Reason != c.reason || (v.NeedsFacets == "2026-12-07") != c.needs {
-			t.Errorf("%s: %+v, needs %q", name, v, v.NeedsFacets)
+		if v.Outcome != c.want || v.Reason != c.reason || (v.NeedsFacets.Label == "2026-12-07") != c.needs {
+			t.Errorf("%s: %+v, needs %q", name, v, v.NeedsFacets.Label)
 		}
 		// Too few sessions in the last week: facets of the one before do not help.
-		if v := Check(rec, append(snaps, checkSnap("2026-12-14", 3, "canonical")), nil, Files{ClaudeMD: ownText}); v.NeedsFacets != "" {
-			t.Errorf("%s, then a short week: needs %q", name, v.NeedsFacets)
+		if v := Check(rec, append(snaps, checkSnap("2026-12-14", 3, "canonical")), nil, Files{ClaudeMD: ownText}); v.NeedsFacets.Label != "" {
+			t.Errorf("%s, then a short week: needs %q", name, v.NeedsFacets.Label)
 		}
 	}
 	// Facets would not help when something else is in the way as well.
@@ -413,9 +413,8 @@ func TestCheckTrackedCorrection(t *testing.T) {
 	if err := rec.SetBaseline(base, nil); err != nil {
 		t.Fatal(err)
 	}
-	short, shortBase, mixed := week("2026-12-07", 5, 0), base, week("2026-11-29", 24, 4)
+	short, shortBase := week("2026-12-07", 5, 0), base
 	short.Sessions.Substantive, shortBase.Sessions.Substantive = 9, 9
-	mixed.Sessions.FacetSource = map[string]int{"canonical": 23, "builtin": 1}
 	bare := rec
 	bare.Baseline = nil
 	half := week("2026-12-07", 12, 0)
@@ -426,12 +425,18 @@ func TestCheckTrackedCorrection(t *testing.T) {
 		"a short week":       {rec, []snapshot.Snapshot{base, short}},
 		"no saved baseline":  {rec, []snapshot.Snapshot{half}},
 		"a short baseline":   {rec, []snapshot.Snapshot{shortBase, half}},
-		"a baseline of both": {rec, []snapshot.Snapshot{mixed, half}},
 		"none in the record": {bare, []snapshot.Snapshot{base, half}},
 	} {
-		if v := Check(c.rec, c.snaps, nil, Files{ClaudeMD: ownText}); v.Outcome != OutcomeUnmeasurable || v.NeedsFacets != "" {
+		if v := Check(c.rec, c.snaps, nil, Files{ClaudeMD: ownText}); v.Outcome != OutcomeUnmeasurable || v.NeedsFacets.Label != "" {
 			t.Errorf("%s: %+v", name, v)
 		}
+	}
+	// The baseline was counted when every facet was there. One replaced since then
+	// takes nothing from it.
+	mixed := week("2026-11-29", 24, 3)
+	mixed.Sessions.FacetSource = map[string]int{"canonical": 23, "builtin": 1}
+	if v := Check(rec, []snapshot.Snapshot{mixed, week("2026-12-07", 24, 8)}, nil, Files{ClaudeMD: ownText}); v.Outcome != OutcomeRegressed || v.Reason != "4 to 8" {
+		t.Errorf("a baseline with a facet replaced: %+v", v)
 	}
 }
 
@@ -468,8 +473,8 @@ func TestCheckTrackedLineWithFilesMissing(t *testing.T) {
 			t.Fatal(err)
 		}
 		v := Check(rec, []snapshot.Snapshot{c.base, c.after}, lose, Files{ClaudeMD: ownText})
-		if v.Outcome != c.want || v.Reason != c.reason || v.NeedsFacets != "" {
-			t.Errorf("%s: %+v, needs %q", name, v, v.NeedsFacets)
+		if v.Outcome != c.want || v.Reason != c.reason || v.NeedsFacets.Label != "" {
+			t.Errorf("%s: %+v, needs %q", name, v, v.NeedsFacets.Label)
 		}
 	}
 }

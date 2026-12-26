@@ -99,7 +99,7 @@ func trackLine(w io.Writer, fs *flag.FlagSet, p store.Paths, cfg store.Config, o
 	}
 	week, ok := coach.WeekBefore(snaps, from, opt.Project != "")
 	if !ok {
-		return fmt.Errorf("refusing to track the line: no saved week ended before %s, so there is nothing to compare with", from.Format("2006-01-02"))
+		return fmt.Errorf("refusing to track the line: no saved week ended before %s, so there is nothing to compare with; %s", from.Format("2006-01-02"), anotherWeek(fs))
 	}
 	saved, calls := week, savedCalls(p, cfg)
 	if opt.Project != "" {
@@ -109,8 +109,8 @@ func trackLine(w io.Writer, fs *flag.FlagSet, p store.Paths, cfg store.Config, o
 			return err
 		}
 		if gone := goneSessions(saved, was); gone > 0 {
-			return fmt.Errorf("refusing to track the line: %d of the %d sessions saved for the week that ended %s are gone, transcript and metadata, and some may be of this project, so this week cannot be used",
-				gone, saved.Sessions.Substantive, saved.Window.Label)
+			return fmt.Errorf("refusing to track the line: %d of the %d sessions saved for the week that ended %s are gone, transcript and metadata, and some may be of this project, so this week cannot be used; %s",
+				gone, saved.Sessions.Substantive, saved.Window.Label, anotherWeek(fs))
 		}
 		calls = win.calls
 		day, err := time.Parse("2006-01-02", week.Window.Label)
@@ -123,10 +123,10 @@ func trackLine(w io.Writer, fs *flag.FlagSet, p store.Paths, cfg store.Config, o
 	}
 	err = rec.SetBaseline(week, calls)
 	if errors.Is(err, coach.ErrNoFacets) {
-		return fmt.Errorf("refusing to track the line: %w; %s", err, fillFacets(fs, p, cfg, opt.Project, saved, opt.Now))
+		return fmt.Errorf("refusing to track the line: %w; %s", err, fillFacets(fs, p, cfg, opt.Project, saved, opt.Now, anotherWeek(fs)))
 	}
 	if err != nil {
-		return fmt.Errorf("refusing to track the line: %w", err)
+		return fmt.Errorf("refusing to track the line: %w; %s", err, anotherWeek(fs))
 	}
 	if opt.Write {
 		if err := coach.SaveTracked(rec, line, problem, opt); err != nil {

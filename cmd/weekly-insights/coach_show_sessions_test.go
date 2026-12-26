@@ -127,7 +127,7 @@ func risingFriction(t *testing.T) *projectHome {
 			}
 		}
 		day := end.Truncate(24 * time.Hour).Add(24*time.Hour - time.Second)
-		if _, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: day, IncludeScratch: true}); err != nil {
+		if _, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: day, IncludeScratch: true}, false); err != nil {
 			t.Fatal(err)
 		}
 	}
