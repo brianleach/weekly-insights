@@ -1093,7 +1093,8 @@ Only the week saved under the same date and length gives numbers, and only when 
 - it did not count a session that another saved week shows gone. A week first saved after sessions
   were deleted does not hold them, and neither does a week the timer saved before they began. This
   can leave two judged weeks `not saved` for one loss: a saved 30 days that saw sessions go does not
-  say which of its weeks they were in;
+  say which of its weeks they were in. Nor does it say which project a session was of, so one of
+  another project counts here when that week shows sessions of this project gone too;
 - the files left hold more than it counted for them. For failed calls: the transcript of a session
   it counted was written to after the week was saved, or the calls on disk are more than its numbers
   give. For a rate: a session it counted has facets by now that it had none of then, or facets from

@@ -225,7 +225,7 @@ func outside(weeks []snapshot.Snapshot, b builtWindow, id string) bool {
 // week of other days names it.
 func (w *projectWindows) unseen(dir string, b builtWindow, weeks []snapshot.Snapshot, read snapshot.Snapshot) (bool, error) {
 	for _, s := range weeks {
-		if !overlaps(s, b) || s.Window == read.Window {
+		if !overlaps(s, b) {
 			continue
 		}
 		n, err := w.goneIn(dir, s)

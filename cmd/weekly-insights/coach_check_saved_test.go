@@ -650,6 +650,11 @@ func TestWeekTheFixWasProposedFrom(t *testing.T) {
 				h.without("2026-01-10", "by_project")
 			}
 			h.lose(3, 6, c.metadata)
+			// Its count is on the record, whatever a session did since.
+			later := time.Now().Add(time.Hour)
+			if err := os.Chtimes(h.transcript(1), later, later); err != nil {
+				t.Fatal(err)
+			}
 			v := h.checkScope(h.project, projectNow)
 			wantVerdict(t, v, c.outcome, c.reason, "12")
 			var saved []string
@@ -771,6 +776,11 @@ func TestSessionsAfterTheSavedHourAreCounted(t *testing.T) {
 		if c := h.saved("2026-01-24").ByProject[h.project]; c.Sessions != 10 || c.Failed != 0 {
 			t.Fatalf("%+v", c)
 		}
+		// Written to after the save, as a session it did not count would be.
+		later := time.Now().Add(time.Hour)
+		if err := os.Chtimes(h.transcript(22), later, later); err != nil {
+			t.Fatal(err)
+		}
 		wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 12", "12")
 		h.lose(11, 11, true)
 		return h
@@ -862,10 +872,49 @@ func TestWeekSavedAfterTheLossGivesNoNumbers(t *testing.T) {
 // TestWeekThatDoesNotNameItsSessions: without `sources` nothing says which of
 // the sessions on disk are in the numbers of the saved week.
 func TestWeekThatDoesNotNameItsSessions(t *testing.T) {
-	h, _ := fixHome(t)
-	h.without("2026-01-24", "sources")
-	h.lose(11, 14, true)
-	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeUnmeasurable, "window 2026-01-24: 10 of 14 transcripts read", "not saved")
+	for _, metadata := range []bool{true, false} {
+		h, _ := fixHome(t)
+		h.without("2026-01-24", "sources")
+		h.lose(11, 14, metadata)
+		wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeUnmeasurable, "window 2026-01-24: 10 of 14 transcripts read", "not saved")
+	}
+}
+
+// TestSessionsOfAnotherProjectGone: a saved week names its sessions and not
+// their projects. A session of another project that went before the week was
+// saved is not one that the week failed to count for this project.
+func TestSessionsOfAnotherProjectGone(t *testing.T) {
+	h := newProjectHome(t)
+	h.week(h.project, baseWeek, 10, 2)
+	h.week(h.project, afterWeek, 10, 0)      // 11 to 20
+	h.week(h.work("other"), afterWeek, 2, 0) // 21 and 22
+	h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
+	month(t, h)
+	h.week(h.project, afterWeek, 4, 4) // 23 to 26
+	h.lose(21, 21, true)
+	h.aggregate("2026-01-24")
+	h.lose(22, 23, true)
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 12, from the saved week", "12")
+	// One session of the project is gone, of the two that the week names.
+	h.without("2026-01-24", "by_project")
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 9, 13 of 14 transcripts read", "not saved")
+}
+
+// TestShortSessionGone: a session too short to count has no numbers that a
+// saved week could lack.
+func TestShortSessionGone(t *testing.T) {
+	h := newProjectHome(t)
+	h.week(h.project, baseWeek, 10, 2)
+	h.week(h.project, afterWeek, 15, 4) // 11 to 25
+	h.messages(25, 1)
+	h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
+	month(t, h)
+	h.lose(25, 25, true)
+	h.aggregate("2026-01-24")
+	h.lose(11, 11, true)
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 12, from the saved week", "12")
+	h.without("2026-01-24", "by_project")
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 9, 13 of 14 transcripts read", "not saved")
 }
 
 // TestFilesOnDiskHoldMoreThanTheSavedWeek: a session ran on after the week was
@@ -907,8 +956,11 @@ func TestFacetsMadeAfterTheSave(t *testing.T) {
 	h.loseMetadata(11, 14)
 	h.lose(11, 14, false)
 	wantVerdict(t, h.ownOne(opt), coach.OutcomeRegressed, "0.3/session to 0.67/session, 12 of 14 facets read, from the saved week", "0,0.67")
+	// A session the week did not count is counted as it is, facets and all.
+	h.add(h.project, afterWeek, map[string]int{taxonomy.FrictionUnverifiedClaim: 5})
+	wantVerdict(t, h.ownOne(opt), coach.OutcomeRegressed, "0.3/session to 1/session, 13 of 15 facets read, from the saved week", "0,1")
 	h.facets(23, map[string]any{"friction_counts": map[string]int{taxonomy.FrictionUnverifiedClaim: 5}})
-	wantVerdict(t, h.ownOne(opt), coach.OutcomeUnmeasurable, "window 2026-01-24: 9 of 14 sessions read", "0,not saved")
+	wantVerdict(t, h.ownOne(opt), coach.OutcomeRegressed, "0.3/session to 1/session, 10 of 15 sessions read", "0,not saved")
 }
 
 // TestShowAfterHasTheWordOfTheCheck: where the check has a word in place of a
@@ -936,6 +988,19 @@ func TestShowAfterHasTheWordOfTheCheck(t *testing.T) {
 	h.lose(11, 14, true)
 	if _, text := h.after(id, h.project, projectNow); !strings.Contains(text, "0 moments (10 of 14 sessions read); coach check has no count: mixed\n") {
 		t.Errorf("mixed:\n%s", text)
+	}
+
+	// The saved week read 12 calls in the transcripts it had, and 9 are left.
+	h = newProjectHome(t)
+	h.week(h.project, baseWeek, 10, 2)
+	h.week(h.project, afterWeek, 14, 4)
+	id = h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
+	h.lose(21, 24, false)
+	h.aggregate("2026-01-24")
+	h.lose(11, 11, true)
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 12, 10 of 14 transcripts read", "not known")
+	if _, text := h.after(id, h.project, projectNow); !strings.Contains(text, "; coach check has no count: not known\n") || strings.Contains(text, "these do not agree") {
+		t.Errorf("not known:\n%s", text)
 	}
 }
 
