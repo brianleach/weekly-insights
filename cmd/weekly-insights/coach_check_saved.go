@@ -163,9 +163,10 @@ func (w *projectWindows) left(dir string, s snapshot.Snapshot) (int, error) {
 	return n, err
 }
 
-// sessionsOf is the IDs of a project's sessions on disk, of any day.
+// sessionsOf is the IDs of a project's sessions on disk, of any day. No config
+// is given, so one that it leaves out by now is among them.
 func (w *projectWindows) sessionsOf(dir string) (map[string]bool, error) {
-	r, err := w.sel(window.Options{Start: time.Unix(0, 0), End: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), IncludeScratch: true, Project: dir})
+	r, err := w.sel(window.Options{Start: time.Unix(0, 0), End: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), Project: dir})
 	ids := map[string]bool{}
 	for _, m := range r.Kept {
 		ids[m.SessionID] = true

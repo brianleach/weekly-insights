@@ -672,20 +672,21 @@ func TestWeekTheFixWasProposedFrom(t *testing.T) {
 // TestCorrectionFixWithSessionsGone: a fix for a correction needs every facet of
 // the week it was proposed from. Sessions that are gone have none to fill.
 func TestCorrectionFixWithSessionsGone(t *testing.T) {
+	// 12 sessions before the fix and 10, 13 to 22, after it.
 	home := func(t *testing.T, filled bool) *projectHome {
 		h := newProjectHome(t)
-		h.week(h.project, baseWeek, 10, 0)
+		h.week(h.project, baseWeek, 12, 0)
 		h.week(h.project, afterWeek, 10, 0)
-		h.said(1, 20)
+		h.said(1, 22)
 		h.corrections(1, 3, "Use tabs.")
 		h.quiet(4, 5)
 		h.applyRule(coach.RuleCorrection, time.Date(2026, 1, 12, 9, 0, 0, 0, time.UTC), "--project", h.project)
 		if filled {
 			h.corrections(6, 9, "Use tabs.")
-			h.quiet(10, 10)
+			h.quiet(10, 12)
 		}
-		h.corrections(11, 17, "Use tabs.")
-		h.quiet(18, 20)
+		h.corrections(13, 19, "Use tabs.")
+		h.quiet(20, 22)
 		h.save("2026-01-10")
 		h.aggregate("2026-01-24")
 		return h
@@ -695,19 +696,19 @@ func TestCorrectionFixWithSessionsGone(t *testing.T) {
 	}
 
 	h := home(t, true)
-	h.lose(4, 5, true)
+	h.lose(11, 12, true)
 	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeHolding, "7 to 7, within the noise floor, from the saved week", "7")
 	h.without("2026-01-10", "by_project")
 	v := h.checkScope(h.project, projectNow)
-	wantVerdict(t, v, coach.OutcomeUnmeasurable, "window 2026-01-10: 2 of its 10 sessions are gone, and no saved week holds the project's numbers for it", "7")
+	wantVerdict(t, v, coach.OutcomeUnmeasurable, "window 2026-01-10: 2 of its 12 sessions are gone, and no saved week holds the project's numbers for it", "7")
 	if got := commands(h, v); got != "" {
 		t.Errorf("commands: %s", got)
 	}
 
 	// The later week had 10 sessions, so the week before still needs its facets.
 	h = home(t, false)
-	h.lose(19, 20, true)
-	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeUnmeasurable, "window 2026-01-10: 5 of 10 facets read", "not kept")
+	h.lose(21, 22, true)
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeUnmeasurable, "window 2026-01-10: 5 of 12 facets read", "not kept")
 }
 
 // TestShowAfterNamesTheSavedCount: coach show --after prints the count of the
