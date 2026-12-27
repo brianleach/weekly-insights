@@ -152,8 +152,12 @@ func TestLostWeekKeepsTheEarlierVerdict(t *testing.T) {
 			if v.Outcome != coach.OutcomeUnmeasurable {
 				t.Fatalf("%+v", v)
 			}
-			if all := readFile(t, checks); !strings.HasPrefix(all, first) || strings.Count(all, "\n") != 2 ||
-				!strings.Contains(all, `"incomplete":[{"window":"2026-01-24","of":"transcripts","read":0,"expected":10}]`) {
+			// No week is saved for the project, which only its own check says.
+			incomplete := `"incomplete":[{"window":"2026-01-24","of":"transcripts","read":0,"expected":10}]`
+			if !global {
+				incomplete = `"incomplete":[{"window":"2026-01-24","of":"transcripts","read":0,"expected":10,"gap":"not saved"}]`
+			}
+			if all := readFile(t, checks); !strings.HasPrefix(all, first) || strings.Count(all, "\n") != 2 || !strings.Contains(all, incomplete) {
 				t.Errorf("checks.jsonl:\n%s", all)
 			}
 			afterKind, afterProposal := state()

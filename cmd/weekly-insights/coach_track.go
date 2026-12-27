@@ -103,7 +103,8 @@ func trackLine(w io.Writer, fs *flag.FlagSet, p store.Paths, cfg store.Config, o
 	}
 	saved, calls := week, savedCalls(p, cfg)
 	if opt.Project != "" {
-		win := projectWindows{p: p, cfg: cfg, sel: loadedOnce(p), built: map[string]builtWindow{}}
+		// No saved week is read for the count: a week with sessions gone is refused.
+		win := newProjectWindows(p, cfg, loadedOnce(p), nil)
 		was, err := win.sel(savedWindow(saved, cfg))
 		if err != nil {
 			return err

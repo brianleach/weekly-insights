@@ -39,7 +39,10 @@
   reports directory, and `coach check` saves it again with each verdict in `tracked-checks.jsonl`.
   Neither file is part of any model input. `coach untrack` opens no `CLAUDE.md` and deletes neither.
   `coach check --project DIR` opens no `CLAUDE.md` but the target file recorded at
-  apply time, judges from that project's sessions only, and sends nothing. If that
+  apply time, judges from that project's sessions and, when some of them are gone, from the numbers
+  the saved weeks hold for it (0600, counts and fixed names), and sends nothing. Each verdict line it
+  appends to `checks.jsonl` or `tracked-checks.jsonl` (0600) may then name those weeks and say in one
+  word why a week has no count. If that
   target was later replaced by a symlink, the check reads the file it points to, the
   global `CLAUDE.md` included, and still writes nothing to it. Nothing from a project's `CLAUDE.md`
   is sent anywhere: a project run makes no model call (`--draft` with

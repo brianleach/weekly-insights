@@ -29,7 +29,7 @@ func showAfter(p store.Paths, cfg store.Config, reports, claudeDir, project, id 
 		if err != nil {
 			return err
 		}
-		g, err := afterGroup(p, rec, coach.GroupJudged, r, saved)
+		g, err := afterGroup(p, rec, coach.GroupJudged, r, saved, nil)
 		judged = append(judged, g)
 		return err
 	}
@@ -44,8 +44,17 @@ func showAfter(p store.Paths, cfg store.Config, reports, claudeDir, project, id 
 		if err != nil {
 			return coach.After{}, err
 		}
+		// The windows as the check counts them, so that the count beside what is
+		// found on disk is the one it prints.
+		w := newProjectWindows(p, cfg, sel, savedOnce(p))
 		for _, end := range ends {
-			if err := add(fixWindow(rec, end, cfg), nil); err != nil {
+			c, err := w.counted(rec, end, false)
+			if err != nil {
+				return coach.After{}, err
+			}
+			g, err := afterGroup(p, rec, coach.GroupJudged, c.disk.r, &c.snap, &c)
+			judged = append(judged, g)
+			if err != nil {
 				return coach.After{}, err
 			}
 		}
@@ -82,7 +91,7 @@ func showAfter(p store.Paths, cfg store.Config, reports, claudeDir, project, id 
 		if err != nil {
 			return err
 		}
-		g, err := afterGroup(p, rec, kind, r, nil)
+		g, err := afterGroup(p, rec, kind, r, nil, nil)
 		if err == nil && (kind == coach.GroupOpen || g.Sessions > 0) {
 			a.Groups = append(a.Groups, g)
 		}
@@ -112,9 +121,16 @@ func showAfter(p store.Paths, cfg store.Config, reports, claudeDir, project, id 
 
 // afterGroup finds what rec is about in the sessions of r. saved is the
 // snapshot coach check reads for the window; without one it builds the
-// window's snapshot from the sessions, and so does this.
-func afterGroup(p store.Paths, rec coach.Record, kind coach.GroupKind, r window.Result, saved *snapshot.Snapshot) (coach.AfterGroup, error) {
-	fails, read := failures.CollectCounted(p, r.Substantive)
+// window's snapshot from the sessions, and so does this. counted is a window of
+// a project as the check counts it, which may be from the saved week.
+func afterGroup(p store.Paths, rec coach.Record, kind coach.GroupKind, r window.Result, saved *snapshot.Snapshot, counted *countedWindow) (coach.AfterGroup, error) {
+	var fails []failures.Failure
+	read := 0
+	if counted != nil {
+		fails, read = counted.disk.calls.Failures, counted.disk.calls.Read
+	} else {
+		fails, read = failures.CollectCounted(p, r.Substantive)
+	}
 	disk := projectSnapshot(p, rec.WindowDays(), r, fails)
 	snap := disk
 	if saved != nil {
@@ -127,6 +143,12 @@ func afterGroup(p store.Paths, rec coach.Record, kind coach.GroupKind, r window.
 		// A session whose metadata is gone as well is only in the snapshot.
 		Sessions: max(snap.Sessions.Substantive, len(r.Substantive))}
 	count, err := measure(snap)
+	if counted != nil {
+		count, err = coach.Measure(rec, counted.snap, func(snapshot.Snapshot) []failures.Failure { return counted.calls.Failures })
+		// Sessions that are gone whole are in no snapshot of the files left.
+		g.Sessions += counted.loss.Gone
+		g.Gap = counted.loss.Gap
+	}
 	if err != nil {
 		return g, err
 	}
@@ -207,7 +229,7 @@ func ranOn(p store.Paths, rec coach.Record, cfg store.Config, sel selectFunc, no
 		}
 	}
 	r.Substantive = still
-	g, err := afterGroup(p, rec, coach.GroupRanOn, r, nil)
+	g, err := afterGroup(p, rec, coach.GroupRanOn, r, nil, nil)
 	if err != nil {
 		return g, err
 	}

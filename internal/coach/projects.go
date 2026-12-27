@@ -278,7 +278,8 @@ func ProjectsHTML(p ProjectsPage) string {
 
 // projectsHead is phoneHead with the styles of the projects page.
 const projectsHead = phoneHead + `<style>h2,p{overflow-wrap:anywhere}h2{margin:2rem 0 .3rem;font-size:1.2rem}h3{margin:1rem 0 .3rem;font-size:1rem}
-h2.group{margin-top:2.5rem;border-top:1px solid #d0d5dd;padding-top:1rem;color:#667085}.failed{color:#b42318}</style>
+h2.group{margin-top:2.5rem;border-top:1px solid #d0d5dd;padding-top:1rem;color:#667085}.failed{color:#b42318}
+@media(max-width:600px){td:last-child{overflow-wrap:anywhere}}</style>
 `
 
 // writeProject is one project of the window: its numbers, the first proposal,

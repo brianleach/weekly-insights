@@ -330,7 +330,7 @@ func (r *Record) SetBaseline(week snapshot.Snapshot, calls func(snapshot.Snapsho
 	if n := week.Sessions.Substantive; n < MinRateSessions {
 		return fmt.Errorf("the week that ended %s has %d substantive sessions, fewer than %d", week.Window.Label, n, MinRateSessions)
 	}
-	lost := incomplete(*r, week, calls)
+	lost := incomplete(*r, week, calls, Loss{})
 	if lost != nil && r.Rule == RuleCorrection {
 		return fmt.Errorf("in the week that ended %s, %d of %d sessions %w", lost.Window, lost.Expected-lost.Read, lost.Expected, ErrNoFacets)
 	}
