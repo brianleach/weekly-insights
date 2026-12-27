@@ -234,7 +234,7 @@ func outside(weeks []snapshot.Snapshot, b builtWindow, id string) bool {
 		case s.Window.Days != of.Days:
 		case s.Window.Label == of.Label:
 			own = true
-		case !end.Before(b.r.End.AddDate(0, 0, of.Days-1)):
+		case end.After(b.r.End.AddDate(0, 0, of.Days-1)):
 			later = true
 		}
 	}

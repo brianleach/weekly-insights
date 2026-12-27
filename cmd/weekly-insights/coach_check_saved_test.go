@@ -899,10 +899,15 @@ func TestWeeksSavedADayApart(t *testing.T) {
 // day off, so the sessions it names are not of another week.
 func TestWeekSavedADayOffIsTheOnlyWitness(t *testing.T) {
 	const left = "window 2026-01-24: 10 of 14 transcripts read"
-	for _, off := range []string{"2026-01-23", "2026-01-25"} {
+	last := time.Date(2026, 1, 24, 10, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		off string
+		at  time.Time // the sessions of the judged week
+	}{{"2026-01-23", afterWeek}, {"2026-01-25", afterWeek}, {"2026-01-30", last}} {
+		off := c.off
 		h := newProjectHome(t)
 		h.week(h.project, baseWeek, 10, 2)
-		h.week(h.project, afterWeek, 14, 4)
+		h.week(h.project, c.at, 14, 4)
 		h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
 		h.aggregate(off)
 		h.lose(11, 14, true)
