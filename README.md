@@ -1084,7 +1084,8 @@ The saved weeks are what shows that sessions are gone: a week of any length that
 judged week and saved more sessions for the project than are left of them. A session that is gone
 has no day any more. It is read in the saved week that names it. Where only a week of another
 length names it, as a saved 30 days, it counts as gone from each judged week that one covers days
-of. Two weeks that name the same session count it once.
+of. Two weeks that name the same session count it once, and the number of sessions gone that a
+reason gives is the least that the saved weeks allow.
 
 Only the week saved under the same date and length gives numbers, and only when it holds them. It is
 `not saved` when:

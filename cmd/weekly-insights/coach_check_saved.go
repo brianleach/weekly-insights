@@ -168,12 +168,13 @@ func (w *projectWindows) behind(rec coach.Record, week snapshot.Snapshot, b buil
 // them. They may be of its other days, which is not known once they are gone.
 // Without such a week nothing is seen.
 //
-// Where the weeks name their sessions, one that is gone counts once for all of
-// them, and not at all when it is of another judged week. The number is never
-// too low: the sessions named are of any project.
+// It is the least number that all the witnesses allow. Two weeks that name the
+// same session saw one loss, and a week that names none may have seen what
+// another one did. The sessions a week names are of any project, so no more
+// than it lost for dir are taken from it.
 func (w *projectWindows) goneFrom(dir string, b builtWindow, weeks []snapshot.Snapshot) (int, error) {
-	sum, named := 0, true
-	var saw []snapshot.Snapshot
+	gone, unnamed := 0, 0
+	seen := map[string]bool{}
 	for _, s := range weeks {
 		if !overlaps(s, b) {
 			continue
@@ -182,26 +183,29 @@ func (w *projectWindows) goneFrom(dir string, b builtWindow, weeks []snapshot.Sn
 		if err != nil {
 			return 0, err
 		}
-		if n > 0 {
-			sum, named, saw = sum+n, named && s.Sources != nil, append(saw, s)
+		if s.Sources == nil {
+			more := max(0, n-gone)
+			gone, unnamed = gone+more, unnamed+more
+			continue
 		}
-	}
-	if len(saw) == 0 || !named {
-		return sum, nil
-	}
-	all, err := w.onDisk()
-	if err != nil {
-		return 0, err
-	}
-	ids := map[string]bool{}
-	for _, s := range saw {
+		all, err := w.onDisk()
+		if err != nil {
+			return 0, err
+		}
+		here, again := 0, 0
 		for id, had := range s.Sources {
-			if had.Counted && !all[id] && !outside(weeks, b, id) {
-				ids[id] = true
+			if !had.Counted || all[id] || outside(weeks, b, id) {
+				continue
 			}
+			here++
+			if seen[id] {
+				again++
+			}
+			seen[id] = true
 		}
+		gone += max(0, min(n, here)-min(gone, again+unnamed))
 	}
-	return min(sum, len(ids)), nil
+	return gone, nil
 }
 
 // overlaps says whether days of a saved week are days of the window.

@@ -768,6 +768,8 @@ func TestSessionsAfterTheSavedHourAreCounted(t *testing.T) {
 		h.week(h.project, baseWeek, 10, 2)
 		h.week(h.project, afterWeek, 10, 0)                                    // 11 to 20
 		h.week(h.project, time.Date(2026, 1, 24, 15, 0, 0, 0, time.UTC), 4, 4) // 21 to 24
+		h.week(h.project, afterWeek, 1, 0)                                     // 25, too short to count
+		h.messages(25, 1)
 		h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
 		noon := time.Date(2026, 1, 24, 12, 0, 0, 0, time.UTC)
 		if _, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: noon, IncludeScratch: true}, false); err != nil {
@@ -797,10 +799,12 @@ func TestSessionsAfterTheSavedHourAreCounted(t *testing.T) {
 	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 9, 13 of 14 transcripts read", "not known")
 
 	// A week of 30 days counted them before one went whole. The week saved at
-	// noon never held it. Each week saw another session go, which makes two.
+	// noon never held it. Each week saw another session go, which makes two,
+	// and a session too short to count that both name makes them no fewer.
 	h = home(t)
 	month(t, h)
 	h.lose(21, 21, true)
+	h.lose(25, 25, true)
 	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 9, 12 of 14 transcripts read", "not saved")
 }
 
@@ -877,6 +881,50 @@ func TestWeeksSavedADayApart(t *testing.T) {
 	h.aggregate("2026-01-23")
 	h.lose(11, 14, true)
 	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 12, from the saved week", "12")
+	// Four sessions are gone, and not four for each week that saw them go.
+	h.without("2026-01-24", "by_project")
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeUnmeasurable, "window 2026-01-24: 10 of 14 transcripts read", "not saved")
+}
+
+// TestWeekWithoutNamesSawTheSameLoss: a saved week that does not name its
+// sessions may have lost the ones another week names.
+func TestWeekWithoutNamesSawTheSameLoss(t *testing.T) {
+	h := newProjectHome(t)
+	h.week(h.project, baseWeek, 10, 2)
+	h.week(h.project, afterWeek, 14, 4)
+	h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
+	end := time.Date(2026, 1, 21, 23, 59, 59, 0, time.UTC)
+	if _, _, err := weekAggregate(h.paths(), window.Options{Days: 14, End: end, IncludeScratch: true}, false); err != nil {
+		t.Fatal(err)
+	}
+	h.without("2026-01-21-14d", "sources")
+	h.aggregate("2026-01-24")
+	month(t, h)
+	h.without("2026-01-24-30d", "sources")
+	h.lose(11, 14, true)
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeUnmeasurable, "window 2026-01-24: 10 of 14 transcripts read", "not saved")
+}
+
+// TestTwoWeeksSawDifferentSessionsGo: the earlier week lost one session of the
+// project and names two that are gone, one of them of another project. The
+// later week lost two.
+func TestTwoWeeksSawDifferentSessionsGo(t *testing.T) {
+	h := newProjectHome(t)
+	h.week(h.project, baseWeek, 10, 2)
+	h.week(h.project, afterWeek, 10, 0)      // 11 to 20
+	h.week(h.work("other"), afterWeek, 1, 0) // 21
+	h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
+	end := time.Date(2026, 1, 21, 23, 59, 59, 0, time.UTC)
+	if _, _, err := weekAggregate(h.paths(), window.Options{Days: 14, End: end, IncludeScratch: true}, false); err != nil {
+		t.Fatal(err)
+	}
+	h.week(h.project, afterWeek, 4, 4) // 22 to 25
+	h.aggregate("2026-01-24")
+	h.lose(11, 11, true)
+	h.lose(21, 22, true)
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 12, from the saved week", "12")
+	h.without("2026-01-24", "by_project")
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 9, 12 of 14 transcripts read", "not saved")
 }
 
 // month saves the 30 days that end with the 24th.
