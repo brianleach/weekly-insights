@@ -465,3 +465,43 @@ func TestCmdWeekReportsAnUnreadableWindow(t *testing.T) {
 		}
 	}
 }
+
+// TestCmdWeekRejectsARootTheCommandsCannotName covers the command flags the
+// projects page prints: the page's commands must name the root with a path
+// that works from anywhere, so a relative root the process can no longer
+// expand stops the week before any step runs.
+func TestCmdWeekRejectsARootTheCommandsCannotName(t *testing.T) {
+	_, out, _ := weekFixture(t)
+	// A working directory that no longer exists: a relative root cannot be
+	// turned into an absolute one from here.
+	gone := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(gone, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(gone); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+	t.Setenv("PWD", "")
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, err := captureStdout(t, func() error {
+		return cmdWeek([]string{"--root", "usage-data", "--days", "7", "--end", "2026-01-10",
+			"--out", out, "--replace", "--skip-insights", "--skip-extract"})
+	})
+	if err == nil || strings.Contains(err.Error(), "step(s) failed") {
+		t.Fatalf("err = %v, want the command flags to stop the week before any step", err)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want nothing printed", stdout)
+	}
+	if _, statErr := os.Stat(filepath.Join(out, "week-7d-2026-01-10")); !os.IsNotExist(statErr) {
+		t.Errorf("a bundle was written anyway: %v", statErr)
+	}
+}
