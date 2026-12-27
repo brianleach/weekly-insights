@@ -158,10 +158,11 @@ func copySaved(p store.Paths, label string, days int) (string, error) {
 
 // beforeSave selects the sessions of a saved week's window that had started
 // when it was saved. One that started later would make up for one that is gone.
-func beforeSave(saved snapshot.Snapshot, cfg store.Config, disk window.Loaded) window.Options {
+// sel selects a window from the sessions on disk.
+func beforeSave(saved snapshot.Snapshot, cfg store.Config, sel func(window.Options) window.Result) window.Options {
 	o := savedWindow(saved, cfg)
 	// A time before the window is from a clock that was wrong.
-	start := disk.Select(o).Start
+	start := sel(o).Start
 	if at, err := time.Parse(time.RFC3339, saved.GeneratedAt); err == nil && at.After(start) && at.Before(o.End) {
 		o.Start, o.End = start, at
 	}
@@ -233,7 +234,7 @@ func transcriptsGone(n int) string {
 // does not see: metadata gone for some sessions only, and a loss that a session
 // found late makes up for.
 func seenLost(p store.Paths, cfg store.Config, disk window.Loaded, saved snapshot.Snapshot) string {
-	o := beforeSave(saved, cfg, disk)
+	o := beforeSave(saved, cfg, disk.Select)
 	o.IncludeScratch = true
 	was := disk.Select(o)
 	if gone := saved.Sessions.InWindow - len(was.All); gone > 0 {

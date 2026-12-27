@@ -69,6 +69,9 @@ type Verdict struct {
 	Project string `json:"project,omitempty"`
 	// Incomplete are the windows of After whose count is missing sessions.
 	Incomplete []Incomplete `json:"incomplete,omitempty"`
+	// Saved are the labels of the windows of a project whose numbers are the
+	// saved week's, since sessions or transcripts of them are gone.
+	Saved []string `json:"saved,omitempty"`
 	// Earlier is what became of the words before the last rewording. It is for
 	// showing, and is not saved.
 	Earlier []Episode `json:"earlier,omitempty"`
@@ -82,12 +85,41 @@ type Verdict struct {
 }
 
 // Incomplete is a window with sessions whose files are gone. Of is the files
-// the fix is measured from: transcripts or facets.
+// the fix is measured from: transcripts or facets, or sessions when some of a
+// project's window are gone whole. Gap is the word a project check shows in
+// place of the count.
 type Incomplete struct {
 	Window   string `json:"window"`
 	Of       string `json:"of"`
 	Read     int    `json:"read"`
 	Expected int    `json:"expected"`
+	Gap      string `json:"gap,omitempty"`
+}
+
+// The words for a window of a project that was not counted whole and has no
+// count in the saved week either.
+const (
+	// GapNotSaved: no week is saved under its label and length, or one of a
+	// version that did not save the numbers of each project.
+	GapNotSaved = "not saved"
+	// GapMixed: the saved week began before the fix or the line.
+	GapMixed = "mixed"
+	// GapNotKnown: transcripts were not read when the week was saved.
+	GapNotKnown = "not known"
+	// GapNotKept: a saved week does not hold what the rule counts.
+	GapNotKept = "not kept"
+)
+
+// Loss is what the saved weeks say about one window of a project. The zero
+// value is a window counted from disk with nothing seen to be gone.
+type Loss struct {
+	// Gone is how many sessions of the window are gone, transcript and
+	// metadata, and are not in the numbers handed to CheckProject.
+	Gone int
+	// Gap is why the window has no count: one of the Gap words, or "".
+	Gap string
+	// Saved says that the window holds the numbers of the saved week.
+	Saved bool
 }
 
 func (in Incomplete) text() string {
@@ -168,6 +200,13 @@ func JudgedWindows(rec Record, snaps []snapshot.Snapshot) (base *snapshot.Snapsh
 // window's failures and is called only for a fix that counts them. Check never
 // reads a file itself.
 func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) Calls, files Files) Verdict {
+	return CheckProject(rec, snaps, calls, func(snapshot.Snapshot) Loss { return Loss{} }, files)
+}
+
+// CheckProject is Check for a fix or a line of one project, whose windows are
+// built from the sessions on disk. loss says what the saved weeks know of a
+// window that disk does not: a session that is gone leaves nothing there.
+func CheckProject(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) Calls, loss func(snapshot.Snapshot) Loss, files Files) Verdict {
 	v := Verdict{ID: rec.ID, Rule: rec.Rule, Title: rec.Title, AppliedAt: rec.Since(), Reworded: rec.RewordedAt != nil}
 	if rec.Rule == RuleDrafted {
 		v.Metric = rec.Metric
@@ -201,7 +240,10 @@ func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) 
 			return v
 		}
 		v.After = append(v.After, wc)
-		if lost = incomplete(rec, s, calls); lost != nil {
+		if loss(s).Saved {
+			v.Saved = append(v.Saved, s.Window.Label)
+		}
+		if lost = incomplete(rec, s, calls, loss(s)); lost != nil {
 			v.Incomplete = append(v.Incomplete, *lost)
 		}
 	}
@@ -218,48 +260,78 @@ func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) 
 		return v
 	}
 	latest := after[len(after)-1]
+	var before Loss
+	if base != nil {
+		before = loss(*base)
+	}
+	now := loss(latest)
 	// A correction is counted in sessions, so half the facets give about half the
 	// count. The baseline of a tracked line was counted when it had them all.
 	var half *Incomplete
-	if rec.Rule == RuleCorrection && v.Before != nil && base != nil && min(base.Sessions.Substantive, latest.Sessions.Substantive) >= MinRateSessions {
-		if lost != nil {
+	if rec.Rule == RuleCorrection && v.Before != nil && base != nil && min(base.Sessions.Substantive, latest.Sessions.Substantive+now.Gone) >= MinRateSessions {
+		// Facets cannot be made for a session that is gone.
+		if lost != nil && now == (Loss{}) {
 			v.NeedsFacets = latest.Window
 		}
 		if !v.Yours {
-			half = incomplete(rec, *base, calls)
+			half = incomplete(rec, *base, calls, before)
 		}
-		if half != nil {
+		if half != nil && before == (Loss{}) {
 			v.NeedsFacets = base.Window
-		} else if whole, err := Measure(rec, *base, nil); err == nil {
+		} else if whole, err := Measure(rec, *base, nil); half == nil && err == nil {
 			// The record may be from before the week had all its facets.
 			v.Before.Count = max(v.Before.Count, whole.Count)
 		}
 	}
+	rate := comparesRates(rec.Rule, rec.Metric)
 	switch {
 	case v.Before == nil:
 		v.Outcome, v.Reason = OutcomeUnmeasurable, "the record has no baseline"
 	case base == nil:
 		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("baseline snapshot %s (%dd) not found", rec.Label, rec.WindowDays())
+	case before.Gone > 0 && (rate || half != nil || base.Sessions.Substantive < MinRateSessions):
+		// Its count is on the record. How many sessions it had, and where their
+		// facets were from, is not.
+		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("window %s: %d of its %d sessions are gone, and no saved week holds the project's numbers for it",
+			base.Window.Label, before.Gone, base.Sessions.Substantive+before.Gone)
+	default:
+		v.compare(rec, *base, latest, half, lost, now.Gone)
+		if before.Saved {
+			v.Saved = append([]string{base.Window.Label}, v.Saved...)
+		}
+		if before.Saved || now.Saved {
+			v.Reason += ", from the saved week"
+		}
+	}
+	return v
+}
+
+// compare sets the outcome from the baseline and the latest window. half is the
+// baseline week of a correction when facets of it are missing, lost what is
+// missing from the latest, and gone how many of its sessions are gone whole.
+func (v *Verdict) compare(rec Record, base, latest snapshot.Snapshot, half, lost *Incomplete, gone int) {
+	switch {
 	case half != nil:
 		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("window %s: %s", half.Window, half.text())
 	case lost != nil && lost.Read == 0:
 		// Before the facet source, which a window without facets lacks too.
 		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("window %s: %s", lost.Window, lost.text())
-	case comparesRates(rec.Rule, rec.Metric) && sources(*base) != sources(latest):
+	case comparesRates(rec.Rule, rec.Metric) && sources(base) != sources(latest):
 		v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("facet source changed between %s (%s) and %s (%s)",
-			base.Window.Label, sources(*base), latest.Window.Label, sources(latest))
+			base.Window.Label, sources(base), latest.Window.Label, sources(latest))
 	default:
-		for _, s := range []snapshot.Snapshot{*base, latest} {
+		latest.Sessions.Substantive += gone
+		for _, s := range []snapshot.Snapshot{base, latest} {
 			if s.Sessions.Substantive < MinRateSessions {
 				v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("window %s has %d substantive sessions, fewer than %d",
 					s.Window.Label, s.Sessions.Substantive, MinRateSessions)
-				return v
+				return
 			}
 		}
 		rate, now := comparesRates(rec.Rule, rec.Metric), v.After[len(v.After)-1]
 		v.Outcome, v.Reason = judge(rate, *v.Before, now)
 		if lost == nil {
-			return v
+			return
 		}
 		// The least the whole window can have: nothing in the sessions not
 		// read. A count is that already, a rate is spread over them.
@@ -282,12 +354,12 @@ func Check(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Snapshot) 
 			v.Outcome, v.Reason = OutcomeUnmeasurable, fmt.Sprintf("window %s: %s", lost.Window, lost.text())
 		}
 	}
-	return v
 }
 
 // enough says whether the sessions read can speak for the window. Transcripts
-// never can: extract leaves facets out of a busy week by default, but a
-// transcript is only missing when it was deleted.
+// never can, nor the sessions left of a project's window: extract leaves facets
+// out of a busy week by default, but a transcript or a session is only missing
+// when it was deleted.
 func (in Incomplete) enough() bool {
 	return in.Of == "facets" && in.Read >= MinRateSessions && 2*in.Read >= in.Expected
 }
@@ -302,12 +374,17 @@ func filledOutcome(before, now WeekCount, lost Incomplete) string {
 
 // incomplete says how much of a window the fix is measured from is gone, nil
 // when nothing is.
-func incomplete(rec Record, s snapshot.Snapshot, calls func(snapshot.Snapshot) Calls) *Incomplete {
-	in := Incomplete{Window: s.Window.Label, Of: "facets", Read: s.Sessions.WithFacets, Expected: s.Sessions.Substantive}
-	if rec.Rule != RuleCorrection && !comparesRates(rec.Rule, rec.Metric) {
+func incomplete(rec Record, s snapshot.Snapshot, calls func(snapshot.Snapshot) Calls, l Loss) *Incomplete {
+	in := Incomplete{Window: s.Window.Label, Of: "facets", Read: s.Sessions.WithFacets, Expected: s.Sessions.Substantive, Gap: l.Gap}
+	if rec.CountsCalls() {
 		c := calls(s)
 		in.Of, in.Read, in.Expected = "transcripts", c.Read, c.Sessions
+	} else if l.Gone > 0 {
+		// Facets are left out of a busy week, which enough allows for. A session
+		// is only gone when it was deleted.
+		in.Of = "sessions"
 	}
+	in.Expected += l.Gone
 	if rec.Rule == RuleCorrection {
 		// Facets of the builtin hold no corrections.
 		in.Read = s.Sessions.FacetSource[store.SourceCanonical]
@@ -325,8 +402,9 @@ const maxWindowDays = 3660
 // ProjectWindowEnds is where the windows a project fix is judged on end: base,
 // the end of the day its label names (what --end means), and after, one end
 // per whole window length later whose window starts at or after rec.Since and
-// is complete at now, oldest first. Project windows have no saved snapshots,
-// so the caller builds them from these.
+// is complete at now, oldest first. The caller builds them from these, out of
+// the project's sessions on disk. A saved week holds numbers for the project
+// only for what is gone from there, which Loss says.
 func ProjectWindowEnds(rec Record, now time.Time) (base time.Time, after []time.Time, err error) {
 	day, err := time.Parse("2006-01-02", rec.Label)
 	if err != nil {
@@ -350,6 +428,51 @@ func ProjectWindowEnds(rec Record, now time.Time) (base time.Time, after []time.
 		}
 		start = end
 	}
+}
+
+// CountsCalls says whether the fix is counted in failed calls, which are read
+// from transcripts. The others are counted from facets.
+func (r Record) CountsCalls() bool {
+	return r.Rule != RuleCorrection && !comparesRates(r.Rule, r.Metric)
+}
+
+// SavedWindow is the window s with what a saved week holds for the project in
+// c: its sessions and where their facets were from, and what rec counts, the
+// rate of R2 or the failed calls of R3 and R5 with the transcripts read for
+// them. ok is false for a fix that is counted from something a saved week does
+// not keep for a project: a correction is counted in quotes that carry no
+// project, and a denied command by the command.
+func SavedWindow(rec Record, s snapshot.Snapshot, c snapshot.ProjectCounts) (saved snapshot.Snapshot, calls Calls, ok bool) {
+	with := 0
+	for _, n := range c.FacetSource {
+		with += n
+	}
+	s.Sessions.Substantive, s.Sessions.WithFacets, s.Sessions.FacetSource = c.Sessions, with, c.FacetSource
+	calls = Calls{Read: c.TranscriptsRead, Sessions: c.Sessions}
+	switch rec.Rule {
+	case RuleFriction:
+		for _, fr := range frictionRates {
+			if fold(fr.change) == fold(rec.measured()) {
+				// As the snapshot counts its friction rates.
+				s.Rates = map[string]float64{fr.key: math.Round(100*float64(c.Friction[fr.label])/float64(max(with, 1))) / 100}
+				return s, calls, true
+			}
+		}
+	case RuleHarness, RuleShell:
+		class, key, err := knownFailure(rec.Rule, rec.measured())
+		if err != nil {
+			return s, calls, false
+		}
+		f := failures.Failure{Class: class, Detail: key}
+		if rec.Rule == RuleShell {
+			f = failures.Failure{Class: class, ShellSignature: key}
+		}
+		for range c.Known[class+"/"+key] {
+			calls.Failures = append(calls.Failures, f)
+		}
+		return s, calls, true
+	}
+	return s, calls, false
 }
 
 // comparesRates says whether a fix is judged on a per-session rate: R2, and a
@@ -455,19 +578,13 @@ func RepeatedQuotes(rec Record, s snapshot.Snapshot) (map[string][]string, error
 func failureMatch(rule, change string, m *Metric) (func(failures.Failure) bool, error) {
 	switch rule {
 	case RuleHarness, RuleShell:
-		fixes := harnessFixes
-		class, field := failures.ClassHarnessRule, func(f failures.Failure) string { return f.Detail }
+		class, key, err := knownFailure(rule, change)
+		if err != nil {
+			return nil, err
+		}
+		field := func(f failures.Failure) string { return f.Detail }
 		if rule == RuleShell {
-			fixes, class, field = shellFixes, failures.ClassShellError, func(f failures.Failure) string { return f.ShellSignature }
-		}
-		key := ""
-		for k, fix := range fixes {
-			if fold(fix.change) == fold(change) {
-				key = k
-			}
-		}
-		if key == "" {
-			return nil, errors.New("the change matches no known signature")
+			field = func(f failures.Failure) string { return f.ShellSignature }
 		}
 		return func(f failures.Failure) bool { return f.Class == class && field(f) == key }, nil
 	case RuleDenied:
@@ -485,6 +602,25 @@ func failureMatch(rule, change string, m *Metric) (func(failures.Failure) bool, 
 		return func(f failures.Failure) bool { return f.Class == m.Class && gapFailureKey(f) == m.Key }, nil
 	}
 	return nil, fmt.Errorf("unknown rule %q", rule)
+}
+
+// knownFailure is the class and the fixed name of the failed calls an R3 or R5
+// change is about. A saved week counts them for each project as class/name.
+func knownFailure(rule, change string) (class, key string, err error) {
+	fixes := harnessFixes
+	class = failures.ClassHarnessRule
+	if rule == RuleShell {
+		fixes, class = shellFixes, failures.ClassShellError
+	}
+	for k, fix := range fixes {
+		if fold(fix.change) == fold(change) {
+			key = k
+		}
+	}
+	if key == "" {
+		return "", "", errors.New("the change matches no known signature")
+	}
+	return class, key, nil
 }
 
 // deniedKey is the command an R4 change names: inside Bash(...:*) for an
