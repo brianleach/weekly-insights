@@ -450,8 +450,8 @@ type projectWindows struct {
 	cfg   store.Config
 	sel   selectFunc
 	built map[string]builtWindow
-	// saved lists the saved weeks. coach track leaves it nil: it counts a
-	// baseline from disk and refuses a week with sessions gone.
+	// saved lists the saved weeks, for counted. coach track has none: it counts
+	// a baseline from disk with build, and refuses a week with sessions gone.
 	saved savedFunc
 	// disk is the IDs of a project's sessions on disk, selected once, when the
 	// first saved week is compared with them.

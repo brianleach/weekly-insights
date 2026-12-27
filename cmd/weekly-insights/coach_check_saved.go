@@ -43,7 +43,7 @@ type countedWindow struct {
 func (w *projectWindows) counted(rec coach.Record, end time.Time, base bool) (countedWindow, error) {
 	b, err := w.window(rec, end)
 	c := countedWindow{snap: b.snap, calls: b.calls, disk: b}
-	if err != nil || w.saved == nil {
+	if err != nil {
 		return c, err
 	}
 	weeks, err := w.saved()
