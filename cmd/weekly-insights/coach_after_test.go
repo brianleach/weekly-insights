@@ -409,6 +409,14 @@ func TestShowAfterLostWindow(t *testing.T) {
 		}
 		id := h.applyRule(coach.RuleHarness, projectApplied, scope...)
 		h.checkScope(project, projectNow)
+		// No week is saved for the project, so with transcripts gone its check
+		// has a word in place of a count.
+		counts := func(n int, here string) string {
+			if global {
+				return fmt.Sprintf("coach check counts %d%s", n, here)
+			}
+			return "coach check has no count" + here + ": not saved"
+		}
 		judged := func() string {
 			t.Helper()
 			_, text := h.after(id, project, projectNow)
@@ -419,7 +427,7 @@ func TestShowAfterLostWindow(t *testing.T) {
 		if err := os.Remove(h.transcript(11)); err != nil {
 			t.Fatal(err)
 		}
-		if got := judged(); !strings.HasPrefix(got, "   transcripts read for 9 of 10 sessions\n   9 moments (9 of 10 sessions read); coach check counts 9\n   the verdict above counted 12 here: files are gone") ||
+		if got := judged(); !strings.HasPrefix(got, "   transcripts read for 9 of 10 sessions\n   9 moments (9 of 10 sessions read); "+counts(9, "")+"\n   the verdict above counted 12 here: files are gone") ||
 			!strings.HasSuffix(got, "\nno transcript left to read for 1 of 10 sessions: 0000000b\n") {
 			t.Errorf("global %t, one lost:\n%s", global, got)
 		}
@@ -433,12 +441,12 @@ func TestShowAfterLostWindow(t *testing.T) {
 		}
 		// Every session with a failure is gone, and half of the window with them.
 		remove(12, 15)
-		if got := judged(); !strings.Contains(got, "\n   0 moments (5 of 10 sessions read); coach check counts 0\n") {
+		if got := judged(); !strings.Contains(got, "\n   0 moments (5 of 10 sessions read); "+counts(0, "")+"\n") {
 			t.Errorf("global %t, half lost:\n%s", global, got)
 		}
 		remove(16, 20)
-		rest := "   coach check counts 0 here\n   the verdict above counted 12 here: files are gone or changed since\n"
-		none := "   cannot be shown: none of its 10 sessions could be read\n" + rest
+		earlier := "   the verdict above counted 12 here: files are gone or changed since\n"
+		none := "   cannot be shown: none of its 10 sessions could be read\n   " + counts(0, " here") + "\n" + earlier
 		if got := judged(); got != none {
 			t.Errorf("global %t, all lost:\n%s", global, got)
 		}
@@ -448,7 +456,8 @@ func TestShowAfterLostWindow(t *testing.T) {
 			}
 		}
 		if !global {
-			none = "   cannot be shown: no session of these days is on record\n" + rest
+			// Nothing shows that the project had sessions then.
+			none = "   cannot be shown: no session of these days is on record\n   coach check counts 0 here\n" + earlier
 		}
 		if got := judged(); got != none {
 			t.Errorf("global %t, metadata lost too:\n%s", global, got)

@@ -49,7 +49,7 @@ func (h *projectHome) track(opt coach.Options, since string) (string, error) {
 
 func (h *projectHome) own(opt coach.Options) []coach.Verdict {
 	h.t.Helper()
-	vs, err := runOwnCheck(h.paths(), store.Config{}, h.reports(), h.claude, opt.Project, opt.Now)
+	vs, err := runOwnCheck(h.paths(), store.Config{}, savedOnce(h.paths()), h.reports(), h.claude, opt.Project, opt.Now)
 	if err != nil {
 		h.t.Fatal(err)
 	}

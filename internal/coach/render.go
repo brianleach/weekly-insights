@@ -227,9 +227,15 @@ func (v Verdict) afterText() string {
 	var parts []string
 	for _, w := range v.After {
 		text := v.value(w)
-		if slices.ContainsFunc(v.Incomplete, func(in Incomplete) bool { return in.Window == w.Window && in.Read == 0 }) {
-			// Nothing was read, so the 0 is no count.
-			text = "-"
+		if i := slices.IndexFunc(v.Incomplete, func(in Incomplete) bool { return in.Window == w.Window }); i >= 0 {
+			switch in := v.Incomplete[i]; {
+			case in.Gap != "":
+				// Part of a project's window is gone, so the number is no count.
+				text = in.Gap
+			case in.Read == 0:
+				// Nothing was read, so the 0 is no count.
+				text = "-"
+			}
 		}
 		parts = append(parts, text)
 	}

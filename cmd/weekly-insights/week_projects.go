@@ -31,6 +31,7 @@ func weekProjectCheck(p store.Paths, cfg store.Config, sel selectFunc, reports s
 	}
 	var sections []coach.ProjectSection
 	var firstErr error
+	saved := savedOnce(p)
 	checked, gone, fixes := 0, 0, 0
 	outcomes := map[string]int{}
 	for _, dir := range dirs {
@@ -39,7 +40,7 @@ func weekProjectCheck(p store.Paths, cfg store.Config, sel selectFunc, reports s
 			sections = append(sections, coach.ProjectSection{Dir: dir, NotJudged: "directory not found, not judged"})
 			continue
 		}
-		vs, err := runCoachCheckProject(p, cfg, sel, reports, dir, now)
+		vs, err := runCoachCheckProject(p, cfg, sel, saved, reports, dir, now)
 		if err != nil {
 			if firstErr == nil {
 				firstErr = fmt.Errorf("%s: %w", dir, err)
