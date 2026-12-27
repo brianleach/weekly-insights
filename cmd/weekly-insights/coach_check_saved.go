@@ -169,8 +169,8 @@ func (w *projectWindows) behind(rec coach.Record, week snapshot.Snapshot, b buil
 // Without such a week nothing is seen.
 //
 // Where the weeks name their sessions, one that is gone counts once for all of
-// them, and not at all when a saved week of other days names it. The number
-// is never too low: the sessions named are of any project.
+// them, and not at all when it is of another judged week. The number is never
+// too low: the sessions named are of any project.
 func (w *projectWindows) goneFrom(dir string, b builtWindow, weeks []snapshot.Snapshot) (int, error) {
 	sum, named := 0, true
 	var saw []snapshot.Snapshot
@@ -210,19 +210,28 @@ func overlaps(s snapshot.Snapshot, b builtWindow) bool {
 	return start.Before(b.r.End) && end.After(b.r.Start)
 }
 
-// outside says whether a saved week of other days names the session, which
-// then did not begin in the window.
+// outside says whether the session is of another judged week than b: a week of
+// the same length saved under another date names it, where the check reads
+// it, and the week saved for b does not. The week the timer saved next covers
+// the last day of b from the hour it ran the week before.
 func outside(weeks []snapshot.Snapshot, b builtWindow, id string) bool {
-	return slices.ContainsFunc(weeks, func(s snapshot.Snapshot) bool {
-		_, named := s.Sources[id]
-		return named && !overlaps(s, b)
-	})
+	other := false
+	for _, s := range weeks {
+		if _, named := s.Sources[id]; !named || s.Window.Days != b.snap.Window.Days {
+			continue
+		}
+		if s.Window.Label == b.snap.Window.Label {
+			return false
+		}
+		other = true
+	}
+	return other
 }
 
 // unseen says whether a session that is gone may be of the window b without
 // being in the numbers of read, the week saved for it. Another saved week whose
-// days overlap the window counted such a session, for some project, and no
-// week of other days names it.
+// days overlap the window counted such a session, for some project, and it is
+// not of another judged week.
 func (w *projectWindows) unseen(dir string, b builtWindow, weeks []snapshot.Snapshot, read snapshot.Snapshot) (bool, error) {
 	for _, s := range weeks {
 		if !overlaps(s, b) {

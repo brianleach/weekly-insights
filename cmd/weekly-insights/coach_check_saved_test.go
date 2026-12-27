@@ -804,6 +804,81 @@ func TestSessionsAfterTheSavedHourAreCounted(t *testing.T) {
 	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 9, 12 of 14 transcripts read", "not saved")
 }
 
+// TestWeeksTheTimerSavedOneAfterAnother: each week ends at the hour the timer
+// ran, so the next one covers the last hours of the judged week before it. A
+// session that is gone is read in the week that counted it, and takes no
+// numbers from the week before.
+func TestWeeksTheTimerSavedOneAfterAnother(t *testing.T) {
+	h := newProjectHome(t)
+	h.week(h.project, baseWeek, 10, 2)
+	h.week(h.project, afterWeek, 14, 4)                                     // 11 to 24
+	h.week(h.project, time.Date(2026, 1, 27, 10, 0, 0, 0, time.UTC), 14, 2) // 25 to 38
+	h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
+	for _, day := range []int{24, 31} {
+		noon := time.Date(2026, 1, day, 12, 0, 0, 0, time.UTC)
+		if _, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: noon, IncludeScratch: true}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	wantVerdict(t, h.checkScope(h.project, now), coach.OutcomeHolding, "6 to 6, within the noise floor", "12,6")
+	h.lose(11, 11, true)
+	h.lose(25, 25, true)
+	v := h.checkScope(h.project, now)
+	wantVerdict(t, v, coach.OutcomeHolding, "6 to 6, within the noise floor, from the saved week", "12,6")
+	if !reflect.DeepEqual(v.Saved, []string{"2026-01-24", "2026-01-31"}) {
+		t.Errorf("saved %q", v.Saved)
+	}
+	// Only the later week lost a session: the one before is counted from disk.
+	h = newProjectHome(t)
+	h.week(h.project, baseWeek, 10, 2)
+	h.week(h.project, afterWeek, 14, 4)
+	h.week(h.project, time.Date(2026, 1, 27, 10, 0, 0, 0, time.UTC), 14, 2)
+	h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
+	for _, day := range []int{24, 31} {
+		noon := time.Date(2026, 1, day, 12, 0, 0, 0, time.UTC)
+		if _, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: noon, IncludeScratch: true}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.lose(25, 25, true)
+	v = h.checkScope(h.project, now)
+	wantVerdict(t, v, coach.OutcomeHolding, "6 to 6, within the noise floor, from the saved week", "12,6")
+	if !reflect.DeepEqual(v.Saved, []string{"2026-01-31"}) {
+		t.Errorf("saved %q", v.Saved)
+	}
+}
+
+// TestWeekThatEndsWhereTheJudgedWeekBegins: it covers no day of the judged
+// week, so what is gone from it is not gone from that.
+func TestWeekThatEndsWhereTheJudgedWeekBegins(t *testing.T) {
+	h := newProjectHome(t)
+	h.week(h.project, baseWeek, 10, 2)
+	h.week(h.project, openWeek, 5, 0)   // 11 to 15
+	h.week(h.project, afterWeek, 14, 4) // 16 to 29
+	h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
+	end := time.Date(2026, 1, 17, 23, 59, 59, 0, time.UTC)
+	if _, _, err := weekAggregate(h.paths(), window.Options{Days: 14, End: end, IncludeScratch: true}, false); err != nil {
+		t.Fatal(err)
+	}
+	h.aggregate("2026-01-24")
+	h.lose(11, 12, true)
+	v := h.checkScope(h.project, projectNow)
+	wantVerdict(t, v, coach.OutcomeRegressed, "6 to 12", "12")
+	if v.Incomplete != nil || v.Saved != nil {
+		t.Errorf("%+v", v)
+	}
+}
+
+// TestWeeksSavedADayApart: both weeks name the sessions that are gone. They
+// are of the judged week all the same, whose own saved week names them.
+func TestWeeksSavedADayApart(t *testing.T) {
+	h, _ := fixHome(t)
+	h.aggregate("2026-01-23")
+	h.lose(11, 14, true)
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 12, from the saved week", "12")
+}
+
 // month saves the 30 days that end with the 24th.
 func month(t *testing.T, h *projectHome) {
 	t.Helper()

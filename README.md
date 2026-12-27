@@ -1082,19 +1082,21 @@ transcripts that were read, and for any other word the count of the files left.
 
 The saved weeks are what shows that sessions are gone: a week of any length that covers days of the
 judged week and saved more sessions for the project than are left of them. A session that is gone
-has no day any more. So it counts as gone from each judged week that the saved week covers days of,
-unless a saved week of other days names it. Two weeks that name the same session count it once.
+has no day any more. It is read in the saved week that names it. Where only a week of another
+length names it, as a saved 30 days, it counts as gone from each judged week that one covers days
+of. Two weeks that name the same session count it once.
 
 Only the week saved under the same date and length gives numbers, and only when it holds them. It is
 `not saved` when:
 
 - no such week is saved, or it is from before a saved week kept each project's numbers or named its
   sessions (`sources`);
-- it did not count a session that another saved week shows gone. A week first saved after sessions
-  were deleted does not hold them, and neither does a week the timer saved before they began. This
-  can leave two judged weeks `not saved` for one loss: a saved 30 days that saw sessions go does not
-  say which of its weeks they were in. Nor does it say which project a session was of, so one of
-  another project counts here when that week shows sessions of this project gone too;
+- it did not count a session that a saved week of another length shows gone, and no week of its
+  own length names that session. A week first saved after sessions were deleted does not hold them,
+  and neither does a week the timer saved before they began. This can leave two judged weeks `not
+  saved` for one loss: a saved 30 days that saw sessions go does not say which of its weeks they
+  were in. Nor does it say which project a session was of, so one of another project counts here
+  when that week shows sessions of this project gone too;
 - the files left hold more than it counted for them. For failed calls: the transcript of a session
   it counted was written to after the week was saved, or the calls on disk are more than its numbers
   give. For a rate: a session it counted has facets by now that it had none of then, or facets from
@@ -1103,9 +1105,10 @@ Only the week saved under the same date and length gives numbers, and only when 
 A week saved by the timer ends at the hour it ran, some hours before the whole days the check
 counts. It stands in all the same, for the sessions it counted, and what it counted from the hours
 before the first whole day is in its numbers. A session of the judged week that it did not count, as
-one that began after that hour, is counted from disk and added. A session that the config leaves out
-by now is still there, and not gone. A session that is gone is never excused as one without facets:
-its entry in `incomplete` says `sessions`.
+one that began after that hour, is counted from disk and added. Once such a session is gone, it is
+in the numbers of the week the timer saved next, and is read there and not here. A session that the
+config leaves out by now is still there, and not gone. A session that is gone is never excused as
+one without facets: its entry in `incomplete` says `sessions`.
 
 For the week a fix was proposed from, the count is on the record, so only its sessions and its facet
 source are read from the saved week. When they are needed and not saved, the reason names the loss:
