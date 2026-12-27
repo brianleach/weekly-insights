@@ -301,7 +301,8 @@ func CheckProject(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Sna
 		if before.Saved {
 			v.Saved = append([]string{base.Window.Label}, v.Saved...)
 		}
-		if before.Saved || now.Saved {
+		// A week that could not be judged was not judged from a saved one.
+		if now.Saved || before.Saved && v.Outcome != OutcomeUnmeasurable {
 			v.Reason += ", from the saved week"
 		}
 	}

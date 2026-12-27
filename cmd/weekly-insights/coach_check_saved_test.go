@@ -661,6 +661,15 @@ func TestWeekTheFixWasProposedFrom(t *testing.T) {
 		})
 	}
 
+	t.Run("the later week not saved", func(t *testing.T) {
+		h, _ := fixHome(t)
+		h.save("2026-01-10")
+		h.without("2026-01-24", "by_project")
+		h.lose(3, 6, true)
+		h.lose(11, 14, true)
+		wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeUnmeasurable, "window 2026-01-24: 10 of 14 transcripts read", "not saved")
+	})
+
 	// A rate needs to know where the facets were from, with 10 sessions left too.
 	h, opt := frictionHome(t, 14, 14, 0, 4)
 	h.lose(11, 14, true)
