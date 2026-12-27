@@ -145,6 +145,9 @@ func afterGroup(p store.Paths, rec coach.Record, kind coach.GroupKind, r window.
 	count, err := measure(snap)
 	if counted != nil {
 		count, err = coach.Measure(rec, counted.snap, func(snapshot.Snapshot) []failures.Failure { return counted.calls.Failures })
+		// Sessions that are gone whole are in no snapshot of the files left.
+		g.Sessions += counted.loss.Gone
+		g.Gap = counted.loss.Gap
 	}
 	if err != nil {
 		return g, err

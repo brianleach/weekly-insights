@@ -14,6 +14,7 @@ import (
 
 	"github.com/brianleach/weekly-insights/internal/coach"
 	"github.com/brianleach/weekly-insights/internal/extract"
+	"github.com/brianleach/weekly-insights/internal/failures"
 	"github.com/brianleach/weekly-insights/internal/model"
 	"github.com/brianleach/weekly-insights/internal/snapshot"
 	"github.com/brianleach/weekly-insights/internal/store"
@@ -31,7 +32,7 @@ func cmdCoachCheck(w io.Writer, args []string) error {
 	fs.StringVar(&cf.root, "root", "", "override the usage-data directory (for testing)")
 	asJSON := fs.Bool("json", false, "print the verdicts as JSON")
 	claudeDir := fs.String("claude-dir", "", "Claude config directory to read CLAUDE.md and settings.json from (default $CLAUDE_CONFIG_DIR or ~/.claude)")
-	projectFlag := fs.String("project", "", "judge the fixes applied to DIR/CLAUDE.md against windows of DIR's sessions only (reads only the recorded target file)")
+	projectFlag := fs.String("project", "", "judge the fixes applied to DIR/CLAUDE.md against windows of DIR's sessions, and the saved weeks' numbers for DIR where sessions are gone (reads only the recorded target file)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -455,6 +456,9 @@ type projectWindows struct {
 	// disk is the IDs of each project's sessions on disk, selected when the
 	// first saved week is compared with them.
 	disk map[string]map[string]bool
+	// all is the IDs of every session on disk, nil until a second saved week
+	// shows a loss that the week read for a window may not hold.
+	all map[string]bool
 }
 
 func newProjectWindows(p store.Paths, cfg store.Config, sel selectFunc, saved savedFunc) *projectWindows {
@@ -464,8 +468,10 @@ func newProjectWindows(p store.Paths, cfg store.Config, sel selectFunc, saved sa
 type builtWindow struct {
 	snap  snapshot.Snapshot
 	calls coach.Calls
-	// r is the sessions it was built from.
-	r window.Result
+	// r is the sessions it was built from, and each the failed calls of one of
+	// them, with Read 1 when its transcript could be read.
+	r    window.Result
+	each map[string]coach.Calls
 }
 
 func windowKey(label string, days int) string { return fmt.Sprintf("%s/%d", label, days) }
@@ -491,8 +497,14 @@ func (w *projectWindows) window(rec coach.Record, end time.Time) (builtWindow, e
 	if err != nil {
 		return builtWindow{}, err
 	}
-	fs, read := collectFailures(w.p, r.Substantive)
-	w.built[k] = builtWindow{projectSnapshot(w.p, days, r, fs), coach.Calls{Failures: fs, Read: read, Sessions: len(r.Substantive)}, r}
+	var fs []failures.Failure
+	read, each := 0, map[string]coach.Calls{}
+	for _, s := range r.Substantive {
+		found, n := collectFailures(w.p, []model.Session{s})
+		fs, read = append(fs, found...), read+n
+		each[s.Meta.SessionID] = coach.Calls{Failures: found, Read: n}
+	}
+	w.built[k] = builtWindow{projectSnapshot(w.p, days, r, fs), coach.Calls{Failures: fs, Read: read, Sessions: len(r.Substantive)}, r, each}
 	return w.built[k], nil
 }
 

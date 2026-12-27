@@ -1,11 +1,14 @@
 package main
 
 import (
+	"os"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
+	"github.com/brianleach/weekly-insights/internal/failures"
+	"github.com/brianleach/weekly-insights/internal/model"
 	"github.com/brianleach/weekly-insights/internal/snapshot"
 	"github.com/brianleach/weekly-insights/internal/store"
 	"github.com/brianleach/weekly-insights/internal/window"
@@ -66,8 +69,13 @@ func (w *projectWindows) counted(rec coach.Record, end time.Time, base bool) (co
 	i := slices.IndexFunc(weeks, func(s snapshot.Snapshot) bool {
 		return s.Window.Label == b.snap.Window.Label && s.Window.Days == b.snap.Window.Days
 	})
-	if i < 0 || weeks[i].ByProject == nil {
+	if i < 0 || weeks[i].ByProject == nil || weeks[i].Sources == nil {
 		return c, nil
+	}
+	// A week saved without a session that is gone, after it was deleted or
+	// before it began, does not hold its numbers.
+	if unseen, err := w.unseen(rec.Project, b, weeks, weeks[i]); err != nil || unseen {
+		return c, err
 	}
 	// A saved count has no time within its week, so one that began before the
 	// fix holds calls from before it.
@@ -75,7 +83,11 @@ func (w *projectWindows) counted(rec coach.Record, end time.Time, base bool) (co
 		c.loss.Gap = coach.GapMixed
 		return c, nil
 	}
-	c.snap, c.calls, _ = coach.SavedWindow(rec, b.snap, projectCounts(weeks[i].ByProject, rec.Project))
+	snap, calls, _ := coach.SavedWindow(rec, b.snap, withRest(rec.Project, weeks[i], b))
+	if !base && w.behind(rec, weeks[i], b, calls) {
+		return c, nil
+	}
+	c.snap, c.calls = snap, calls
 	c.loss = coach.Loss{Saved: true}
 	if !base && rec.CountsCalls() && c.calls.Read < c.calls.Sessions {
 		c.loss = coach.Loss{Gap: coach.GapNotKnown}
@@ -106,32 +118,166 @@ func projectCounts(week map[string]snapshot.ProjectCounts, dir string) snapshot.
 	return sum
 }
 
+// withRest is what a saved week holds for dir, and with it the sessions of the
+// window on disk that the week did not count, as they are now: one that began
+// after the hour the timer saved the week at is in the window all the same.
+func withRest(dir string, week snapshot.Snapshot, b builtWindow) snapshot.ProjectCounts {
+	sum := projectCounts(week.ByProject, dir)
+	for _, s := range b.r.Substantive {
+		id := s.Meta.SessionID
+		if week.Sources[id].Counted {
+			continue
+		}
+		sum = countSession(sum, s, b.each[id].Failures, b.each[id].Read)
+	}
+	return sum
+}
+
+// behind says whether the files left hold more than the week saved for them,
+// so that its numbers would speak against them. For failed calls, a session it
+// counted ran on after the week was saved: its transcript is newer, or the
+// calls on disk are more than saved gives. For a rate, a session it counted
+// has facets from another source by now, or has them where it had none.
+func (w *projectWindows) behind(rec coach.Record, week snapshot.Snapshot, b builtWindow, saved coach.Calls) bool {
+	if !rec.CountsCalls() {
+		return slices.ContainsFunc(b.r.Substantive, func(s model.Session) bool {
+			had := week.Sources[s.Meta.SessionID]
+			return had.Counted && had.Facets != s.FacetSource
+		})
+	}
+	count := func(fs []failures.Failure) int {
+		n, err := coach.Measure(rec, b.snap, func(snapshot.Snapshot) []failures.Failure { return fs })
+		if err != nil {
+			return 0
+		}
+		return n.Count
+	}
+	at, _ := time.Parse(time.RFC3339, week.GeneratedAt)
+	return count(b.calls.Failures) > count(saved.Failures) ||
+		slices.ContainsFunc(b.r.Substantive, func(s model.Session) bool {
+			id := s.Meta.SessionID
+			fi, err := os.Stat(w.p.TranscriptPath(id))
+			// The week is saved to the second.
+			return week.Sources[id].Counted && err == nil && fi.ModTime().Truncate(time.Second).After(at)
+		})
+}
+
 // goneFrom is how many sessions of dir are gone from the window b, transcript
 // and metadata. A saved week of any length whose days overlap the window is the
 // witness: it saved more sessions for the paths under dir than are left of
 // them. They may be of its other days, which is not known once they are gone.
 // Without such a week nothing is seen.
+//
+// Where the weeks name their sessions, one that is gone counts once for all of
+// them, and not at all when a saved week of other days names it. The number
+// is never too low: the sessions named are of any project.
 func (w *projectWindows) goneFrom(dir string, b builtWindow, weeks []snapshot.Snapshot) (int, error) {
-	gone := 0
+	sum, named := 0, true
+	var saw []snapshot.Snapshot
 	for _, s := range weeks {
-		if start, end := savedSpan(s); !start.Before(b.r.End) || !end.After(b.r.Start) {
+		if !overlaps(s, b) {
 			continue
 		}
-		had := projectCounts(s.ByProject, dir).Sessions
-		if s.ByProject == nil {
-			for path, n := range s.Projects {
-				if window.Under(path, dir) {
-					had += n
-				}
-			}
-		}
-		left, err := w.left(dir, s)
+		n, err := w.goneIn(dir, s)
 		if err != nil {
 			return 0, err
 		}
-		gone = max(gone, had-left)
+		if n > 0 {
+			sum, named, saw = sum+n, named && s.Sources != nil, append(saw, s)
+		}
 	}
-	return gone, nil
+	if len(saw) == 0 || !named {
+		return sum, nil
+	}
+	all, err := w.onDisk()
+	if err != nil {
+		return 0, err
+	}
+	ids := map[string]bool{}
+	for _, s := range saw {
+		for id, had := range s.Sources {
+			if had.Counted && !all[id] && !outside(weeks, b, id) {
+				ids[id] = true
+			}
+		}
+	}
+	return min(sum, len(ids)), nil
+}
+
+// overlaps says whether days of a saved week are days of the window.
+func overlaps(s snapshot.Snapshot, b builtWindow) bool {
+	start, end := savedSpan(s)
+	return start.Before(b.r.End) && end.After(b.r.Start)
+}
+
+// outside says whether a saved week of other days names the session, which
+// then did not begin in the window.
+func outside(weeks []snapshot.Snapshot, b builtWindow, id string) bool {
+	return slices.ContainsFunc(weeks, func(s snapshot.Snapshot) bool {
+		_, named := s.Sources[id]
+		return named && !overlaps(s, b)
+	})
+}
+
+// unseen says whether a session that is gone may be of the window b without
+// being in the numbers of read, the week saved for it. Another saved week whose
+// days overlap the window counted such a session, for some project, and no
+// week of other days names it.
+func (w *projectWindows) unseen(dir string, b builtWindow, weeks []snapshot.Snapshot, read snapshot.Snapshot) (bool, error) {
+	for _, s := range weeks {
+		if !overlaps(s, b) || s.Window == read.Window {
+			continue
+		}
+		n, err := w.goneIn(dir, s)
+		if err != nil {
+			return false, err
+		}
+		if n == 0 {
+			continue
+		}
+		if s.Sources == nil {
+			return true, nil
+		}
+		all, err := w.onDisk()
+		if err != nil {
+			return false, err
+		}
+		for id, had := range s.Sources {
+			if had.Counted && !read.Sources[id].Counted && !all[id] && !outside(weeks, b, id) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+// onDisk is the IDs of the sessions on disk, of any project and any day.
+func (w *projectWindows) onDisk() (map[string]bool, error) {
+	if w.all == nil {
+		r, err := w.sel(window.Options{Start: time.Unix(0, 0), End: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), IncludeScratch: true})
+		if err != nil {
+			return nil, err
+		}
+		w.all = map[string]bool{}
+		for _, m := range r.All {
+			w.all[m.SessionID] = true
+		}
+	}
+	return w.all, nil
+}
+
+// goneIn is how many of the sessions a saved week counted for dir are gone.
+func (w *projectWindows) goneIn(dir string, s snapshot.Snapshot) (int, error) {
+	had := projectCounts(s.ByProject, dir).Sessions
+	if s.ByProject == nil {
+		for path, n := range s.Projects {
+			if window.Under(path, dir) {
+				had += n
+			}
+		}
+	}
+	left, err := w.left(dir, s)
+	return had - left, err
 }
 
 // left is how many of the sessions a saved week counted for dir are still on

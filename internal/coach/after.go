@@ -78,6 +78,9 @@ type AfterGroup struct {
 	// friction rate of the facets on disk now.
 	Count *WeekCount
 	Rate  float64
+	// Gap is the word coach check shows in place of Count, for a window of a
+	// project with sessions or transcripts gone and no saved numbers.
+	Gap string
 
 	Moments []failures.Moment
 	// Repeats is set instead of Moments for a fix that counts sessions.
@@ -157,7 +160,10 @@ func writeGroup(b *strings.Builder, a After, g AfterGroup, label string) {
 		}
 		if none != "" {
 			fmt.Fprintf(b, "   cannot be shown: %s\n", none)
-			if g.Count != nil {
+			switch {
+			case g.Gap != "":
+				fmt.Fprintf(b, "   coach check has no count here: %s\n", g.Gap)
+			case g.Count != nil:
 				fmt.Fprintf(b, "   coach check counts %s here\n", a.countText(*g.Count))
 			}
 			a.writeEarlier(b, g)
@@ -199,7 +205,10 @@ func writeGroup(b *strings.Builder, a After, g AfterGroup, label string) {
 	if len(partly) > 0 {
 		found += " (" + strings.Join(partly, ", ") + ")"
 	}
-	if g.Count != nil {
+	switch {
+	case g.Gap != "":
+		found, agree = found+"; coach check has no count: "+g.Gap, true
+	case g.Count != nil:
 		found += "; coach check counts " + a.countText(*g.Count)
 	}
 	fmt.Fprintf(b, "   %s\n", found)

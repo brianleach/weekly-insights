@@ -240,10 +240,11 @@ func TestWeekSavedWithTranscriptsUnread(t *testing.T) {
 		name            string
 		from, to        int // unread at the save
 		outcome, reason string
+		count           int // in the JSON: of the transcripts read at the save
 	}{
-		{"those of the failing sessions", 11, 14, coach.OutcomeUnmeasurable, "window 2026-01-24: 10 of 14 transcripts read"},
-		{"those of other sessions", 21, 24, coach.OutcomeRegressed, "6 to 12, 10 of 14 transcripts read"},
-		{"all", 11, 24, coach.OutcomeUnmeasurable, "window 2026-01-24: 0 of 14 transcripts read"},
+		{"those of the failing sessions", 11, 14, coach.OutcomeUnmeasurable, "window 2026-01-24: 10 of 14 transcripts read", 0},
+		{"those of other sessions", 21, 24, coach.OutcomeRegressed, "6 to 12, 10 of 14 transcripts read", 12},
+		{"all", 11, 24, coach.OutcomeUnmeasurable, "window 2026-01-24: 0 of 14 transcripts read", 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newProjectHome(t)
@@ -259,8 +260,8 @@ func TestWeekSavedWithTranscriptsUnread(t *testing.T) {
 			}
 			v := h.checkScope(h.project, projectNow)
 			wantVerdict(t, v, c.outcome, c.reason, "not known")
-			if v.Saved != nil {
-				t.Errorf("saved %q", v.Saved)
+			if v.Saved != nil || len(v.After) != 1 || v.After[0].Count != c.count {
+				t.Errorf("saved %q, after %+v", v.Saved, v.After)
 			}
 		})
 	}
@@ -750,6 +751,191 @@ func TestShowAfterNamesTheSavedCount(t *testing.T) {
 	}
 	if _, text := h.after(id, h.project, projectNow); !strings.Contains(text, "transcripts read for 10 of 14 sessions\n") {
 		t.Errorf("read again:\n%s", text)
+	}
+}
+
+// TestSessionsAfterTheSavedHourAreCounted: the timer saved the week at noon, and
+// sessions of the window began that afternoon. The saved week stands in for the
+// sessions it counted, and those are counted as they are on disk.
+func TestSessionsAfterTheSavedHourAreCounted(t *testing.T) {
+	home := func(t *testing.T) *projectHome {
+		h := newProjectHome(t)
+		h.week(h.project, baseWeek, 10, 2)
+		h.week(h.project, afterWeek, 10, 0)                                    // 11 to 20
+		h.week(h.project, time.Date(2026, 1, 24, 15, 0, 0, 0, time.UTC), 4, 4) // 21 to 24
+		h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
+		noon := time.Date(2026, 1, 24, 12, 0, 0, 0, time.UTC)
+		if _, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: noon, IncludeScratch: true}, false); err != nil {
+			t.Fatal(err)
+		}
+		if c := h.saved("2026-01-24").ByProject[h.project]; c.Sessions != 10 || c.Failed != 0 {
+			t.Fatalf("%+v", c)
+		}
+		wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 12", "12")
+		h.lose(11, 11, true)
+		return h
+	}
+	h := home(t)
+	v := h.checkScope(h.project, projectNow)
+	wantVerdict(t, v, coach.OutcomeRegressed, "6 to 12, from the saved week", "12")
+	if v.Incomplete != nil {
+		t.Errorf("%+v", v.Incomplete)
+	}
+
+	// The transcript of one of them is gone, and no saved week read it.
+	h.lose(21, 21, false)
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 9, 13 of 14 transcripts read", "not known")
+
+	// A week of 30 days counted them before one went whole. The week saved at
+	// noon never held it. Each week saw another session go, which makes two.
+	h = home(t)
+	month(t, h)
+	h.lose(21, 21, true)
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 9, 12 of 14 transcripts read", "not saved")
+}
+
+// month saves the 30 days that end with the 24th.
+func month(t *testing.T, h *projectHome) {
+	t.Helper()
+	end := time.Date(2026, 1, 24, 23, 59, 59, 0, time.UTC)
+	if _, _, err := weekAggregate(h.paths(), window.Options{Days: 30, End: end, IncludeScratch: true}, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestWeekSavedAfterTheLossGivesNoNumbers: another saved week shows that
+// sessions are gone. A week saved after they went does not hold them.
+func TestWeekSavedAfterTheLossGivesNoNumbers(t *testing.T) {
+	const left = "window 2026-01-24: 10 of 14 transcripts read"
+	for _, older := range []bool{false, true} {
+		h := newProjectHome(t)
+		h.week(h.project, baseWeek, 10, 2)
+		h.week(h.project, afterWeek, 14, 4)
+		h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
+		month(t, h)
+		if older {
+			h.without("2026-01-24-30d", "by_project", "sources")
+		}
+		h.lose(11, 14, true)
+		wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeUnmeasurable, left, "not saved")
+		h.aggregate("2026-01-24")
+		if c := h.saved("2026-01-24").ByProject[h.project]; c.Sessions != 10 || c.Failed != 0 {
+			t.Fatalf("%+v", c)
+		}
+		v := h.checkScope(h.project, projectNow)
+		wantVerdict(t, v, coach.OutcomeUnmeasurable, left, "not saved")
+		if v.Saved != nil {
+			t.Errorf("older %t: saved %q", older, v.Saved)
+		}
+	}
+
+	// Sessions of other days are gone too. Their own week holds them, so they
+	// are not of this window, and its week saw all that is gone from it.
+	h := newProjectHome(t)
+	h.week(h.project, baseWeek, 10, 2)
+	h.week(h.project, openWeek, 5, 0)   // 11 to 15
+	h.week(h.project, afterWeek, 14, 4) // 16 to 29
+	h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
+	h.aggregate("2026-01-17", "2026-01-24")
+	month(t, h)
+	h.lose(11, 12, true)
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(h.transcript(20), later, later); err != nil {
+		t.Fatal(err)
+	}
+	// Nothing of the judged week is gone, so it is counted from disk.
+	v := h.checkScope(h.project, projectNow)
+	wantVerdict(t, v, coach.OutcomeRegressed, "6 to 12", "12")
+	if v.Incomplete != nil || v.Saved != nil {
+		t.Errorf("%+v", v)
+	}
+	earlier := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(h.transcript(20), earlier, earlier); err != nil {
+		t.Fatal(err)
+	}
+	h.lose(16, 19, true)
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 12, from the saved week", "12")
+	h.without("2026-01-24", "by_project")
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeUnmeasurable, left, "not saved")
+}
+
+// TestWeekThatDoesNotNameItsSessions: without `sources` nothing says which of
+// the sessions on disk are in the numbers of the saved week.
+func TestWeekThatDoesNotNameItsSessions(t *testing.T) {
+	h, _ := fixHome(t)
+	h.without("2026-01-24", "sources")
+	h.lose(11, 14, true)
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeUnmeasurable, "window 2026-01-24: 10 of 14 transcripts read", "not saved")
+}
+
+// TestFilesOnDiskHoldMoreThanTheSavedWeek: a session ran on after the week was
+// saved. No verdict is from a saved count that the files left contradict.
+func TestFilesOnDiskHoldMoreThanTheSavedWeek(t *testing.T) {
+	h, _ := fixHome(t)
+	var lines []string
+	for i := range 12 {
+		lines = append(lines,
+			fmt.Sprintf(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t%d","name":%q,"input":%s}]}}`, i, editBeforeRead.tool, editBeforeRead.input),
+			fmt.Sprintf(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t%d","is_error":true,"content":%q}]}}`, i, editBeforeRead.text))
+	}
+	writeFile(t, h.transcript(15), strings.Join(lines, "\n")+"\n")
+	// The time of the file does not show it.
+	earlier := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(h.transcript(15), earlier, earlier); err != nil {
+		t.Fatal(err)
+	}
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 24", "24")
+	h.lose(11, 13, true)
+	// 3 and 12 on disk, where the saved week counted 12 in all.
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 15, 11 of 14 transcripts read", "not saved")
+
+	// A transcript written to after the save, whatever it holds by now.
+	h, _ = fixHome(t)
+	h.lose(11, 11, true)
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 12, from the saved week", "12")
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(h.transcript(15), later, later); err != nil {
+		t.Fatal(err)
+	}
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 9, 13 of 14 transcripts read", "not saved")
+}
+
+// TestFacetsMadeAfterTheSave: a rate from the saved week would leave out the
+// facets a session on disk got since.
+func TestFacetsMadeAfterTheSave(t *testing.T) {
+	h, opt := frictionHome(t, 10, 12, 2, 4) // 11 to 22 with facets, 23 and 24 without
+	h.loseMetadata(11, 14)
+	h.lose(11, 14, false)
+	wantVerdict(t, h.ownOne(opt), coach.OutcomeRegressed, "0.3/session to 0.67/session, 12 of 14 facets read, from the saved week", "0,0.67")
+	h.facets(23, map[string]any{"friction_counts": map[string]int{taxonomy.FrictionUnverifiedClaim: 5}})
+	wantVerdict(t, h.ownOne(opt), coach.OutcomeUnmeasurable, "window 2026-01-24: 9 of 14 sessions read", "0,not saved")
+}
+
+// TestShowAfterHasTheWordOfTheCheck: where the check has a word in place of a
+// count, coach show --after prints the word, and counts the sessions gone.
+func TestShowAfterHasTheWordOfTheCheck(t *testing.T) {
+	h, id := fixHome(t)
+	h.without("2026-01-24", "by_project")
+	h.lose(11, 14, true)
+	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeUnmeasurable, "window 2026-01-24: 10 of 14 transcripts read", "not saved")
+	_, text := h.after(id, h.project, projectNow)
+	if !strings.Contains(text, "   transcripts read for 10 of 14 sessions\n   0 moments (10 of 14 sessions read); coach check has no count: not saved\n") ||
+		strings.Contains(text, "coach check counts") || strings.Contains(text, "these do not agree") {
+		t.Errorf("not saved:\n%s", text)
+	}
+
+	// The week began at noon of the 17th, before the fix of that afternoon.
+	h = newProjectHome(t)
+	h.week(h.project, baseWeek, 10, 2)
+	h.week(h.project, afterWeek, 14, 4)
+	id = h.applyRule(coach.RuleHarness, time.Date(2026, 1, 17, 15, 0, 0, 0, time.UTC), "--project", h.project)
+	noon := time.Date(2026, 1, 24, 12, 0, 0, 0, time.UTC)
+	if _, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: noon, IncludeScratch: true}, false); err != nil {
+		t.Fatal(err)
+	}
+	h.lose(11, 14, true)
+	if _, text := h.after(id, h.project, projectNow); !strings.Contains(text, "0 moments (10 of 14 sessions read); coach check has no count: mixed\n") {
+		t.Errorf("mixed:\n%s", text)
 	}
 }
 
