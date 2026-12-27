@@ -308,3 +308,33 @@ func TestCmdCoachCheckReportsAppendError(t *testing.T) {
 		t.Errorf("wrote %q on the error path", out.String())
 	}
 }
+
+// TestCmdCoachCheckReportsOwnCheckError blocks the records of the tracked lines
+// behind the own-line half of coach check: the applied fixes are still judged
+// and appended, then the unreadable file stops the command before it prints.
+func TestCmdCoachCheckReportsOwnCheckError(t *testing.T) {
+	home, args := checkFixture(t)
+	coachDir := filepath.Join(home, "claude-weekly-insights", "coach")
+	// Whichever name the tracked lines are kept under, reading it fails.
+	for _, name := range []string{"tracked.jsonl", "tracked-lines.jsonl", "track.jsonl", "own.jsonl", "lines.jsonl"} {
+		if err := os.Mkdir(filepath.Join(coachDir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var out bytes.Buffer
+	err := cmdCoachCheck(&out, args)
+	if err == nil {
+		t.Fatalf("want the tracked-line check error, got output %q", out.String())
+	}
+	if out.Len() != 0 {
+		t.Errorf("wrote %q on the error path", out.String())
+	}
+	b, readErr := os.ReadFile(filepath.Join(coachDir, "checks.jsonl"))
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if n := bytes.Count(b, []byte("\n")); n != 6 {
+		t.Errorf("checks.jsonl has %d verdicts, want the 6 applied fixes judged before the error", n)
+	}
+}
