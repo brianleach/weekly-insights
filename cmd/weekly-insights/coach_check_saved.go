@@ -214,22 +214,31 @@ func overlaps(s snapshot.Snapshot, b builtWindow) bool {
 	return start.Before(b.r.End) && end.After(b.r.Start)
 }
 
-// outside says whether the session is of another judged week than b: a week of
-// the same length saved under another date names it, where the check reads
-// it, and the week saved for b does not. The week the timer saved next covers
-// the last day of b from the hour it ran the week before.
+// outside says whether the session is not of the window b. A saved week that
+// ended before b began names it. Or the week saved for a later judged week
+// names it, where the check reads it, and the week saved for b does not: the
+// week the timer saved next covers the last day of b from the hour it ran the
+// week before. A week that ends less than the length of b after it is saved
+// for no judged week beside b.
 func outside(weeks []snapshot.Snapshot, b builtWindow, id string) bool {
-	other := false
+	of := b.snap.Window
+	own, later := false, false
 	for _, s := range weeks {
-		if _, named := s.Sources[id]; !named || s.Window.Days != b.snap.Window.Days {
+		if _, named := s.Sources[id]; !named {
 			continue
 		}
-		if s.Window.Label == b.snap.Window.Label {
-			return false
+		_, end := savedSpan(s)
+		switch {
+		case !end.After(b.r.Start):
+			return true
+		case s.Window.Days != of.Days:
+		case s.Window.Label == of.Label:
+			own = true
+		case !end.Before(b.r.End.AddDate(0, 0, of.Days-1)):
+			later = true
 		}
-		other = true
 	}
-	return other
+	return later && !own
 }
 
 // unseen says whether a session that is gone may be of the window b without

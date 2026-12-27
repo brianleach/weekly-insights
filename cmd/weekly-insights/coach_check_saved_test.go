@@ -856,21 +856,30 @@ func TestWeeksTheTimerSavedOneAfterAnother(t *testing.T) {
 // TestWeekThatEndsWhereTheJudgedWeekBegins: it covers no day of the judged
 // week, so what is gone from it is not gone from that.
 func TestWeekThatEndsWhereTheJudgedWeekBegins(t *testing.T) {
-	h := newProjectHome(t)
-	h.week(h.project, baseWeek, 10, 2)
-	h.week(h.project, openWeek, 5, 0)   // 11 to 15
-	h.week(h.project, afterWeek, 14, 4) // 16 to 29
-	h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
-	end := time.Date(2026, 1, 17, 23, 59, 59, 0, time.UTC)
-	if _, _, err := weekAggregate(h.paths(), window.Options{Days: 14, End: end, IncludeScratch: true}, false); err != nil {
-		t.Fatal(err)
-	}
-	h.aggregate("2026-01-24")
-	h.lose(11, 12, true)
-	v := h.checkScope(h.project, projectNow)
-	wantVerdict(t, v, coach.OutcomeRegressed, "6 to 12", "12")
-	if v.Incomplete != nil || v.Saved != nil {
-		t.Errorf("%+v", v)
+	for _, named := range []bool{false, true} {
+		h := newProjectHome(t)
+		h.week(h.project, baseWeek, 10, 2)
+		h.week(h.project, openWeek, 5, 0)   // 11 to 15
+		h.week(h.project, afterWeek, 14, 4) // 16 to 29
+		h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
+		end := time.Date(2026, 1, 17, 23, 59, 59, 0, time.UTC)
+		if _, _, err := weekAggregate(h.paths(), window.Options{Days: 14, End: end, IncludeScratch: true}, false); err != nil {
+			t.Fatal(err)
+		}
+		h.aggregate("2026-01-24")
+		if named {
+			// The 30 days saw the two sessions go. The 14 days place them
+			// before the judged week began.
+			month(t, h)
+		} else {
+			h.without("2026-01-17-14d", "sources")
+		}
+		h.lose(11, 12, true)
+		v := h.checkScope(h.project, projectNow)
+		wantVerdict(t, v, coach.OutcomeRegressed, "6 to 12", "12")
+		if v.Incomplete != nil || v.Saved != nil {
+			t.Errorf("named %t: %+v", named, v)
+		}
 	}
 }
 
@@ -884,6 +893,50 @@ func TestWeeksSavedADayApart(t *testing.T) {
 	// Four sessions are gone, and not four for each week that saw them go.
 	h.without("2026-01-24", "by_project")
 	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeUnmeasurable, "window 2026-01-24: 10 of 14 transcripts read", "not saved")
+}
+
+// TestWeekSavedADayOffIsTheOnlyWitness: no judged week reads the week saved a
+// day off, so the sessions it names are not of another week.
+func TestWeekSavedADayOffIsTheOnlyWitness(t *testing.T) {
+	const left = "window 2026-01-24: 10 of 14 transcripts read"
+	for _, off := range []string{"2026-01-23", "2026-01-25"} {
+		h := newProjectHome(t)
+		h.week(h.project, baseWeek, 10, 2)
+		h.week(h.project, afterWeek, 14, 4)
+		h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
+		h.aggregate(off)
+		h.lose(11, 14, true)
+		wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeUnmeasurable, left, "not saved")
+		// The judged week is first saved now, after the loss.
+		h.aggregate("2026-01-24")
+		wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeUnmeasurable, left, "not saved")
+	}
+}
+
+// TestTimerRanAtAnotherHour: the week saved at 15:00 and the next one, saved at
+// 9:00, both name a session of the hours between. It is of the earlier week,
+// and going does not put it in the later one.
+func TestTimerRanAtAnotherHour(t *testing.T) {
+	h := newProjectHome(t)
+	h.week(h.project, baseWeek, 10, 2)
+	h.week(h.project, afterWeek, 10, 0)                                     // 11 to 20
+	h.week(h.project, time.Date(2026, 1, 24, 10, 0, 0, 0, time.UTC), 1, 1)  // 21
+	h.week(h.project, time.Date(2026, 1, 27, 10, 0, 0, 0, time.UTC), 10, 0) // 22 to 31
+	h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
+	for _, end := range []time.Time{time.Date(2026, 1, 24, 15, 0, 0, 0, time.UTC), time.Date(2026, 1, 31, 9, 0, 0, 0, time.UTC)} {
+		if _, _, err := weekAggregate(h.paths(), window.Options{Days: 7, End: end, IncludeScratch: true}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	wantVerdict(t, h.checkScope(h.project, now), coach.OutcomeStuck, "6 to 0", "3,0")
+	h.lose(21, 21, true)
+	// The reason is of the later week, which is counted from disk.
+	v := h.checkScope(h.project, now)
+	wantVerdict(t, v, coach.OutcomeStuck, "6 to 0", "3,0")
+	if !reflect.DeepEqual(v.Saved, []string{"2026-01-24"}) {
+		t.Errorf("saved %q", v.Saved)
+	}
 }
 
 // TestWeekWithoutNamesSawTheSameLoss: a saved week that does not name its
@@ -930,7 +983,13 @@ func TestTwoWeeksSawDifferentSessionsGo(t *testing.T) {
 // month saves the 30 days that end with the 24th.
 func month(t *testing.T, h *projectHome) {
 	t.Helper()
-	end := time.Date(2026, 1, 24, 23, 59, 59, 0, time.UTC)
+	monthTo(t, h, 24)
+}
+
+// monthTo saves the 30 days that end with a day of January.
+func monthTo(t *testing.T, h *projectHome, day int) {
+	t.Helper()
+	end := time.Date(2026, 1, day, 23, 59, 59, 0, time.UTC)
 	if _, _, err := weekAggregate(h.paths(), window.Options{Days: 30, End: end, IncludeScratch: true}, false); err != nil {
 		t.Fatal(err)
 	}
@@ -940,12 +999,17 @@ func month(t *testing.T, h *projectHome) {
 // sessions are gone. A week saved after they went does not hold them.
 func TestWeekSavedAfterTheLossGivesNoNumbers(t *testing.T) {
 	const left = "window 2026-01-24: 10 of 14 transcripts read"
-	for _, older := range []bool{false, true} {
+	// The 30 days end with the judged week, or a week after it.
+	for _, c := range []struct {
+		older bool
+		day   int
+	}{{false, 24}, {true, 24}, {false, 31}} {
+		older := c.older
 		h := newProjectHome(t)
 		h.week(h.project, baseWeek, 10, 2)
 		h.week(h.project, afterWeek, 14, 4)
 		h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
-		month(t, h)
+		monthTo(t, h, c.day)
 		if older {
 			h.without("2026-01-24-30d", "by_project", "sources")
 		}
@@ -1221,8 +1285,13 @@ func TestWeekPageShowsTheSavedWeek(t *testing.T) {
 		}
 		wantVerdict(t, vs[0], c.outcome, c.reason, c.after)
 		row := "<td>6</td><td>" + c.after + "</td><td class=\"verdict\">" + c.outcome + "</td><td>" + c.reason + "</td>"
-		if page := readFile(t, filepath.Join(dir, "projects.html")); !strings.Contains(page, row) {
+		page := readFile(t, filepath.Join(dir, "projects.html"))
+		if !strings.Contains(page, row) {
 			t.Errorf("no %s on the page:\n%s", row, page)
+		}
+		// On a phone the reason wraps inside its cell and is not cut off.
+		if !strings.Contains(page, "@media(max-width:600px){td:last-child{overflow-wrap:anywhere}}") {
+			t.Error("the last cell of a row does not wrap on a phone")
 		}
 		for name := range names() {
 			if !before[name] {
