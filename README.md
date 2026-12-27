@@ -1078,15 +1078,16 @@ Where a verdict stands on a part, the reason has the numbers (`6 to 12, 6 of 10 
 `AFTER` keeps the word. In `--json` each entry of `incomplete` has that word as `gap`, and the verdict
 lists the weeks read from the saved week as `saved`. Both are left out when empty. A count in `after`
 is of what was read: the saved count for a week in `saved`, for `not known` the count from the
-transcripts that were read, and for any other word the count of the files left.
+transcripts that were read when the week was saved, and for any other word the count of the files
+left.
 
 The saved weeks are what shows that sessions are gone: a week of any length that covers days of the
 judged week and saved more sessions for the project than are left of them. A session that is gone
 has no day any more. It is read in the week saved for a judged week that names it, the earliest
 where two do, and a saved week that ended before a judged week began places it before that week.
 Where no such week names it, only a saved 30 days or a week saved a day off, it counts as gone from
-each judged week that the naming week covers days of. Two weeks that name the same session count it once, and
-the number of sessions gone that a reason gives is the least that the saved weeks allow.
+each judged week that the naming week covers days of. Two weeks that name the same session count it
+once, and the number of sessions gone that a reason gives is the least that the saved weeks allow.
 
 Only the week saved under the same date and length gives numbers, and only when it holds them. It is
 `not saved` when:
@@ -1118,11 +1119,11 @@ source are read from the saved week. When they are needed and not saved, the rea
 
 Some things stay unseen. A week nobody saved before its files went has no witness, so what is gone
 from it still leaves no trace, and the week can read `stuck`. That holds for a week first saved after
-the loss too, when no other saved week covers its days. Facets written again from the same source
-after the save are not seen for a rate. A week saved by an older version without `sources` does not
-name its sessions, so one of them that is too short to count by now reads as gone.
-Nothing follows a renamed directory: numbers saved
-under the old path are read only for a fix recorded under it.
+the loss too, when no week saved before the loss covers its days. Facets written again from the same
+source after the save are not seen for a rate. A week saved by an older version without `sources`
+does not name its sessions, so one of them that is too short to count by now reads as gone. Nothing
+follows a renamed directory: numbers saved under the old path are read only for a fix recorded under
+it.
 
 When a fix regressed, `coach check` prints the command that shows what still happened, with the
 flags the check was given:
