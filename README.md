@@ -938,7 +938,8 @@ whatever those sessions hold. Otherwise it is `unmeasurable`, and `coach check` 
 command for that week, or why there is none. It prints neither when facets would not help, for
 example when that week or the baseline week has fewer than 10 sessions, or when the baseline week is
 not saved any more. In a later week of a project, a session whose transcript and metadata are gone
-leaves no trace, as for a project fix below: it is not counted as missing, and the count is too low.
+counts as not read when a saved week shows it, as for a project fix below. A saved week keeps no
+corrections, so that week says `not kept` and gives no count.
 
 `coach check` and `coach history` list these lines apart, as `yours` (`yours` in the JSON too),
 with the verdicts below. They count nowhere else: the ranking, the drafts, `coach history
@@ -1021,8 +1022,8 @@ A fix that would have regressed whatever the missing sessions held is `regressed
 missing transcript is enough for `unmeasurable`. Facets are often incomplete, since `week` extracts
 20 sessions a run by default, so with at least 10 sessions and half of the week read the verdict
 stands if the missing ones would not change it: unread sessions are taken to be no worse than before
-the fix. For a project fix, a session whose metadata is gone too leaves no trace and is not counted
-as missing.
+the fix. For a project fix, a session whose metadata is gone too counts as missing when a saved week
+shows it, and is never taken for a session without facets (see the project check below).
 
 A correction, a fix of the coach or a line of your own, needs more. It is counted in sessions, so
 half the facets give about half the count. The week before must have all its facets, and a later week
@@ -1042,8 +1043,7 @@ nothing, the printed status is `reword or revert`, with both commands (`next` in
 allow rule can only be reverted.
 
 `coach check --project DIR` judges only the fixes applied with `coach apply --project
-DIR`, by the same rules. It does not read the numbers a saved week holds for a project,
-so its windows are built in memory from DIR's sessions only: the baseline window ends on the
+DIR`, by the same rules. Its windows are built in memory from DIR's sessions: the baseline window ends on the
 date of the proposals file the fix came from, and the later ones end whole window lengths after it, counted
 only when they start after the apply and are complete. Whether the fix is still in
 place is read from the target file recorded when it was applied; the global
@@ -1056,6 +1056,43 @@ applied: once you apply the fix again or revert it, the older verdict no longer 
 or hides it, though the history still counts it. `week` makes this check for every
 project with a fix still applied; a project whose directory does not exist, on an
 unmounted disk for example, is not judged there and gets no verdict line.
+
+A week of a project is counted from disk while all of it is there, and then no saved number is read.
+Deleted files do not make a clean week. When sessions of a judged week are gone, or transcripts that a
+fix for failed calls is counted from, the check reads the numbers the saved week holds for the
+project, added up over DIR and the directories under it. Where there is no such number, the `AFTER`
+column has a word in its place, and never the count of the files that are left:
+
+| A judged week of the project | `AFTER` | Outcome |
+|---|---|---|
+| all on disk | the count | as above |
+| sessions or transcripts gone, numbers saved (R2, R3, R5) | the saved count | as judged; the reason ends `, from the saved week` |
+| no week is saved under that date and length, or one from before a saved week kept each project's numbers | `not saved` | `unmeasurable`, or `regressed` when what is left settles it |
+| the saved week began before the fix or line | `mixed` | the same |
+| transcripts were unread when the week was saved, some or all | `not known` | the same |
+| a denied command (R4) with sessions gone | `not kept` | the same |
+| a correction (R1) with sessions gone | `not kept` | `unmeasurable`, or the verdict that stands whatever they held |
+
+Where a verdict stands on a part, the reason has the numbers (`6 to 12, 6 of 10 transcripts read`) and
+`AFTER` keeps the word. In `--json` each entry of `incomplete` has that word as `gap`, and the verdict
+lists the weeks read from the saved week as `saved`. Both are left out when empty. A count in `after`
+is of what was read.
+
+The saved weeks are what shows that sessions are gone: a week of any length that covers days of the
+judged week and saved more sessions for the project than are left of them. Only the week saved under
+the same date and length gives numbers. A week saved by the timer ends at the hour it ran, some hours
+before the whole days the check counts, and stands in all the same. A session that the config leaves
+out by now is still there, and not gone. A session that is gone is never excused as one without
+facets: its entry in `incomplete` says `sessions`.
+
+For the week a fix was proposed from, the count is on the record, so only its sessions and its facet
+source are read from the saved week. When they are needed and not saved, the reason names the loss:
+`window 2026-01-10: 2 of its 12 sessions are gone, and no saved week holds the project's numbers for it`.
+
+Two things stay unseen. A week nobody saved has no witness, so what is gone from it still leaves no
+trace. A week saved by an older version without `sources` does not name its sessions, so one of them
+that is too short to count by now reads as gone. Nothing follows a renamed directory: numbers saved
+under the old path are read only for a fix recorded under it.
 
 When a fix regressed, `coach check` prints the command that shows what still happened, with the
 flags the check was given:
@@ -1070,7 +1107,8 @@ It works for any fix that is still applied, whatever its verdict, and prints the
 
 - One group per window `coach check` judges the fix on, the oldest first, with what was found next
   to what `coach check` counts. If the two differ, or an earlier verdict counted something else
-  before files were deleted, it says so.
+  before files were deleted, it says so. For a week of a project that the check reads from the saved
+  week, that count is the saved one.
 - The days since the last of those windows, marked `not judged yet`, so there is something to read
   a few days after the apply.
 - Days in no such window, marked `not judged`: from the apply to the next window's start, or a week

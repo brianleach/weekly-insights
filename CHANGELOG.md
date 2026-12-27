@@ -93,6 +93,10 @@
   Claude Code deleted the transcripts. A project whose transcripts were already gone says `not
   known`, not 0. So a week is now also kept when one of its transcripts is gone and it had no failed
   calls.
+- `coach check --project` no longer takes deleted files for a clean week. When sessions of a
+  project's week are gone, it reads the numbers the saved week holds for the project and says `from
+  the saved week`. Where there is no such number, it says why in one word (`not saved`, `mixed`, `not
+  known`, `not kept`) in place of a count. `week` and `coach show --after --project` do the same.
 
 ## v0.2.0
 
