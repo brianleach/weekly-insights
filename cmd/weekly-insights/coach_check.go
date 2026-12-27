@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
@@ -452,15 +453,21 @@ type projectWindows struct {
 	// saved lists the saved weeks. coach track leaves it nil: it counts a
 	// baseline from disk and refuses a week with sessions gone.
 	saved savedFunc
-	// gone is how many sessions of a window are seen to be gone, by its key.
-	gone map[string]int
-	// disk is the IDs of the project's sessions on disk, of any day. It is nil
-	// until a saved week is compared with it.
-	disk map[string]bool
+	// disk is the IDs of a project's sessions on disk, selected once, when the
+	// first saved week is compared with them.
+	disk func(dir string) (map[string]bool, error)
 }
 
 func newProjectWindows(p store.Paths, cfg store.Config, sel selectFunc, saved savedFunc) *projectWindows {
-	return &projectWindows{p: p, cfg: cfg, sel: sel, saved: saved, built: map[string]builtWindow{}, gone: map[string]int{}}
+	w := &projectWindows{p: p, cfg: cfg, sel: sel, saved: saved, built: map[string]builtWindow{}}
+	var once sync.Once
+	var ids map[string]bool
+	var err error
+	w.disk = func(dir string) (map[string]bool, error) {
+		once.Do(func() { ids, err = w.sessionsOf(dir) })
+		return ids, err
+	}
+	return w
 }
 
 type builtWindow struct {

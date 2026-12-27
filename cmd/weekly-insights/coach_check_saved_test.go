@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -266,23 +267,32 @@ func TestWeekSavedWithTranscriptsUnread(t *testing.T) {
 }
 
 // TestProjectCheckSumsThePathsUnderIt: the failing sessions ran in a
-// subdirectory. A directory whose name only starts alike is another project.
+// subdirectory. A directory whose name only starts alike is another project,
+// and what that one lost is not this one's loss.
 func TestProjectCheckSumsThePathsUnderIt(t *testing.T) {
-	h := newProjectHome(t)
-	h.week(h.project, baseWeek, 10, 2)
-	h.week(h.project, afterWeek, 6, 0)                       // 11 to 16
-	h.week(filepath.Join(h.project, "web"), afterWeek, 8, 4) // 17 to 24
-	h.week(h.project+"-other", afterWeek, 5, 2)              // 25 to 29
-	h.week(h.work("other"), afterWeek, 5, 2)                 // 30 to 34
-	h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
-	h.aggregate("2026-01-24")
-
-	h.lose(25, 34, true)
-	v := h.checkScope(h.project, projectNow)
-	wantVerdict(t, v, coach.OutcomeRegressed, "6 to 12", "12")
-	if v.Incomplete != nil || v.Saved != nil {
-		t.Errorf("the loss of another project counted: %+v", v)
+	home := func(older ...string) *projectHome {
+		h := newProjectHome(t)
+		h.week(h.project, baseWeek, 10, 2)
+		h.week(h.project, afterWeek, 6, 0)                       // 11 to 16
+		h.week(filepath.Join(h.project, "web"), afterWeek, 8, 4) // 17 to 24
+		h.week(h.project+"-other", afterWeek, 5, 2)              // 25 to 29
+		h.week(h.work("other"), afterWeek, 5, 2)                 // 30 to 34
+		h.applyRule(coach.RuleHarness, projectApplied, "--project", h.project)
+		h.aggregate("2026-01-24")
+		h.without("2026-01-24", older...)
+		return h
 	}
+	for _, older := range [][]string{nil, {"by_project"}, {"by_project", "sources"}} {
+		h := home(older...)
+		h.lose(25, 34, true)
+		v := h.checkScope(h.project, projectNow)
+		wantVerdict(t, v, coach.OutcomeRegressed, "6 to 12", "12")
+		if v.Incomplete != nil || v.Saved != nil {
+			t.Errorf("%v: the loss of another project counted: %+v", older, v)
+		}
+	}
+	// The sessions of the others are still there and stand in for none.
+	h := home()
 	h.lose(17, 20, true)
 	wantVerdict(t, h.checkScope(h.project, projectNow), coach.OutcomeRegressed, "6 to 12, from the saved week", "12")
 }
@@ -356,20 +366,45 @@ func (h *projectHome) ownOne(opt coach.Options) coach.Verdict {
 	return vs[0]
 }
 
+// lineHome has a line in the project's CLAUDE.md, a saved week of 10 sessions
+// before it in which two fail three times each as f does, and a later one in
+// which four do.
+func lineHome(t *testing.T, f failure) (*projectHome, coach.Options) {
+	t.Helper()
+	h := newProjectHome(t)
+	for _, w := range []struct {
+		start time.Time
+		bad   int
+	}{{baseWeek, 2}, {afterWeek, 4}} {
+		for i := range 10 {
+			if i < w.bad {
+				h.add(h.project, w.start, nil, f)
+			} else {
+				h.add(h.project, w.start, nil)
+			}
+		}
+	}
+	h.aggregate("2026-01-10", "2026-01-24")
+	writeFile(t, filepath.Join(h.project, "CLAUDE.md"), "# Mine\n\n"+ownLine+"\n")
+	return h, coach.Options{ClaudeDir: h.claude, ReportsDir: h.reports(), Write: true, Now: projectNow, Project: h.project}
+}
+
 // TestTrackedProjectLine: a line of a project is judged as a fix is. What a
 // saved week does not keep for a project has a word of its own.
 func TestTrackedProjectLine(t *testing.T) {
-	t.Run("failed edits, from the saved week", func(t *testing.T) {
-		h, opt, _ := ownHome(t, false, 4)
-		h.trackFor(opt, "edit_before_read")
-		h.lose(11, 14, true)
-		v := h.ownOne(opt)
-		// The week that ended the 17th is judged too. It had no sessions.
-		wantVerdict(t, v, coach.OutcomeRegressed, "6 to 12, from the saved week", "0,12")
-		if !reflect.DeepEqual(v.Saved, []string{"2026-01-24"}) {
-			t.Errorf("saved %q", v.Saved)
-		}
-	})
+	for problem, f := range map[string]failure{"edit_before_read": editBeforeRead, "no_such_file": missingPath} {
+		t.Run(problem+", from the saved week", func(t *testing.T) {
+			h, opt := lineHome(t, f)
+			h.trackFor(opt, problem)
+			h.lose(11, 14, true)
+			v := h.ownOne(opt)
+			// The week that ended the 17th is judged too. It had no sessions.
+			wantVerdict(t, v, coach.OutcomeRegressed, "6 to 12, from the saved week", "0,12")
+			if !reflect.DeepEqual(v.Saved, []string{"2026-01-24"}) {
+				t.Errorf("saved %q", v.Saved)
+			}
+		})
+	}
 
 	deniedLs := failure{"Bash", `{"command":"ls"}`, deniedStatus.text}
 	for _, c := range []struct {
@@ -381,22 +416,7 @@ func TestTrackedProjectLine(t *testing.T) {
 		{"a denied command, other sessions gone", 15, 18, coach.OutcomeRegressed, "6 to 12, 6 of 10 transcripts read"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			h := newProjectHome(t)
-			for _, w := range []struct {
-				start time.Time
-				bad   int
-			}{{baseWeek, 2}, {afterWeek, 4}} {
-				for i := range 10 {
-					if i < w.bad {
-						h.add(h.project, w.start, nil, deniedLs)
-					} else {
-						h.add(h.project, w.start, nil)
-					}
-				}
-			}
-			h.aggregate("2026-01-10", "2026-01-24")
-			opt := coach.Options{ClaudeDir: h.claude, ReportsDir: h.reports(), Write: true, Now: projectNow, Project: h.project}
-			writeFile(t, filepath.Join(h.project, "CLAUDE.md"), "# Mine\n\n"+ownLine+"\n")
+			h, opt := lineHome(t, deniedLs)
 			h.trackFor(opt, "denied:ls")
 			wantVerdict(t, h.ownOne(opt), coach.OutcomeRegressed, "6 to 12", "0,12")
 			h.lose(c.from, c.to, true)
@@ -704,6 +724,22 @@ func TestShowAfterNamesTheSavedCount(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in:\n%s", want, text)
 		}
+	}
+
+	// The window is read once: a transcript that goes right after is not missed.
+	collect := collectFailures
+	t.Cleanup(func() { collectFailures = collect })
+	collectFailures = func(p store.Paths, ss []model.Session) ([]failures.Failure, int) {
+		fails, read := collect(p, ss)
+		for _, s := range ss {
+			if err := os.Remove(p.TranscriptPath(s.Meta.SessionID)); err != nil {
+				t.Error(err)
+			}
+		}
+		return fails, read
+	}
+	if _, text := h.after(id, h.project, projectNow); !strings.Contains(text, "transcripts read for 10 of 14 sessions\n") {
+		t.Errorf("read again:\n%s", text)
 	}
 }
 

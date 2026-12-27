@@ -112,10 +112,6 @@ func projectCounts(week map[string]snapshot.ProjectCounts, dir string) snapshot.
 // them. They may be of its other days, which is not known once they are gone.
 // Without such a week nothing is seen.
 func (w *projectWindows) goneFrom(dir string, b builtWindow, weeks []snapshot.Snapshot) (int, error) {
-	k := windowKey(b.snap.Window.Label, b.snap.Window.Days)
-	if n, ok := w.gone[k]; ok {
-		return n, nil
-	}
 	gone := 0
 	for _, s := range weeks {
 		if start, end := savedSpan(s); !start.Before(b.r.End) || !end.After(b.r.Start) {
@@ -135,7 +131,6 @@ func (w *projectWindows) goneFrom(dir string, b builtWindow, weeks []snapshot.Sn
 		}
 		gone = max(gone, had-left)
 	}
-	w.gone[k] = gone
 	return gone, nil
 }
 
@@ -158,34 +153,29 @@ func (w *projectWindows) left(dir string, s snapshot.Snapshot) (int, error) {
 		r, err := w.sel(o)
 		return len(r.Substantive), err
 	}
-	if w.disk == nil {
-		r, err := w.sel(window.Options{Start: time.Unix(0, 0), End: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), IncludeScratch: true, Project: dir})
-		if err != nil {
-			return 0, err
-		}
-		w.disk = map[string]bool{}
-		for _, m := range r.Kept {
-			w.disk[m.SessionID] = true
-		}
-	}
+	disk, err := w.disk(dir)
 	n := 0
 	for id, had := range s.Sources {
-		if had.Counted && w.disk[id] {
+		if had.Counted && disk[id] {
 			n++
 		}
 	}
-	return n, nil
+	return n, err
 }
 
-// savedSpan is the time a saved week covers.
+// sessionsOf is the IDs of a project's sessions on disk, of any day.
+func (w *projectWindows) sessionsOf(dir string) (map[string]bool, error) {
+	r, err := w.sel(window.Options{Start: time.Unix(0, 0), End: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), IncludeScratch: true, Project: dir})
+	ids := map[string]bool{}
+	for _, m := range r.Kept {
+		ids[m.SessionID] = true
+	}
+	return ids, err
+}
+
+// savedSpan is the time a saved week covers: its days back from its end, as
+// its sessions were selected.
 func savedSpan(s snapshot.Snapshot) (start, end time.Time) {
 	end = savedWindow(s, store.Config{}).End
-	if start, err := time.Parse(time.RFC3339, s.Window.Start); err == nil {
-		return start, end
-	}
-	days := s.Window.Days
-	if days <= 0 {
-		days = window.DefaultDays
-	}
-	return end.AddDate(0, 0, -days), end
+	return end.AddDate(0, 0, -s.Window.Days), end
 }

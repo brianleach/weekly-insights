@@ -276,9 +276,11 @@ func CheckProject(rec Record, snaps []snapshot.Snapshot, calls func(snapshot.Sna
 		if !v.Yours {
 			half = incomplete(rec, *base, calls, before)
 		}
-		if half != nil && before == (Loss{}) {
-			v.NeedsFacets = base.Window
-		} else if whole, err := Measure(rec, *base, nil); half == nil && err == nil {
+		if half != nil {
+			if before == (Loss{}) {
+				v.NeedsFacets = base.Window
+			}
+		} else if whole, err := Measure(rec, *base, nil); err == nil {
 			// The record may be from before the week had all its facets.
 			v.Before.Count = max(v.Before.Count, whole.Count)
 		}
