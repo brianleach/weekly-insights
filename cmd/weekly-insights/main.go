@@ -100,7 +100,9 @@ Commands:
   aggregate   build and save a snapshot of the window; a saved week stays when what
               it was counted from is gone (--replace saves anyway and copies it first)
   report      render the newest snapshot, diffed against the previous one
-              (--html for a browsable page, --out DIR for one file per week)
+              (--html for a browsable page, --out DIR for one file per week;
+              report --project DIR shows one project over every saved week,
+              --html with a chart, also after its transcripts are gone)
   validate    enforce the canonical vocabulary on extracted facets
   prompt      print the facet-extraction prompt (prompt coach-draft: the drafting prompt)
   version     print the version
@@ -765,7 +767,11 @@ func cmdReport(args []string) error {
 	trend := fs.Bool("trend", false, "print every snapshot as one trend table")
 	asHTML := fs.Bool("html", false, "render as a standalone HTML page")
 	outDir := fs.String("out", "", "with --html, write a file per snapshot into this directory and print the paths")
+	project := fs.String("project", "", "show the project in this directory over every saved week of 7 days")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if err := reportProjectFlags(fs); err != nil {
 		return err
 	}
 	p, err := store.DefaultPaths()
@@ -775,17 +781,26 @@ func cmdReport(args []string) error {
 	if *root != "" {
 		p.Root = *root
 	}
-	snaps, err := snapshot.List(p)
-	if err != nil {
-		return err
-	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
 	claudeDir := resolveClaudeDir("", home)
+	dir := ""
+	if *project != "" {
+		if dir, err = projectDir(*project, claudeDir); err != nil {
+			return err
+		}
+	}
+	snaps, err := snapshot.List(p)
+	if err != nil {
+		return err
+	}
 	if len(snaps) == 0 {
 		return fmt.Errorf("no snapshots in %s: run \"weekly-insights aggregate\" first", p.Snapshots())
+	}
+	if dir != "" {
+		return reportProject(snaps, dir, p.Snapshots(), *asHTML)
 	}
 	// --out writes the whole history as browsable files, which is the mode for
 	// going through a week in a browser rather than a terminal.

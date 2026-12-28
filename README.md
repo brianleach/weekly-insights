@@ -414,6 +414,8 @@ Flags for `report`:
 - `--trend` every snapshot as one table
 - `--html` render a standalone page; with `--out DIR`, write one page per snapshot plus
   `trend.html` (one inline SVG line chart per metric, no scripts) into that directory
+- `--project DIR` one project over every week you saved (see "One project over every saved week"
+  below); with `--html` a page with two charts. Not with `--current`, `--previous`, `--trend` or `--out`
 - `--root DIR` usage-data directory
 
 The report ends with a table of every project: its sessions, how many of their transcripts were read,
@@ -435,6 +437,38 @@ A week saved by such a version keeps its list of sessions per project, and the r
 numbers were not saved. To add them while the transcripts are still there, save it again:
 `weekly-insights aggregate --quiet --days 7 --end LABEL`. That is refused when something the week was
 counted from is seen to be gone.
+
+#### One project over every saved week
+
+`weekly-insights report --project DIR` prints one row for each week you saved, oldest first: the
+sessions under DIR, how many of their transcripts were read, the failed calls, how many were avoidable,
+and the avoidable ones per session. `--html` prints a standalone page with a chart of the sessions and
+one of that rate, then the same table. It has no script and loads nothing.
+
+It reads the saved weeks and nothing else: no transcript, no session metadata and nothing in DIR. So
+it prints the same after Claude Code deleted the transcripts, and after DIR itself is gone. DIR may be
+relative. Every recorded path at or under DIR counts, and DIR is taken as given: paths are not grouped
+by repository here, and a directory you renamed keeps its old weeks under its old path.
+
+Only weeks of 7 days are shown. Saved windows of another length are left out, and one line says how
+many. Weeks are not added up: if you save a week every day, the weeks overlap and share sessions, so
+each is a row and no total is given.
+
+A week that is not known is never a 0, in the table or on a chart:
+
+| It says | when |
+|---|---|
+| `0` sessions and `no sessions` | the week was saved, and the project had no session in it |
+| `not saved` | the week was saved by a version without these numbers; the sessions are still counted |
+| `not known` | no transcript was there to read when the week was saved |
+| `-` | fewer than 3 were, too few for a rate |
+| `no week saved` | nobody saved a week here; the row gives the first and last day of the stretch |
+
+A `no week saved` row stands where two saved weeks are 14 days apart or more, and the charts break
+there. A stretch is one row however long it is. A file of a saved week that cannot be read is such a
+stretch. A few days between two weeks that no week covers get no row.
+
+The command exits 1 when no saved week has a session under DIR.
 
 ### Failed tool calls
 
