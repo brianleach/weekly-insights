@@ -465,3 +465,42 @@ func TestCmdWeekReportsAnUnreadableWindow(t *testing.T) {
 		}
 	}
 }
+
+// TestCmdWeekReportsUnresolvableCommandFlags covers the flag line the project
+// page's copy-paste commands are built from: with a relative --root and no
+// working directory left to resolve it against, the command stops before any
+// step runs and leaves no bundle behind.
+func TestCmdWeekReportsUnresolvableCommandFlags(t *testing.T) {
+	_, out, _ := weekFixture(t)
+	cwd := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(cwd, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	orig, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chdir(orig) })
+	if err := os.Chdir(cwd); err != nil {
+		t.Fatal(err)
+	}
+	// The process now sits in a directory that no longer exists, so a relative
+	// path cannot be turned into one a reader could copy.
+	if err := os.Remove(cwd); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, runErr := captureStdout(t, func() error {
+		return cmdWeek([]string{"--root", "usage-data", "--days", "7", "--end", "2026-01-10",
+			"--out", out, "--skip-insights", "--skip-extract"})
+	})
+	if runErr == nil || strings.Contains(runErr.Error(), "step(s) failed") {
+		t.Fatalf("err = %v, want the command stopped before any step ran", runErr)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want nothing printed", stdout)
+	}
+	if _, statErr := os.Stat(filepath.Join(out, "week-7d-2026-01-10")); !os.IsNotExist(statErr) {
+		t.Errorf("a bundle was written anyway: %v", statErr)
+	}
+}
