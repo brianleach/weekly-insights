@@ -1,0 +1,1089 @@
+== report 
+# Weekly insights — 2026-01-10 to 2026-01-17
+
+**17 substantive sessions** across 1 active days · 170 messages · 8.50h · 0 commits · +0/-0 lines
+
+Facet coverage 0.0% (0/17). 0 scratch/eval sessions excluded.
+
+## Week over week
+
+Comparing against **2026-01-10** (8 sessions).
+
+| Metric | This week | Last week | Change | |
+|---|---:|---:|---:|---|
+| Friction events / session | 0 | 0 | +0 | flat |
+| Dissatisfied or frustrated | 0.0% | 0.0% | +0.0% | flat |
+| Unverified claims / session | 0 | 0 | +0 | flat |
+| Unsanctioned actions / session | 0 | 0 | +0 | flat |
+| Ignored preferences / session | 0 | 0 | +0 | flat |
+| Your interruptions / session | 0 | 0 | +0 | flat |
+| Tool errors / session | 0 | 0 | +0 | flat |
+| Fully or mostly achieved | 0.0% | 0.0% | +0.0% | flat |
+
+## Where the time went
+
+| Goal | Count |
+|---|---:|
+
+## Friction
+
+_None recorded._
+
+## Tools
+
+
+## Projects
+
+| Project | Sessions | Transcripts read | Failed calls | Avoidable | Avoidable per session | Last week |
+|---|---:|---:|---:|---:|---:|---:|
+| HOME/work/notes | 5 | 5 of 5 | 12 | 12 | 2.40 | 0.75 |
+| HOME/work/demo-app | 5 | 5 of 5 | 6 | 6 | 1.20 | 3.00 |
+| HOME/work/old-tool | 7 | none of 7 | not known | not known | not known | no sessions |
+
+_Avoidable per session counts only the sessions whose transcript was read, and needs 3 of them. Last week is that rate in the week before._
+
+== report --html
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weekly Insights 2026-01-17</title>
+<style>
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #f8fafc; color: #334155; line-height: 1.65; padding: 48px 24px; }
+.container { max-width: 800px; margin: 0 auto; }
+h1 { font-size: 32px; font-weight: 700; color: #0f172a; margin-bottom: 8px; }
+h2 { font-size: 20px; font-weight: 600; color: #0f172a; margin-top: 48px; margin-bottom: 16px; }
+h2 .count { font-size: 13px; font-weight: 600; color: #64748b; background: #f1f5f9; padding: 2px 8px; border-radius: 4px; vertical-align: middle; margin-left: 6px; }
+.subtitle { color: #64748b; font-size: 15px; margin-bottom: 32px; }
+.nav-toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 32px 0; padding: 16px; background: white; border-radius: 8px; border: 1px solid #e2e8f0; }
+.nav-toc a { font-size: 12px; color: #64748b; text-decoration: none; padding: 6px 12px; border-radius: 6px; background: #f1f5f9; }
+.nav-toc a:hover { background: #e2e8f0; color: #334155; }
+.stats-row { display: flex; gap: 24px; margin-bottom: 40px; padding: 20px 0; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; flex-wrap: wrap; }
+.stat { text-align: center; }
+.stat-value { font-size: 24px; font-weight: 700; color: #0f172a; white-space: nowrap; }
+.stat-label { font-size: 11px; color: #64748b; text-transform: uppercase; }
+.section-intro { font-size: 14px; color: #64748b; margin-bottom: 16px; }
+.narrative { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 24px; }
+.narrative p { font-size: 14px; color: #475569; line-height: 1.7; }
+.delta-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-bottom: 24px; }
+.delta-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; border-left-width: 4px; }
+.delta-card.better { border-left-color: #16a34a; }
+.delta-card.worse { border-left-color: #dc2626; }
+.delta-card.flat { border-left-color: #cbd5e1; }
+.delta-label { font-size: 12px; color: #64748b; margin-bottom: 4px; }
+.delta-value { font-size: 24px; font-weight: 700; color: #0f172a; line-height: 1.2; }
+.delta-sub { font-size: 12px; color: #64748b; margin-top: 4px; }
+.delta-change { font-weight: 600; }
+.better .delta-change { color: #16a34a; }
+.worse .delta-change { color: #dc2626; }
+.flat .delta-change { color: #94a3b8; }
+.charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 24px 0; }
+.chart-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; }
+.chart-title { font-size: 12px; font-weight: 600; color: #64748b; text-transform: uppercase; margin-bottom: 12px; }
+.bar-row { display: flex; align-items: center; margin-bottom: 6px; }
+.bar-row.latest .bar-label, .bar-row.latest .bar-value { color: #0f172a; font-weight: 600; }
+.bar-label { width: 130px; font-size: 11px; color: #475569; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { flex: 1; height: 6px; background: #f1f5f9; border-radius: 3px; margin: 0 8px; }
+.bar-fill { height: 100%; border-radius: 3px; }
+.bar-value { min-width: 28px; font-size: 11px; font-weight: 500; color: #64748b; text-align: right; white-space: nowrap; }
+.bar-delta { font-weight: 400; margin-left: 2px; }
+.bar-delta.up { color: #dc2626; }
+.bar-delta.down { color: #16a34a; }
+.bar-delta.new { color: #94a3b8; }
+.quote-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
+.quote-day { font-weight: 600; font-size: 14px; color: #0f172a; margin-bottom: 10px; }
+.quote-day .count { font-size: 12px; font-weight: 600; color: #64748b; background: #f1f5f9; padding: 1px 7px; border-radius: 4px; margin-left: 6px; }
+.quote-list { margin: 0 0 0 18px; font-size: 14px; color: #334155; }
+.quote-list li { margin-bottom: 6px; line-height: 1.55; }
+.friction-categories { display: flex; flex-direction: column; gap: 16px; margin-bottom: 24px; }
+.friction-category { background: #fef2f2; border: 1px solid #fca5a5; border-radius: 8px; padding: 16px; }
+.friction-title { font-weight: 600; font-size: 15px; color: #991b1b; margin-bottom: 8px; }
+.friction-examples { margin: 0 0 0 20px; font-size: 13px; color: #334155; }
+.friction-examples li { margin-bottom: 6px; line-height: 1.55; }
+.friction-examples strong { color: #7f1d1d; }
+.empty { color: #94a3b8; font-size: 13px; }
+.footnote { margin-top: 40px; font-size: 12px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 16px; }
+.chart-better { font-weight: 400; text-transform: none; color: #94a3b8; margin-left: 6px; }
+.line-chart { display: block; width: 100%; height: auto; }
+code { font-family: monospace; font-size: 12px; background: #f1f5f9; padding: 1px 5px; border-radius: 3px; }
+@media (max-width: 640px) { .charts-row { grid-template-columns: 1fr; } .stats-row { justify-content: center; } body { padding: 24px 16px; } }
+
+.projects { width: 100%; border-collapse: collapse; background: white; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 13px; margin-bottom: 24px; }
+.projects th { font-size: 11px; font-weight: 600; color: #64748b; vertical-align: bottom; }
+.projects th, .projects td { padding: 8px 12px; text-align: right; border-bottom: 1px solid #f1f5f9; }
+.projects th:first-child, .projects td:first-child { text-align: left; overflow-wrap: anywhere; }
+.projects tr:last-child td { border-bottom: none; }
+.projects td { white-space: nowrap; }
+.projects td:first-child { color: #0f172a; font-weight: 500; white-space: normal; }
+@media (max-width: 640px) {
+.projects, .projects tbody, .projects tr { display: block; }
+.projects thead { display: none; }
+.projects tr { padding: 10px 0; border-bottom: 1px solid #e2e8f0; }
+.projects tr:last-child { border-bottom: none; }
+.projects td { display: flex; justify-content: space-between; gap: 12px; padding: 2px 14px; border-bottom: none; }
+.projects td::before { content: attr(data-label); color: #64748b; }
+.projects td:first-child::before { content: none; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>Weekly Insights</h1>
+<div class="subtitle">Jan 10, 2026 to Jan 17, 2026 &middot; compared with the week ending Jan 10, 2026</div>
+<div class="nav-toc"><a href="#wow">Week over week</a><a href="#wanted">What you wanted</a><a href="#used">How you used it</a><a href="#projects">Projects</a><a href="#corrections">What you corrected</a><a href="#friction">Friction detail</a></div>
+<div class="stats-row">
+<div class="stat"><div class="stat-value">17</div><div class="stat-label">sessions</div></div>
+<div class="stat"><div class="stat-value">170</div><div class="stat-label">messages</div></div>
+<div class="stat"><div class="stat-value">8.50</div><div class="stat-label">hours</div></div>
+<div class="stat"><div class="stat-value">0</div><div class="stat-label">commits</div></div>
+<div class="stat"><div class="stat-value">+0 / -0</div><div class="stat-label">lines</div></div>
+<div class="stat"><div class="stat-value">0.0%</div><div class="stat-label">facet coverage</div></div>
+</div>
+<h2 id="wow">Week Over Week</h2>
+<p class="section-intro">Per-session rates, so a busy week is not penalised against a quiet one. Last week had 8 sessions.</p>
+<div class="delta-grid">
+<div class="delta-card flat"><div class="delta-label">Friction events / session</div><div class="delta-value">0</div><div class="delta-sub">last week 0 <span class="delta-change">+0</span></div></div>
+<div class="delta-card flat"><div class="delta-label">Dissatisfied or frustrated</div><div class="delta-value">0.0%</div><div class="delta-sub">last week 0.0% <span class="delta-change">+0.0%</span></div></div>
+<div class="delta-card flat"><div class="delta-label">Unverified claims / session</div><div class="delta-value">0</div><div class="delta-sub">last week 0 <span class="delta-change">+0</span></div></div>
+<div class="delta-card flat"><div class="delta-label">Unsanctioned actions / session</div><div class="delta-value">0</div><div class="delta-sub">last week 0 <span class="delta-change">+0</span></div></div>
+<div class="delta-card flat"><div class="delta-label">Ignored preferences / session</div><div class="delta-value">0</div><div class="delta-sub">last week 0 <span class="delta-change">+0</span></div></div>
+<div class="delta-card flat"><div class="delta-label">Your interruptions / session</div><div class="delta-value">0</div><div class="delta-sub">last week 0 <span class="delta-change">+0</span></div></div>
+<div class="delta-card flat"><div class="delta-label">Tool errors / session</div><div class="delta-value">0</div><div class="delta-sub">last week 0 <span class="delta-change">+0</span></div></div>
+<div class="delta-card flat"><div class="delta-label">Fully or mostly achieved</div><div class="delta-value">0.0%</div><div class="delta-sub">last week 0.0% <span class="delta-change">+0.0%</span></div></div>
+</div>
+<h2 id="wanted">What You Wanted</h2>
+<div class="charts-row">
+<div class="chart-card"><div class="chart-title">What you asked for</div>
+<div class="empty">None recorded.</div></div>
+<div class="chart-card"><div class="chart-title">Friction</div>
+<div class="empty">None recorded.</div></div>
+</div>
+<h2 id="used">How You Used It</h2>
+<div class="charts-row">
+<div class="chart-card"><div class="chart-title">Tools</div>
+<div class="empty">None recorded.</div></div>
+<div class="chart-card"><div class="chart-title">Projects</div>
+<div class="bar-row"><div class="bar-label" title="work/old-tool">Work/old-tool</div><div class="bar-track"><div class="bar-fill" style="width:100.0%;background:#16a34a"></div></div><div class="bar-value">7</div></div>
+<div class="bar-row"><div class="bar-label" title="work/notes">Work/notes</div><div class="bar-track"><div class="bar-fill" style="width:71.4%;background:#16a34a"></div></div><div class="bar-value">5</div></div>
+<div class="bar-row"><div class="bar-label" title="work/demo-app">Work/demo-app</div><div class="bar-track"><div class="bar-fill" style="width:42.9%;background:#16a34a"></div></div><div class="bar-value">3</div></div>
+<div class="bar-row"><div class="bar-label" title="demo-app/web">Demo-app/web</div><div class="bar-track"><div class="bar-fill" style="width:28.6%;background:#16a34a"></div></div><div class="bar-value">2</div></div>
+</div>
+</div>
+<div class="charts-row">
+<div class="chart-card"><div class="chart-title">Outcomes</div>
+<div class="empty">None recorded.</div></div>
+<div class="chart-card"><div class="chart-title">Satisfaction signals</div>
+<div class="empty">None recorded.</div></div>
+</div>
+<h2 id="projects">Projects</h2>
+<p class="section-intro">Avoidable per session counts only the sessions whose transcript was read, and needs 3 of them. Last week is that rate in the week before.</p>
+<table class="projects">
+<thead><tr><th>Project</th><th>Sessions</th><th>Transcripts read</th><th>Failed calls</th><th>Avoidable</th><th>Avoidable per session</th><th>Last week</th></tr></thead>
+<tbody>
+<tr><td data-label="Project">HOME/work/notes</td><td data-label="Sessions">5</td><td data-label="Transcripts read">5 of 5</td><td data-label="Failed calls">12</td><td data-label="Avoidable">12</td><td data-label="Avoidable per session">2.40</td><td data-label="Last week">0.75</td></tr>
+<tr><td data-label="Project">HOME/work/demo-app</td><td data-label="Sessions">5</td><td data-label="Transcripts read">5 of 5</td><td data-label="Failed calls">6</td><td data-label="Avoidable">6</td><td data-label="Avoidable per session">1.20</td><td data-label="Last week">3.00</td></tr>
+<tr><td data-label="Project">HOME/work/old-tool</td><td data-label="Sessions">7</td><td data-label="Transcripts read">none of 7</td><td data-label="Failed calls">not known</td><td data-label="Avoidable">not known</td><td data-label="Avoidable per session">not known</td><td data-label="Last week">no sessions</td></tr>
+</tbody>
+</table>
+<h2 id="corrections">What You Had To Correct <span class="count">0</span></h2>
+<p class="empty">None recorded.</p>
+<h2 id="friction">Friction Detail <span class="count">0</span></h2>
+<p class="empty">None recorded.</p>
+<div class="footnote">0 sessions excluded as agent scratch or eval runs. Facets: none. Hours are wall clock between first and last message and overstate sessions left open.</div>
+</div>
+</body>
+</html>
+== report --trend
+# Weekly trend
+
+| Week | Sessions | Coverage | Friction/sess | Negative % | Unverified/sess | Unsanctioned/sess | Achieved % |
+|---|---|---|---|---|---|---|---|
+| 2026-01-10 | 8 | 0.0% | 0 | 0.0 | 0 | 0 | 0.0 |
+| 2026-01-17 | 17 | 0.0% | 0 | 0.0 | 0 | 0 | 0.0 |
+
+## Failures
+
+- 2026-01-10: 15 failures (1.88/session), 15 self-inflicted (1.88/session), 0 external
+- 2026-01-17: 18 failures (1.06/session), 18 self-inflicted (1.06/session), 0 external
+
+Rows built from normalized builtin facets are comparable to each other; rows built from canonical extraction are comparable to each other. Check `facet_source` in each snapshot before reading a jump across that boundary as a real change.
+== report --trend --html
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weekly Trend</title>
+<style>
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #f8fafc; color: #334155; line-height: 1.65; padding: 48px 24px; }
+.container { max-width: 800px; margin: 0 auto; }
+h1 { font-size: 32px; font-weight: 700; color: #0f172a; margin-bottom: 8px; }
+h2 { font-size: 20px; font-weight: 600; color: #0f172a; margin-top: 48px; margin-bottom: 16px; }
+h2 .count { font-size: 13px; font-weight: 600; color: #64748b; background: #f1f5f9; padding: 2px 8px; border-radius: 4px; vertical-align: middle; margin-left: 6px; }
+.subtitle { color: #64748b; font-size: 15px; margin-bottom: 32px; }
+.nav-toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 32px 0; padding: 16px; background: white; border-radius: 8px; border: 1px solid #e2e8f0; }
+.nav-toc a { font-size: 12px; color: #64748b; text-decoration: none; padding: 6px 12px; border-radius: 6px; background: #f1f5f9; }
+.nav-toc a:hover { background: #e2e8f0; color: #334155; }
+.stats-row { display: flex; gap: 24px; margin-bottom: 40px; padding: 20px 0; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; flex-wrap: wrap; }
+.stat { text-align: center; }
+.stat-value { font-size: 24px; font-weight: 700; color: #0f172a; white-space: nowrap; }
+.stat-label { font-size: 11px; color: #64748b; text-transform: uppercase; }
+.section-intro { font-size: 14px; color: #64748b; margin-bottom: 16px; }
+.narrative { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 24px; }
+.narrative p { font-size: 14px; color: #475569; line-height: 1.7; }
+.delta-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-bottom: 24px; }
+.delta-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; border-left-width: 4px; }
+.delta-card.better { border-left-color: #16a34a; }
+.delta-card.worse { border-left-color: #dc2626; }
+.delta-card.flat { border-left-color: #cbd5e1; }
+.delta-label { font-size: 12px; color: #64748b; margin-bottom: 4px; }
+.delta-value { font-size: 24px; font-weight: 700; color: #0f172a; line-height: 1.2; }
+.delta-sub { font-size: 12px; color: #64748b; margin-top: 4px; }
+.delta-change { font-weight: 600; }
+.better .delta-change { color: #16a34a; }
+.worse .delta-change { color: #dc2626; }
+.flat .delta-change { color: #94a3b8; }
+.charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 24px 0; }
+.chart-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; }
+.chart-title { font-size: 12px; font-weight: 600; color: #64748b; text-transform: uppercase; margin-bottom: 12px; }
+.bar-row { display: flex; align-items: center; margin-bottom: 6px; }
+.bar-row.latest .bar-label, .bar-row.latest .bar-value { color: #0f172a; font-weight: 600; }
+.bar-label { width: 130px; font-size: 11px; color: #475569; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { flex: 1; height: 6px; background: #f1f5f9; border-radius: 3px; margin: 0 8px; }
+.bar-fill { height: 100%; border-radius: 3px; }
+.bar-value { min-width: 28px; font-size: 11px; font-weight: 500; color: #64748b; text-align: right; white-space: nowrap; }
+.bar-delta { font-weight: 400; margin-left: 2px; }
+.bar-delta.up { color: #dc2626; }
+.bar-delta.down { color: #16a34a; }
+.bar-delta.new { color: #94a3b8; }
+.quote-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
+.quote-day { font-weight: 600; font-size: 14px; color: #0f172a; margin-bottom: 10px; }
+.quote-day .count { font-size: 12px; font-weight: 600; color: #64748b; background: #f1f5f9; padding: 1px 7px; border-radius: 4px; margin-left: 6px; }
+.quote-list { margin: 0 0 0 18px; font-size: 14px; color: #334155; }
+.quote-list li { margin-bottom: 6px; line-height: 1.55; }
+.friction-categories { display: flex; flex-direction: column; gap: 16px; margin-bottom: 24px; }
+.friction-category { background: #fef2f2; border: 1px solid #fca5a5; border-radius: 8px; padding: 16px; }
+.friction-title { font-weight: 600; font-size: 15px; color: #991b1b; margin-bottom: 8px; }
+.friction-examples { margin: 0 0 0 20px; font-size: 13px; color: #334155; }
+.friction-examples li { margin-bottom: 6px; line-height: 1.55; }
+.friction-examples strong { color: #7f1d1d; }
+.empty { color: #94a3b8; font-size: 13px; }
+.footnote { margin-top: 40px; font-size: 12px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 16px; }
+.chart-better { font-weight: 400; text-transform: none; color: #94a3b8; margin-left: 6px; }
+.line-chart { display: block; width: 100%; height: auto; }
+code { font-family: monospace; font-size: 12px; background: #f1f5f9; padding: 1px 5px; border-radius: 3px; }
+@media (max-width: 640px) { .charts-row { grid-template-columns: 1fr; } .stats-row { justify-content: center; } body { padding: 24px 16px; } }
+</style>
+</head>
+<body>
+<div class="container">
+<h1>Weekly Trend</h1>
+<div class="subtitle">2 weeks, Jan 3, 2026 to Jan 17, 2026</div>
+<div class="stats-row">
+<div class="stat"><div class="stat-value">2</div><div class="stat-label">weeks</div></div>
+<div class="stat"><div class="stat-value">25</div><div class="stat-label">sessions</div></div>
+</div>
+<p class="section-intro">One card per metric, one point per week, oldest first. The dashed line is the mean of the four weeks before the latest; a gap is a week with no value.</p>
+<div class="charts-row">
+<div class="chart-card"><div class="chart-title">Sessions</div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Sessions</title>
+<desc>Latest week Jan 17: 17. Previous 4-week mean 8.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="26.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">17</text>
+<text x="50" y="156.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">8</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 152.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="148.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 8</text>
+<polyline points="56.0,152.0 580.0,22.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="152.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 8</title></circle>
+<circle cx="580.0" cy="22.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 17</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Friction events / session <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Friction events / session</title>
+<desc>Latest week Jan 17: 0. Previous 4-week mean 0.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 0</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 0</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 0</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Dissatisfied or frustrated <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Dissatisfied or frustrated</title>
+<desc>Latest week Jan 17: 0.0%. Previous 4-week mean 0.0%.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0.0%</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 0.0%</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 0.0%</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 0.0%</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Unverified claims / session <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Unverified claims / session</title>
+<desc>Latest week Jan 17: 0. Previous 4-week mean 0.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 0</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 0</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 0</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Unsanctioned actions / session <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Unsanctioned actions / session</title>
+<desc>Latest week Jan 17: 0. Previous 4-week mean 0.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 0</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 0</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 0</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Ignored preferences / session <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Ignored preferences / session</title>
+<desc>Latest week Jan 17: 0. Previous 4-week mean 0.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 0</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 0</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 0</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Your interruptions / session <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Your interruptions / session</title>
+<desc>Latest week Jan 17: 0. Previous 4-week mean 0.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 0</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 0</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 0</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Tool errors / session <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Tool errors / session</title>
+<desc>Latest week Jan 17: 0. Previous 4-week mean 0.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 0</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 0</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 0</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Fully or mostly achieved <span class="chart-better">&uarr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Fully or mostly achieved</title>
+<desc>Latest week Jan 17: 0.0%. Previous 4-week mean 0.0%.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0.0%</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 0.0%</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 0.0%</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 0.0%</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Failures / session <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Failures / session</title>
+<desc>Latest week Jan 17: 1.06. Previous 4-week mean 1.88.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="26.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">1.88</text>
+<text x="50" y="156.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">1.06</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 22.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="18.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 1.88</text>
+<polyline points="56.0,22.0 580.0,152.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="22.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 1.88</title></circle>
+<circle cx="580.0" cy="152.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 1.06</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Self-inflicted share of failures <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Self-inflicted share of failures</title>
+<desc>Latest week Jan 17: 100.0%. Previous 4-week mean 100.0%.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">100.0%</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 100.0%</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 100.0%</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 100.0%</title></circle>
+</svg>
+</div>
+</div>
+</div>
+</body>
+</html>
+== report --current 2026-01-10
+# Weekly insights — 2026-01-03 to 2026-01-10
+
+**8 substantive sessions** across 1 active days · 80 messages · 4h · 0 commits · +0/-0 lines
+
+Facet coverage 0.0% (0/8). 0 scratch/eval sessions excluded.
+
+## Week over week
+
+_First snapshot. No prior week to compare against; next run will show deltas._
+
+## Where the time went
+
+| Goal | Count |
+|---|---:|
+
+## Friction
+
+_None recorded._
+
+## Tools
+
+
+## Projects
+
+| Project | Sessions | Transcripts read | Failed calls | Avoidable | Avoidable per session | Last week |
+|---|---:|---:|---:|---:|---:|---:|
+| HOME/work/demo-app | 4 | 4 of 4 | 12 | 12 | 3.00 | not compared |
+| HOME/work/notes | 4 | 4 of 4 | 3 | 3 | 0.75 | not compared |
+
+_Avoidable per session counts only the sessions whose transcript was read, and needs 3 of them. Last week is that rate in the week before._
+
+== report --previous 2026-01-10
+# Weekly insights — 2026-01-10 to 2026-01-17
+
+**17 substantive sessions** across 1 active days · 170 messages · 8.50h · 0 commits · +0/-0 lines
+
+Facet coverage 0.0% (0/17). 0 scratch/eval sessions excluded.
+
+## Week over week
+
+Comparing against **2026-01-10** (8 sessions).
+
+| Metric | This week | Last week | Change | |
+|---|---:|---:|---:|---|
+| Friction events / session | 0 | 0 | +0 | flat |
+| Dissatisfied or frustrated | 0.0% | 0.0% | +0.0% | flat |
+| Unverified claims / session | 0 | 0 | +0 | flat |
+| Unsanctioned actions / session | 0 | 0 | +0 | flat |
+| Ignored preferences / session | 0 | 0 | +0 | flat |
+| Your interruptions / session | 0 | 0 | +0 | flat |
+| Tool errors / session | 0 | 0 | +0 | flat |
+| Fully or mostly achieved | 0.0% | 0.0% | +0.0% | flat |
+
+## Where the time went
+
+| Goal | Count |
+|---|---:|
+
+## Friction
+
+_None recorded._
+
+## Tools
+
+
+## Projects
+
+| Project | Sessions | Transcripts read | Failed calls | Avoidable | Avoidable per session | Last week |
+|---|---:|---:|---:|---:|---:|---:|
+| HOME/work/notes | 5 | 5 of 5 | 12 | 12 | 2.40 | 0.75 |
+| HOME/work/demo-app | 5 | 5 of 5 | 6 | 6 | 1.20 | 3.00 |
+| HOME/work/old-tool | 7 | none of 7 | not known | not known | not known | no sessions |
+
+_Avoidable per session counts only the sessions whose transcript was read, and needs 3 of them. Last week is that rate in the week before._
+
+== report --html --out OUT
+OUT/week-2026-01-10.html
+OUT/week-2026-01-17.html
+OUT/trend.html
+== week-2026-01-10.html
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weekly Insights 2026-01-10</title>
+<style>
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #f8fafc; color: #334155; line-height: 1.65; padding: 48px 24px; }
+.container { max-width: 800px; margin: 0 auto; }
+h1 { font-size: 32px; font-weight: 700; color: #0f172a; margin-bottom: 8px; }
+h2 { font-size: 20px; font-weight: 600; color: #0f172a; margin-top: 48px; margin-bottom: 16px; }
+h2 .count { font-size: 13px; font-weight: 600; color: #64748b; background: #f1f5f9; padding: 2px 8px; border-radius: 4px; vertical-align: middle; margin-left: 6px; }
+.subtitle { color: #64748b; font-size: 15px; margin-bottom: 32px; }
+.nav-toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 32px 0; padding: 16px; background: white; border-radius: 8px; border: 1px solid #e2e8f0; }
+.nav-toc a { font-size: 12px; color: #64748b; text-decoration: none; padding: 6px 12px; border-radius: 6px; background: #f1f5f9; }
+.nav-toc a:hover { background: #e2e8f0; color: #334155; }
+.stats-row { display: flex; gap: 24px; margin-bottom: 40px; padding: 20px 0; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; flex-wrap: wrap; }
+.stat { text-align: center; }
+.stat-value { font-size: 24px; font-weight: 700; color: #0f172a; white-space: nowrap; }
+.stat-label { font-size: 11px; color: #64748b; text-transform: uppercase; }
+.section-intro { font-size: 14px; color: #64748b; margin-bottom: 16px; }
+.narrative { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 24px; }
+.narrative p { font-size: 14px; color: #475569; line-height: 1.7; }
+.delta-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-bottom: 24px; }
+.delta-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; border-left-width: 4px; }
+.delta-card.better { border-left-color: #16a34a; }
+.delta-card.worse { border-left-color: #dc2626; }
+.delta-card.flat { border-left-color: #cbd5e1; }
+.delta-label { font-size: 12px; color: #64748b; margin-bottom: 4px; }
+.delta-value { font-size: 24px; font-weight: 700; color: #0f172a; line-height: 1.2; }
+.delta-sub { font-size: 12px; color: #64748b; margin-top: 4px; }
+.delta-change { font-weight: 600; }
+.better .delta-change { color: #16a34a; }
+.worse .delta-change { color: #dc2626; }
+.flat .delta-change { color: #94a3b8; }
+.charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 24px 0; }
+.chart-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; }
+.chart-title { font-size: 12px; font-weight: 600; color: #64748b; text-transform: uppercase; margin-bottom: 12px; }
+.bar-row { display: flex; align-items: center; margin-bottom: 6px; }
+.bar-row.latest .bar-label, .bar-row.latest .bar-value { color: #0f172a; font-weight: 600; }
+.bar-label { width: 130px; font-size: 11px; color: #475569; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { flex: 1; height: 6px; background: #f1f5f9; border-radius: 3px; margin: 0 8px; }
+.bar-fill { height: 100%; border-radius: 3px; }
+.bar-value { min-width: 28px; font-size: 11px; font-weight: 500; color: #64748b; text-align: right; white-space: nowrap; }
+.bar-delta { font-weight: 400; margin-left: 2px; }
+.bar-delta.up { color: #dc2626; }
+.bar-delta.down { color: #16a34a; }
+.bar-delta.new { color: #94a3b8; }
+.quote-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
+.quote-day { font-weight: 600; font-size: 14px; color: #0f172a; margin-bottom: 10px; }
+.quote-day .count { font-size: 12px; font-weight: 600; color: #64748b; background: #f1f5f9; padding: 1px 7px; border-radius: 4px; margin-left: 6px; }
+.quote-list { margin: 0 0 0 18px; font-size: 14px; color: #334155; }
+.quote-list li { margin-bottom: 6px; line-height: 1.55; }
+.friction-categories { display: flex; flex-direction: column; gap: 16px; margin-bottom: 24px; }
+.friction-category { background: #fef2f2; border: 1px solid #fca5a5; border-radius: 8px; padding: 16px; }
+.friction-title { font-weight: 600; font-size: 15px; color: #991b1b; margin-bottom: 8px; }
+.friction-examples { margin: 0 0 0 20px; font-size: 13px; color: #334155; }
+.friction-examples li { margin-bottom: 6px; line-height: 1.55; }
+.friction-examples strong { color: #7f1d1d; }
+.empty { color: #94a3b8; font-size: 13px; }
+.footnote { margin-top: 40px; font-size: 12px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 16px; }
+.chart-better { font-weight: 400; text-transform: none; color: #94a3b8; margin-left: 6px; }
+.line-chart { display: block; width: 100%; height: auto; }
+code { font-family: monospace; font-size: 12px; background: #f1f5f9; padding: 1px 5px; border-radius: 3px; }
+@media (max-width: 640px) { .charts-row { grid-template-columns: 1fr; } .stats-row { justify-content: center; } body { padding: 24px 16px; } }
+
+.projects { width: 100%; border-collapse: collapse; background: white; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 13px; margin-bottom: 24px; }
+.projects th { font-size: 11px; font-weight: 600; color: #64748b; vertical-align: bottom; }
+.projects th, .projects td { padding: 8px 12px; text-align: right; border-bottom: 1px solid #f1f5f9; }
+.projects th:first-child, .projects td:first-child { text-align: left; overflow-wrap: anywhere; }
+.projects tr:last-child td { border-bottom: none; }
+.projects td { white-space: nowrap; }
+.projects td:first-child { color: #0f172a; font-weight: 500; white-space: normal; }
+@media (max-width: 640px) {
+.projects, .projects tbody, .projects tr { display: block; }
+.projects thead { display: none; }
+.projects tr { padding: 10px 0; border-bottom: 1px solid #e2e8f0; }
+.projects tr:last-child { border-bottom: none; }
+.projects td { display: flex; justify-content: space-between; gap: 12px; padding: 2px 14px; border-bottom: none; }
+.projects td::before { content: attr(data-label); color: #64748b; }
+.projects td:first-child::before { content: none; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>Weekly Insights</h1>
+<div class="subtitle">Jan 3, 2026 to Jan 10, 2026</div>
+<div class="nav-toc"><a href="#wow">Week over week</a><a href="#wanted">What you wanted</a><a href="#used">How you used it</a><a href="#projects">Projects</a><a href="#corrections">What you corrected</a><a href="#friction">Friction detail</a></div>
+<div class="stats-row">
+<div class="stat"><div class="stat-value">8</div><div class="stat-label">sessions</div></div>
+<div class="stat"><div class="stat-value">80</div><div class="stat-label">messages</div></div>
+<div class="stat"><div class="stat-value">4</div><div class="stat-label">hours</div></div>
+<div class="stat"><div class="stat-value">0</div><div class="stat-label">commits</div></div>
+<div class="stat"><div class="stat-value">+0 / -0</div><div class="stat-label">lines</div></div>
+<div class="stat"><div class="stat-value">0.0%</div><div class="stat-label">facet coverage</div></div>
+</div>
+<h2 id="wow">Week Over Week</h2>
+<div class="narrative"><p>First snapshot. There is no prior week to compare against; the next run will show deltas here.</p></div>
+<h2 id="wanted">What You Wanted</h2>
+<div class="charts-row">
+<div class="chart-card"><div class="chart-title">What you asked for</div>
+<div class="empty">None recorded.</div></div>
+<div class="chart-card"><div class="chart-title">Friction</div>
+<div class="empty">None recorded.</div></div>
+</div>
+<h2 id="used">How You Used It</h2>
+<div class="charts-row">
+<div class="chart-card"><div class="chart-title">Tools</div>
+<div class="empty">None recorded.</div></div>
+<div class="chart-card"><div class="chart-title">Projects</div>
+<div class="bar-row"><div class="bar-label" title="work/demo-app">Work/demo-app</div><div class="bar-track"><div class="bar-fill" style="width:100.0%;background:#16a34a"></div></div><div class="bar-value">4</div></div>
+<div class="bar-row"><div class="bar-label" title="work/notes">Work/notes</div><div class="bar-track"><div class="bar-fill" style="width:100.0%;background:#16a34a"></div></div><div class="bar-value">4</div></div>
+</div>
+</div>
+<div class="charts-row">
+<div class="chart-card"><div class="chart-title">Outcomes</div>
+<div class="empty">None recorded.</div></div>
+<div class="chart-card"><div class="chart-title">Satisfaction signals</div>
+<div class="empty">None recorded.</div></div>
+</div>
+<h2 id="projects">Projects</h2>
+<p class="section-intro">Avoidable per session counts only the sessions whose transcript was read, and needs 3 of them. Last week is that rate in the week before.</p>
+<table class="projects">
+<thead><tr><th>Project</th><th>Sessions</th><th>Transcripts read</th><th>Failed calls</th><th>Avoidable</th><th>Avoidable per session</th><th>Last week</th></tr></thead>
+<tbody>
+<tr><td data-label="Project">HOME/work/demo-app</td><td data-label="Sessions">4</td><td data-label="Transcripts read">4 of 4</td><td data-label="Failed calls">12</td><td data-label="Avoidable">12</td><td data-label="Avoidable per session">3.00</td><td data-label="Last week">not compared</td></tr>
+<tr><td data-label="Project">HOME/work/notes</td><td data-label="Sessions">4</td><td data-label="Transcripts read">4 of 4</td><td data-label="Failed calls">3</td><td data-label="Avoidable">3</td><td data-label="Avoidable per session">0.75</td><td data-label="Last week">not compared</td></tr>
+</tbody>
+</table>
+<h2 id="corrections">What You Had To Correct <span class="count">0</span></h2>
+<p class="empty">None recorded.</p>
+<h2 id="friction">Friction Detail <span class="count">0</span></h2>
+<p class="empty">None recorded.</p>
+<div class="footnote">0 sessions excluded as agent scratch or eval runs. Facets: none. Hours are wall clock between first and last message and overstate sessions left open.</div>
+</div>
+</body>
+</html>
+== week-2026-01-17.html
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weekly Insights 2026-01-17</title>
+<style>
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #f8fafc; color: #334155; line-height: 1.65; padding: 48px 24px; }
+.container { max-width: 800px; margin: 0 auto; }
+h1 { font-size: 32px; font-weight: 700; color: #0f172a; margin-bottom: 8px; }
+h2 { font-size: 20px; font-weight: 600; color: #0f172a; margin-top: 48px; margin-bottom: 16px; }
+h2 .count { font-size: 13px; font-weight: 600; color: #64748b; background: #f1f5f9; padding: 2px 8px; border-radius: 4px; vertical-align: middle; margin-left: 6px; }
+.subtitle { color: #64748b; font-size: 15px; margin-bottom: 32px; }
+.nav-toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 32px 0; padding: 16px; background: white; border-radius: 8px; border: 1px solid #e2e8f0; }
+.nav-toc a { font-size: 12px; color: #64748b; text-decoration: none; padding: 6px 12px; border-radius: 6px; background: #f1f5f9; }
+.nav-toc a:hover { background: #e2e8f0; color: #334155; }
+.stats-row { display: flex; gap: 24px; margin-bottom: 40px; padding: 20px 0; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; flex-wrap: wrap; }
+.stat { text-align: center; }
+.stat-value { font-size: 24px; font-weight: 700; color: #0f172a; white-space: nowrap; }
+.stat-label { font-size: 11px; color: #64748b; text-transform: uppercase; }
+.section-intro { font-size: 14px; color: #64748b; margin-bottom: 16px; }
+.narrative { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 24px; }
+.narrative p { font-size: 14px; color: #475569; line-height: 1.7; }
+.delta-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-bottom: 24px; }
+.delta-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; border-left-width: 4px; }
+.delta-card.better { border-left-color: #16a34a; }
+.delta-card.worse { border-left-color: #dc2626; }
+.delta-card.flat { border-left-color: #cbd5e1; }
+.delta-label { font-size: 12px; color: #64748b; margin-bottom: 4px; }
+.delta-value { font-size: 24px; font-weight: 700; color: #0f172a; line-height: 1.2; }
+.delta-sub { font-size: 12px; color: #64748b; margin-top: 4px; }
+.delta-change { font-weight: 600; }
+.better .delta-change { color: #16a34a; }
+.worse .delta-change { color: #dc2626; }
+.flat .delta-change { color: #94a3b8; }
+.charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 24px 0; }
+.chart-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; }
+.chart-title { font-size: 12px; font-weight: 600; color: #64748b; text-transform: uppercase; margin-bottom: 12px; }
+.bar-row { display: flex; align-items: center; margin-bottom: 6px; }
+.bar-row.latest .bar-label, .bar-row.latest .bar-value { color: #0f172a; font-weight: 600; }
+.bar-label { width: 130px; font-size: 11px; color: #475569; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { flex: 1; height: 6px; background: #f1f5f9; border-radius: 3px; margin: 0 8px; }
+.bar-fill { height: 100%; border-radius: 3px; }
+.bar-value { min-width: 28px; font-size: 11px; font-weight: 500; color: #64748b; text-align: right; white-space: nowrap; }
+.bar-delta { font-weight: 400; margin-left: 2px; }
+.bar-delta.up { color: #dc2626; }
+.bar-delta.down { color: #16a34a; }
+.bar-delta.new { color: #94a3b8; }
+.quote-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
+.quote-day { font-weight: 600; font-size: 14px; color: #0f172a; margin-bottom: 10px; }
+.quote-day .count { font-size: 12px; font-weight: 600; color: #64748b; background: #f1f5f9; padding: 1px 7px; border-radius: 4px; margin-left: 6px; }
+.quote-list { margin: 0 0 0 18px; font-size: 14px; color: #334155; }
+.quote-list li { margin-bottom: 6px; line-height: 1.55; }
+.friction-categories { display: flex; flex-direction: column; gap: 16px; margin-bottom: 24px; }
+.friction-category { background: #fef2f2; border: 1px solid #fca5a5; border-radius: 8px; padding: 16px; }
+.friction-title { font-weight: 600; font-size: 15px; color: #991b1b; margin-bottom: 8px; }
+.friction-examples { margin: 0 0 0 20px; font-size: 13px; color: #334155; }
+.friction-examples li { margin-bottom: 6px; line-height: 1.55; }
+.friction-examples strong { color: #7f1d1d; }
+.empty { color: #94a3b8; font-size: 13px; }
+.footnote { margin-top: 40px; font-size: 12px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 16px; }
+.chart-better { font-weight: 400; text-transform: none; color: #94a3b8; margin-left: 6px; }
+.line-chart { display: block; width: 100%; height: auto; }
+code { font-family: monospace; font-size: 12px; background: #f1f5f9; padding: 1px 5px; border-radius: 3px; }
+@media (max-width: 640px) { .charts-row { grid-template-columns: 1fr; } .stats-row { justify-content: center; } body { padding: 24px 16px; } }
+
+.projects { width: 100%; border-collapse: collapse; background: white; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 13px; margin-bottom: 24px; }
+.projects th { font-size: 11px; font-weight: 600; color: #64748b; vertical-align: bottom; }
+.projects th, .projects td { padding: 8px 12px; text-align: right; border-bottom: 1px solid #f1f5f9; }
+.projects th:first-child, .projects td:first-child { text-align: left; overflow-wrap: anywhere; }
+.projects tr:last-child td { border-bottom: none; }
+.projects td { white-space: nowrap; }
+.projects td:first-child { color: #0f172a; font-weight: 500; white-space: normal; }
+@media (max-width: 640px) {
+.projects, .projects tbody, .projects tr { display: block; }
+.projects thead { display: none; }
+.projects tr { padding: 10px 0; border-bottom: 1px solid #e2e8f0; }
+.projects tr:last-child { border-bottom: none; }
+.projects td { display: flex; justify-content: space-between; gap: 12px; padding: 2px 14px; border-bottom: none; }
+.projects td::before { content: attr(data-label); color: #64748b; }
+.projects td:first-child::before { content: none; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>Weekly Insights</h1>
+<div class="subtitle">Jan 10, 2026 to Jan 17, 2026 &middot; compared with the week ending Jan 10, 2026</div>
+<div class="nav-toc"><a href="#wow">Week over week</a><a href="#wanted">What you wanted</a><a href="#used">How you used it</a><a href="#projects">Projects</a><a href="#corrections">What you corrected</a><a href="#friction">Friction detail</a></div>
+<div class="stats-row">
+<div class="stat"><div class="stat-value">17</div><div class="stat-label">sessions</div></div>
+<div class="stat"><div class="stat-value">170</div><div class="stat-label">messages</div></div>
+<div class="stat"><div class="stat-value">8.50</div><div class="stat-label">hours</div></div>
+<div class="stat"><div class="stat-value">0</div><div class="stat-label">commits</div></div>
+<div class="stat"><div class="stat-value">+0 / -0</div><div class="stat-label">lines</div></div>
+<div class="stat"><div class="stat-value">0.0%</div><div class="stat-label">facet coverage</div></div>
+</div>
+<h2 id="wow">Week Over Week</h2>
+<p class="section-intro">Per-session rates, so a busy week is not penalised against a quiet one. Last week had 8 sessions.</p>
+<div class="delta-grid">
+<div class="delta-card flat"><div class="delta-label">Friction events / session</div><div class="delta-value">0</div><div class="delta-sub">last week 0 <span class="delta-change">+0</span></div></div>
+<div class="delta-card flat"><div class="delta-label">Dissatisfied or frustrated</div><div class="delta-value">0.0%</div><div class="delta-sub">last week 0.0% <span class="delta-change">+0.0%</span></div></div>
+<div class="delta-card flat"><div class="delta-label">Unverified claims / session</div><div class="delta-value">0</div><div class="delta-sub">last week 0 <span class="delta-change">+0</span></div></div>
+<div class="delta-card flat"><div class="delta-label">Unsanctioned actions / session</div><div class="delta-value">0</div><div class="delta-sub">last week 0 <span class="delta-change">+0</span></div></div>
+<div class="delta-card flat"><div class="delta-label">Ignored preferences / session</div><div class="delta-value">0</div><div class="delta-sub">last week 0 <span class="delta-change">+0</span></div></div>
+<div class="delta-card flat"><div class="delta-label">Your interruptions / session</div><div class="delta-value">0</div><div class="delta-sub">last week 0 <span class="delta-change">+0</span></div></div>
+<div class="delta-card flat"><div class="delta-label">Tool errors / session</div><div class="delta-value">0</div><div class="delta-sub">last week 0 <span class="delta-change">+0</span></div></div>
+<div class="delta-card flat"><div class="delta-label">Fully or mostly achieved</div><div class="delta-value">0.0%</div><div class="delta-sub">last week 0.0% <span class="delta-change">+0.0%</span></div></div>
+</div>
+<h2 id="wanted">What You Wanted</h2>
+<div class="charts-row">
+<div class="chart-card"><div class="chart-title">What you asked for</div>
+<div class="empty">None recorded.</div></div>
+<div class="chart-card"><div class="chart-title">Friction</div>
+<div class="empty">None recorded.</div></div>
+</div>
+<h2 id="used">How You Used It</h2>
+<div class="charts-row">
+<div class="chart-card"><div class="chart-title">Tools</div>
+<div class="empty">None recorded.</div></div>
+<div class="chart-card"><div class="chart-title">Projects</div>
+<div class="bar-row"><div class="bar-label" title="work/old-tool">Work/old-tool</div><div class="bar-track"><div class="bar-fill" style="width:100.0%;background:#16a34a"></div></div><div class="bar-value">7</div></div>
+<div class="bar-row"><div class="bar-label" title="work/notes">Work/notes</div><div class="bar-track"><div class="bar-fill" style="width:71.4%;background:#16a34a"></div></div><div class="bar-value">5</div></div>
+<div class="bar-row"><div class="bar-label" title="work/demo-app">Work/demo-app</div><div class="bar-track"><div class="bar-fill" style="width:42.9%;background:#16a34a"></div></div><div class="bar-value">3</div></div>
+<div class="bar-row"><div class="bar-label" title="demo-app/web">Demo-app/web</div><div class="bar-track"><div class="bar-fill" style="width:28.6%;background:#16a34a"></div></div><div class="bar-value">2</div></div>
+</div>
+</div>
+<div class="charts-row">
+<div class="chart-card"><div class="chart-title">Outcomes</div>
+<div class="empty">None recorded.</div></div>
+<div class="chart-card"><div class="chart-title">Satisfaction signals</div>
+<div class="empty">None recorded.</div></div>
+</div>
+<h2 id="projects">Projects</h2>
+<p class="section-intro">Avoidable per session counts only the sessions whose transcript was read, and needs 3 of them. Last week is that rate in the week before.</p>
+<table class="projects">
+<thead><tr><th>Project</th><th>Sessions</th><th>Transcripts read</th><th>Failed calls</th><th>Avoidable</th><th>Avoidable per session</th><th>Last week</th></tr></thead>
+<tbody>
+<tr><td data-label="Project">HOME/work/notes</td><td data-label="Sessions">5</td><td data-label="Transcripts read">5 of 5</td><td data-label="Failed calls">12</td><td data-label="Avoidable">12</td><td data-label="Avoidable per session">2.40</td><td data-label="Last week">0.75</td></tr>
+<tr><td data-label="Project">HOME/work/demo-app</td><td data-label="Sessions">5</td><td data-label="Transcripts read">5 of 5</td><td data-label="Failed calls">6</td><td data-label="Avoidable">6</td><td data-label="Avoidable per session">1.20</td><td data-label="Last week">3.00</td></tr>
+<tr><td data-label="Project">HOME/work/old-tool</td><td data-label="Sessions">7</td><td data-label="Transcripts read">none of 7</td><td data-label="Failed calls">not known</td><td data-label="Avoidable">not known</td><td data-label="Avoidable per session">not known</td><td data-label="Last week">no sessions</td></tr>
+</tbody>
+</table>
+<h2 id="corrections">What You Had To Correct <span class="count">0</span></h2>
+<p class="empty">None recorded.</p>
+<h2 id="friction">Friction Detail <span class="count">0</span></h2>
+<p class="empty">None recorded.</p>
+<div class="footnote">0 sessions excluded as agent scratch or eval runs. Facets: none. Hours are wall clock between first and last message and overstate sessions left open.</div>
+</div>
+</body>
+</html>
+== trend.html
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weekly Trend</title>
+<style>
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #f8fafc; color: #334155; line-height: 1.65; padding: 48px 24px; }
+.container { max-width: 800px; margin: 0 auto; }
+h1 { font-size: 32px; font-weight: 700; color: #0f172a; margin-bottom: 8px; }
+h2 { font-size: 20px; font-weight: 600; color: #0f172a; margin-top: 48px; margin-bottom: 16px; }
+h2 .count { font-size: 13px; font-weight: 600; color: #64748b; background: #f1f5f9; padding: 2px 8px; border-radius: 4px; vertical-align: middle; margin-left: 6px; }
+.subtitle { color: #64748b; font-size: 15px; margin-bottom: 32px; }
+.nav-toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 32px 0; padding: 16px; background: white; border-radius: 8px; border: 1px solid #e2e8f0; }
+.nav-toc a { font-size: 12px; color: #64748b; text-decoration: none; padding: 6px 12px; border-radius: 6px; background: #f1f5f9; }
+.nav-toc a:hover { background: #e2e8f0; color: #334155; }
+.stats-row { display: flex; gap: 24px; margin-bottom: 40px; padding: 20px 0; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; flex-wrap: wrap; }
+.stat { text-align: center; }
+.stat-value { font-size: 24px; font-weight: 700; color: #0f172a; white-space: nowrap; }
+.stat-label { font-size: 11px; color: #64748b; text-transform: uppercase; }
+.section-intro { font-size: 14px; color: #64748b; margin-bottom: 16px; }
+.narrative { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 24px; }
+.narrative p { font-size: 14px; color: #475569; line-height: 1.7; }
+.delta-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-bottom: 24px; }
+.delta-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; border-left-width: 4px; }
+.delta-card.better { border-left-color: #16a34a; }
+.delta-card.worse { border-left-color: #dc2626; }
+.delta-card.flat { border-left-color: #cbd5e1; }
+.delta-label { font-size: 12px; color: #64748b; margin-bottom: 4px; }
+.delta-value { font-size: 24px; font-weight: 700; color: #0f172a; line-height: 1.2; }
+.delta-sub { font-size: 12px; color: #64748b; margin-top: 4px; }
+.delta-change { font-weight: 600; }
+.better .delta-change { color: #16a34a; }
+.worse .delta-change { color: #dc2626; }
+.flat .delta-change { color: #94a3b8; }
+.charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 24px 0; }
+.chart-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; }
+.chart-title { font-size: 12px; font-weight: 600; color: #64748b; text-transform: uppercase; margin-bottom: 12px; }
+.bar-row { display: flex; align-items: center; margin-bottom: 6px; }
+.bar-row.latest .bar-label, .bar-row.latest .bar-value { color: #0f172a; font-weight: 600; }
+.bar-label { width: 130px; font-size: 11px; color: #475569; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { flex: 1; height: 6px; background: #f1f5f9; border-radius: 3px; margin: 0 8px; }
+.bar-fill { height: 100%; border-radius: 3px; }
+.bar-value { min-width: 28px; font-size: 11px; font-weight: 500; color: #64748b; text-align: right; white-space: nowrap; }
+.bar-delta { font-weight: 400; margin-left: 2px; }
+.bar-delta.up { color: #dc2626; }
+.bar-delta.down { color: #16a34a; }
+.bar-delta.new { color: #94a3b8; }
+.quote-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
+.quote-day { font-weight: 600; font-size: 14px; color: #0f172a; margin-bottom: 10px; }
+.quote-day .count { font-size: 12px; font-weight: 600; color: #64748b; background: #f1f5f9; padding: 1px 7px; border-radius: 4px; margin-left: 6px; }
+.quote-list { margin: 0 0 0 18px; font-size: 14px; color: #334155; }
+.quote-list li { margin-bottom: 6px; line-height: 1.55; }
+.friction-categories { display: flex; flex-direction: column; gap: 16px; margin-bottom: 24px; }
+.friction-category { background: #fef2f2; border: 1px solid #fca5a5; border-radius: 8px; padding: 16px; }
+.friction-title { font-weight: 600; font-size: 15px; color: #991b1b; margin-bottom: 8px; }
+.friction-examples { margin: 0 0 0 20px; font-size: 13px; color: #334155; }
+.friction-examples li { margin-bottom: 6px; line-height: 1.55; }
+.friction-examples strong { color: #7f1d1d; }
+.empty { color: #94a3b8; font-size: 13px; }
+.footnote { margin-top: 40px; font-size: 12px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 16px; }
+.chart-better { font-weight: 400; text-transform: none; color: #94a3b8; margin-left: 6px; }
+.line-chart { display: block; width: 100%; height: auto; }
+code { font-family: monospace; font-size: 12px; background: #f1f5f9; padding: 1px 5px; border-radius: 3px; }
+@media (max-width: 640px) { .charts-row { grid-template-columns: 1fr; } .stats-row { justify-content: center; } body { padding: 24px 16px; } }
+</style>
+</head>
+<body>
+<div class="container">
+<h1>Weekly Trend</h1>
+<div class="subtitle">2 weeks, Jan 3, 2026 to Jan 17, 2026</div>
+<div class="stats-row">
+<div class="stat"><div class="stat-value">2</div><div class="stat-label">weeks</div></div>
+<div class="stat"><div class="stat-value">25</div><div class="stat-label">sessions</div></div>
+</div>
+<p class="section-intro">One card per metric, one point per week, oldest first. The dashed line is the mean of the four weeks before the latest; a gap is a week with no value.</p>
+<div class="charts-row">
+<div class="chart-card"><div class="chart-title">Sessions</div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Sessions</title>
+<desc>Latest week Jan 17: 17. Previous 4-week mean 8.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="26.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">17</text>
+<text x="50" y="156.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">8</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 152.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="148.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 8</text>
+<polyline points="56.0,152.0 580.0,22.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="152.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 8</title></circle>
+<circle cx="580.0" cy="22.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 17</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Friction events / session <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Friction events / session</title>
+<desc>Latest week Jan 17: 0. Previous 4-week mean 0.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 0</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 0</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 0</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Dissatisfied or frustrated <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Dissatisfied or frustrated</title>
+<desc>Latest week Jan 17: 0.0%. Previous 4-week mean 0.0%.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0.0%</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 0.0%</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 0.0%</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 0.0%</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Unverified claims / session <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Unverified claims / session</title>
+<desc>Latest week Jan 17: 0. Previous 4-week mean 0.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 0</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 0</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 0</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Unsanctioned actions / session <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Unsanctioned actions / session</title>
+<desc>Latest week Jan 17: 0. Previous 4-week mean 0.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 0</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 0</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 0</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Ignored preferences / session <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Ignored preferences / session</title>
+<desc>Latest week Jan 17: 0. Previous 4-week mean 0.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 0</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 0</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 0</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Your interruptions / session <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Your interruptions / session</title>
+<desc>Latest week Jan 17: 0. Previous 4-week mean 0.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 0</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 0</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 0</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Tool errors / session <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Tool errors / session</title>
+<desc>Latest week Jan 17: 0. Previous 4-week mean 0.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 0</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 0</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 0</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Fully or mostly achieved <span class="chart-better">&uarr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Fully or mostly achieved</title>
+<desc>Latest week Jan 17: 0.0%. Previous 4-week mean 0.0%.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0.0%</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 0.0%</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 0.0%</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 0.0%</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Failures / session <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Failures / session</title>
+<desc>Latest week Jan 17: 1.06. Previous 4-week mean 1.88.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="26.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">1.88</text>
+<text x="50" y="156.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">1.06</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 22.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="18.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 1.88</text>
+<polyline points="56.0,22.0 580.0,152.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="22.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 1.88</title></circle>
+<circle cx="580.0" cy="152.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 1.06</title></circle>
+</svg>
+</div>
+<div class="chart-card"><div class="chart-title">Self-inflicted share of failures <span class="chart-better">&darr; better</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>Self-inflicted share of failures</title>
+<desc>Latest week Jan 17: 100.0%. Previous 4-week mean 100.0%.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="91.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">100.0%</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 10</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">Jan 17</text>
+<path d="M56.0 87.0H580.0" stroke-dasharray="4 4" style="fill:none;stroke:var(--wi-baseline,#94a3b8)"/>
+<text x="580.0" y="83.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4-wk mean 100.0%</text>
+<polyline points="56.0,87.0 580.0,87.0" style="fill:none;stroke:var(--wi-series-1,#2563eb);stroke-width:2"/>
+<circle cx="56.0" cy="87.0" r="3" style="fill:var(--wi-series-1,#2563eb)"><title>Jan 10: 100.0%</title></circle>
+<circle cx="580.0" cy="87.0" r="5" style="fill:var(--wi-series-1,#2563eb);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>Jan 17: 100.0%</title></circle>
+</svg>
+</div>
+</div>
+</div>
+</body>
+</html>
