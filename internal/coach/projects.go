@@ -204,6 +204,13 @@ type ProjectsPage struct {
 	Flags string
 	// NotRanked and NotChecked say why that half of the page is missing.
 	NotRanked, NotChecked string
+	// History is, by project, the markup of that project over every saved
+	// week. It stands where the project's last windows would, and comes
+	// finished from the caller: nothing in it is escaped again. HistoryHead is
+	// the markup its styles need in the head, and HistoryNote the text that
+	// explains it, said once.
+	History                  map[string]string
+	HistoryHead, HistoryNote string
 }
 
 // ProjectsHTML is the projects page of the week bundle. Every project of the
@@ -212,7 +219,11 @@ type ProjectsPage struct {
 // directory follow, those with a regressed or removed one first.
 func ProjectsHTML(p ProjectsPage) string {
 	var b strings.Builder
-	writeHead(&b, p.Title, projectsHead)
+	head := projectsHead
+	if len(p.History) > 0 {
+		head += p.HistoryHead
+	}
+	writeHead(&b, p.Title, head)
 	if p.NotRanked != "" {
 		fmt.Fprintf(&b, "<p class=\"failed\">The projects could not be ranked, so only applied fixes are shown: %s</p>\n", text(p.NotRanked))
 	}
@@ -227,6 +238,9 @@ func ProjectsHTML(p ProjectsPage) string {
 		b.WriteString("<p>Most avoidable failures per session first. Nothing here is saved or applied: run a project's command first, " +
 			"which saves its proposals, then <code>weekly-insights coach apply --project DIR ID</code> with an ID it prints. " +
 			"That shows the change, and <code>--write</code> makes it.</p>\n")
+		if len(p.History) > 0 {
+			fmt.Fprintf(&b, "<p class=\"muted\">The charts and the table of a project are every week saved for it. %s</p>\n", text(p.HistoryNote))
+		}
 	}
 	if len(p.Projects) == 0 && p.Outside == "" && p.NotRanked == "" {
 		b.WriteString("<p class=\"muted\">No sessions in this window.</p>\n")
@@ -247,7 +261,7 @@ func ProjectsHTML(p ProjectsPage) string {
 			unranked = true
 			fmt.Fprintf(&b, "<h2 class=\"group\">Too few sessions read to rank (fewer than %d)</h2>\n", p.MinRanked)
 		}
-		writeProject(&b, r, byProject[i], p.Flags)
+		writeProject(&b, r, byProject[i], p.Flags, p.History[r.Project])
 	}
 	if len(rest) > 0 && len(p.Projects) > 0 {
 		b.WriteString("<h2 class=\"group\">Fixes applied in other directories</h2>\n")
@@ -284,11 +298,12 @@ h2.group{margin-top:2.5rem;border-top:1px solid #d0d5dd;padding-top:1rem;color:#
 
 // writeProject is one project of the window: its numbers, the first proposal,
 // the fixes applied in it and the command that shows and saves the rest.
-func writeProject(b *strings.Builder, r ProjectRow, checked []ProjectSection, flags string) {
+// history, when there is one, stands in place of the last windows.
+func writeProject(b *strings.Builder, r ProjectRow, checked []ProjectSection, flags, history string) {
 	fmt.Fprintf(b, "<h2>%s</h2>\n<p><b>%s avoidable failures per session</b> &middot; %s &middot; %s, %d avoidable</p>\n",
 		text(r.Project), r.rateText(), plural(r.Sessions, "session", "sessions"),
 		plural(r.Failures, "failed call", "failed calls"), r.Avoidable)
-	writeTrend(b, r.Trend)
+	writeTrend(b, r.Trend, history)
 	switch {
 	case !r.Found:
 		b.WriteString("<p class=\"muted\">directory not found, nothing proposed</p>\n")
@@ -327,12 +342,17 @@ func writeProject(b *strings.Builder, r ProjectRow, checked []ProjectSection, fl
 	}
 }
 
-// writeTrend is the word and the windows it comes from, the oldest first.
-func writeTrend(b *strings.Builder, t Trend) {
+// writeTrend is the word, then the project over every saved week, or without
+// that history the windows the word comes from, the oldest first.
+func writeTrend(b *strings.Builder, t Trend, history string) {
 	word := "not compared with the " + t.unit + " before: " + t.ChangeReason
 	if t.Change != nil {
 		word = map[string]string{ChangeHigher: "<b>higher</b> than", ChangeLower: "<b>lower</b> than",
 			ChangeSame: "<b>the same</b> as"}[*t.Change] + " the " + t.unit + " before"
+	}
+	if history != "" {
+		fmt.Fprintf(b, "<p>%s</p>\n%s", word, history)
+		return
 	}
 	fmt.Fprintf(b, "<p>%s</p>\n<div class=\"scroll\"><table>\n<tr><th>Window</th><th>Sessions</th><th>Transcripts read</th>"+
 		"<th>Avoidable</th><th>Per session</th></tr>\n", word)

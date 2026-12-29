@@ -608,7 +608,7 @@ func TestWeekProjectCheckBrokenRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(h.reports(), "coach", "applied.jsonl"), "{broken\n")
-	sections, reason, err := weekProjectCheck(h.paths(), store.Config{}, loadedOnce(h.paths()), h.reports(), projectNow)
+	sections, reason, err := weekProjectCheck(h.paths(), store.Config{}, loadedOnce(h.paths()), savedOnce(h.paths()), h.reports(), projectNow)
 	if err == nil || sections != nil || reason != "listing applied project fixes" {
 		t.Errorf("sections %+v, reason %q, error %v", sections, reason, err)
 	}
@@ -747,10 +747,14 @@ func TestWeekProjectsTrend(t *testing.T) {
 					rate = fmt.Sprintf("%.2f", *v.AvoidablePerSession)
 				}
 				end := w.base.AddDate(0, 0, 7*i)
+				// The page shows every saved week in place of these windows.
 				if row := fmt.Sprintf("<tr><td>%s .. %s</td><td>%d</td><td>%d</td><td>%d</td><td>%s</td></tr>",
-					end.AddDate(0, 0, -7).Format("2006-01-02"), end.Format("2006-01-02"), v.Sessions, v.SessionsRead, v.Avoidable, rate); !strings.Contains(s, row) {
-					t.Errorf("%s: no row %q in\n%s", r.Project, row, s)
+					end.AddDate(0, 0, -7).Format("2006-01-02"), end.Format("2006-01-02"), v.Sessions, v.SessionsRead, v.Avoidable, rate); strings.Contains(s, row) {
+					t.Errorf("%s: row %q of a window in\n%s", r.Project, row, s)
 				}
+			}
+			if !strings.Contains(s, `<td data-label="Week">`+w.end()+`</td>`) || strings.Contains(s, "<th>Window</th>") {
+				t.Errorf("%s: no saved week %s, or a table of windows, in\n%s", r.Project, w.end(), s)
 			}
 		}
 	}
