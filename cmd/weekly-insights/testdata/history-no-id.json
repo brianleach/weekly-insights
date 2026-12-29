@@ -1,0 +1,240 @@
+{
+  "fixes": [
+    {
+      "id": "01d000000001",
+      "rule": "R3",
+      "kind": "R3:claude_md",
+      "title": "Read before editing",
+      "episodes": [
+        {
+          "applied_at": "2099-01-12T09:00:00Z",
+          "label": "2099-01-11",
+          "outcome": "removed",
+          "verdict": {
+            "checked_at": "2099-01-26T09:00:00Z",
+            "id": "01d000000001",
+            "rule": "",
+            "applied_at": "0001-01-01T00:00:00Z",
+            "weeks_observed": 0,
+            "present": false,
+            "outcome": "removed",
+            "reason": "the fix is no longer in CLAUDE.md"
+          }
+        }
+      ],
+      "outcomes": {
+        "removed": 1
+      },
+      "latest": {
+        "checked_at": "2099-01-26T09:00:00Z",
+        "id": "01d000000001",
+        "rule": "",
+        "applied_at": "0001-01-01T00:00:00Z",
+        "weeks_observed": 0,
+        "present": false,
+        "outcome": "removed",
+        "reason": "the fix is no longer in CLAUDE.md"
+      },
+      "weeks_proposed": [],
+      "weeks_ignored": 0
+    },
+    {
+      "id": "5c0000000001",
+      "rule": "R3",
+      "kind": "R3:claude_md",
+      "title": "Read before editing",
+      "episodes": [
+        {
+          "applied_at": "2099-01-12T09:00:00Z",
+          "label": "2099-01-11",
+          "closed_at": "2099-02-03T09:00:00Z",
+          "outcome": "holding",
+          "verdict": {
+            "checked_at": "2099-02-02T09:00:00Z",
+            "id": "5c0000000001",
+            "rule": "R3",
+            "title": "Read before editing",
+            "applied_at": "2099-01-12T09:00:00Z",
+            "weeks_observed": 3,
+            "present": true,
+            "before": {
+              "window": "2099-01-11",
+              "count": 5
+            },
+            "after": [
+              {
+                "window": "2099-01-18",
+                "count": 3
+              },
+              {
+                "window": "2099-01-25",
+                "count": 4
+              },
+              {
+                "window": "2099-02-01",
+                "count": 3
+              }
+            ],
+            "outcome": "holding",
+            "reason": "5 to 3, within the noise floor"
+          }
+        },
+        {
+          "applied_at": "2099-02-03T09:00:00Z",
+          "reworded": true,
+          "label": "2099-01-11",
+          "closed_at": "2099-02-10T09:00:00Z",
+          "outcome": "reverted"
+        },
+        {
+          "applied_at": "2099-02-23T09:00:00Z",
+          "label": "2099-02-22",
+          "outcome": "stuck",
+          "verdict": {
+            "checked_at": "2099-03-02T09:00:00Z",
+            "id": "5c0000000001",
+            "rule": "R3",
+            "title": "Read before editing",
+            "applied_at": "2099-02-23T09:00:00Z",
+            "weeks_observed": 1,
+            "present": true,
+            "before": {
+              "window": "2099-01-11",
+              "count": 5
+            },
+            "after": [
+              {
+                "window": "2099-03-01",
+                "count": 0
+              }
+            ],
+            "outcome": "stuck",
+            "reason": "5 to 0"
+          }
+        }
+      ],
+      "outcomes": {
+        "reverted": 1,
+        "stuck": 1
+      },
+      "latest": {
+        "checked_at": "2099-03-02T09:00:00Z",
+        "id": "5c0000000001",
+        "rule": "R3",
+        "title": "Read before editing",
+        "applied_at": "2099-02-23T09:00:00Z",
+        "weeks_observed": 1,
+        "present": true,
+        "before": {
+          "window": "2099-01-11",
+          "count": 5
+        },
+        "after": [
+          {
+            "window": "2099-03-01",
+            "count": 0
+          }
+        ],
+        "outcome": "stuck",
+        "reason": "5 to 0"
+      },
+      "weeks_proposed": [
+        "2099-01-04",
+        "2099-01-11",
+        "2099-02-15",
+        "2099-02-22"
+      ],
+      "weeks_ignored": 2
+    },
+    {
+      "id": "5c0000000002",
+      "rule": "R3",
+      "kind": "R3:claude_md",
+      "title": "Read before editing",
+      "episodes": [
+        {
+          "applied_at": "2099-01-12T09:00:00Z",
+          "label": "2099-01-11",
+          "outcome": "stuck",
+          "verdict": {
+            "checked_at": "2099-01-19T09:00:00Z",
+            "id": "5c0000000002",
+            "rule": "R3",
+            "title": "Read before editing",
+            "applied_at": "2099-01-12T09:00:00Z",
+            "weeks_observed": 1,
+            "present": true,
+            "before": {
+              "window": "2099-01-11",
+              "count": 5
+            },
+            "after": [
+              {
+                "window": "2099-01-18",
+                "count": 0
+              }
+            ],
+            "outcome": "stuck",
+            "reason": "5 to 0"
+          }
+        }
+      ],
+      "outcomes": {
+        "stuck": 1
+      },
+      "latest": {
+        "checked_at": "2099-01-19T09:00:00Z",
+        "id": "5c0000000002",
+        "rule": "R3",
+        "title": "Read before editing",
+        "applied_at": "2099-01-12T09:00:00Z",
+        "weeks_observed": 1,
+        "present": true,
+        "before": {
+          "window": "2099-01-11",
+          "count": 5
+        },
+        "after": [
+          {
+            "window": "2099-01-18",
+            "count": 0
+          }
+        ],
+        "outcome": "stuck",
+        "reason": "5 to 0"
+      },
+      "weeks_proposed": [],
+      "weeks_ignored": 0
+    }
+  ],
+  "kinds": [
+    {
+      "kind": "R3:claude_md",
+      "fixes": 3,
+      "stuck": 2,
+      "holding": 0,
+      "regressed": 0,
+      "removed": 1,
+      "reverted": 1,
+      "unmeasurable": 0,
+      "not_yet": 0,
+      "unchecked": 0,
+      "edited": 0,
+      "decided": 4
+    }
+  ],
+  "drafted": {
+    "kind": "M1",
+    "fixes": 0,
+    "stuck": 0,
+    "holding": 0,
+    "regressed": 0,
+    "removed": 0,
+    "reverted": 0,
+    "unmeasurable": 0,
+    "not_yet": 0,
+    "unchecked": 0,
+    "edited": 0,
+    "decided": 0
+  }
+}

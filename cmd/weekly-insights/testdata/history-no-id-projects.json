@@ -1,0 +1,137 @@
+{
+  "projects": [
+    {
+      "project": "/work/demo-app",
+      "found": false,
+      "history": {
+        "fixes": [
+          {
+            "id": "9e0000000001",
+            "rule": "R3",
+            "kind": "R3:project_claude_md",
+            "title": "Read before editing",
+            "episodes": [
+              {
+                "applied_at": "2099-01-12T09:00:00Z",
+                "label": "2099-01-11",
+                "outcome": "holding",
+                "verdict": {
+                  "checked_at": "2099-01-19T09:00:00Z",
+                  "id": "9e0000000001",
+                  "rule": "R3",
+                  "title": "Read before editing",
+                  "applied_at": "2099-01-12T09:00:00Z",
+                  "weeks_observed": 1,
+                  "present": true,
+                  "before": {
+                    "window": "2099-01-11",
+                    "count": 5
+                  },
+                  "after": [
+                    {
+                      "window": "2099-01-18",
+                      "count": 4
+                    }
+                  ],
+                  "outcome": "holding",
+                  "reason": "5 to 4, within the noise floor",
+                  "project": "/work/demo-app"
+                }
+              }
+            ],
+            "outcomes": {
+              "holding": 1
+            },
+            "latest": {
+              "checked_at": "2099-01-26T09:00:00Z",
+              "id": "9e0000000001",
+              "rule": "R3",
+              "title": "Read before editing",
+              "applied_at": "2099-01-12T09:00:00Z",
+              "weeks_observed": 2,
+              "present": true,
+              "before": {
+                "window": "2099-01-11",
+                "count": 5
+              },
+              "after": [
+                {
+                  "window": "2099-01-18",
+                  "count": 4
+                },
+                {
+                  "window": "2099-01-25",
+                  "count": 0
+                }
+              ],
+              "outcome": "unmeasurable",
+              "reason": "window 2099-01-25: some of its sessions are gone, and no saved week holds the project's numbers for it",
+              "project": "/work/demo-app",
+              "incomplete": [
+                {
+                  "window": "2099-01-25",
+                  "of": "sessions",
+                  "read": 2,
+                  "expected": 4,
+                  "gap": "not saved"
+                }
+              ]
+            },
+            "weeks_proposed": [
+              "2099-01-04",
+              "2099-01-11"
+            ],
+            "weeks_ignored": 1
+          }
+        ],
+        "kinds": [
+          {
+            "kind": "R3:project_claude_md",
+            "fixes": 1,
+            "stuck": 0,
+            "holding": 1,
+            "regressed": 0,
+            "removed": 0,
+            "reverted": 0,
+            "unmeasurable": 0,
+            "not_yet": 0,
+            "unchecked": 0,
+            "edited": 0,
+            "decided": 1
+          }
+        ],
+        "drafted": {
+          "kind": "M1",
+          "fixes": 0,
+          "stuck": 0,
+          "holding": 0,
+          "regressed": 0,
+          "removed": 0,
+          "reverted": 0,
+          "unmeasurable": 0,
+          "not_yet": 0,
+          "unchecked": 0,
+          "edited": 0,
+          "decided": 0
+        }
+      }
+    }
+  ],
+  "kinds": [
+    {
+      "kind": "R3:project_claude_md",
+      "fixes": 1,
+      "stuck": 0,
+      "holding": 1,
+      "regressed": 0,
+      "removed": 0,
+      "reverted": 0,
+      "unmeasurable": 0,
+      "not_yet": 0,
+      "unchecked": 0,
+      "edited": 0,
+      "decided": 1,
+      "projects": 1
+    }
+  ]
+}

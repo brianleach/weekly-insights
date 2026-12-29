@@ -1,0 +1,8 @@
+project /work/demo-app
+KIND                  FIXES  DECIDED  STUCK  HOLDING  REGRESSED  REMOVED  REVERTED  OTHER
+R3:project_claude_md  1      1        0      1        0          0        0         0
+
+ID            RULE  TITLE                EPISODES  LAST OUTCOME  WEEKS PROPOSED  WEEKS IGNORED
+9e0000000001  R3    Read before editing  1         holding       2               1
+
+OTHER counts not_yet, unmeasurable, edited and unchecked. WEEKS IGNORED is shown, never scored.

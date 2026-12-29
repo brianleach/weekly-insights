@@ -1269,6 +1269,60 @@ drafts as a whole have at least 4 decided and none stuck, `coach --draft` prints
 `model-drafted fixes have not stuck yet (0 of N); drafting anyway because --draft
 was given` first and still makes the call.
 
+#### One fix, week by week
+
+```
+weekly-insights coach history <id>
+weekly-insights coach history <id> --json
+weekly-insights coach history <id> --project /work/demo-app
+```
+
+`coach history <id>` prints everything that happened to one fix, oldest first: a
+head line with its ID, rule, title, kind and where it stands now, then one line
+for each event.
+
+```
+5c0000000001  R3  Read before editing  R3:claude_md  applied, stuck
+proposed 2099-01-04
+applied 2099-01-12 (from 2099-01-11)
+checked 2099-01-19  holding  5 to 3  5 to 3, within the noise floor
+checked 2099-01-26  holding  5 to 4  5 to 4, within the noise floor
+checked 2099-02-02  holding  5 to 3  5 to 3, within the noise floor
+reworded 2099-02-03
+checked 2099-02-09  not_yet  5 to -  no complete 7d window since it was reworded
+reverted 2099-02-10
+proposed 2099-02-15
+applied 2099-02-23 (from 2099-02-22)
+checked 2099-03-02  stuck  5 to 0  5 to 0
+```
+
+- `proposed <week>`: a week whose proposals listed the fix while it was not applied,
+  the weeks `WEEKS IGNORED` counts. The week an apply came from is on its `applied`
+  line instead.
+- `applied <date> (from <week>)`, `reworded <date>` (`by hand` when you edited the
+  words yourself and accepted them) and `reverted <date>`, from `applied.jsonl`.
+- `checked <date>`, one line for every line `coach check` saved while the fix was
+  applied, so three weeks of `holding` are three lines here and still one episode
+  in the tables above. After the outcome come the count before the fix, the count of
+  the latest window that check judged, and its reason. Where that window had no count
+  the line has the word `coach check` printed (`not saved`, `mixed`, `not known`,
+  `not kept`, or `-` when nothing of it was read), never a 0, and a count read from a
+  saved week says `from the saved week`. A line written by an older version prints
+  what it holds: one without counts has only its outcome and reason.
+
+It reads `applied.jsonl`, `checks.jsonl` and the `proposals-*.json` files under
+`~/claude-weekly-insights/coach/`, or with `--project DIR` that project's lines and
+files, and nothing else: no transcript, no saved week, no `CLAUDE.md`. So it prints
+the same for a fix you reverted and after the transcripts are gone. It writes
+nothing. `--json` prints that fix's entry of `coach history --json` with an `events`
+list added, each with `at` and `kind`, and for a check the saved `verdict`.
+
+An ID that no record has is an error that lists the IDs starting with what you
+typed, and says to add `--project DIR` when a project's fix has it, or to leave
+`--project` out when a global one does. More than one ID, or an ID with
+`--projects`, is an error too. Without an ID, `coach history` prints what it
+printed before.
+
 #### The coach that learns, end to end
 
 The pieces above make one loop, and it reads best in the order a user meets it:

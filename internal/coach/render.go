@@ -226,23 +226,28 @@ func (v Verdict) beforeText() string {
 func (v Verdict) afterText() string {
 	var parts []string
 	for _, w := range v.After {
-		text := v.value(w)
-		if i := slices.IndexFunc(v.Incomplete, func(in Incomplete) bool { return in.Window == w.Window }); i >= 0 {
-			switch in := v.Incomplete[i]; {
-			case in.Gap != "":
-				// Part of a project's window is gone, so the number is no count.
-				text = in.Gap
-			case in.Read == 0:
-				// Nothing was read, so the 0 is no count.
-				text = "-"
-			}
-		}
-		parts = append(parts, text)
+		parts = append(parts, v.afterValue(w))
 	}
 	if len(parts) == 0 {
 		return "-"
 	}
 	return strings.Join(parts, ",")
+}
+
+// afterValue is one window of After as shown: its count, or what stands in
+// its place when the window was not counted whole.
+func (v Verdict) afterValue(w WeekCount) string {
+	if i := slices.IndexFunc(v.Incomplete, func(in Incomplete) bool { return in.Window == w.Window }); i >= 0 {
+		switch in := v.Incomplete[i]; {
+		case in.Gap != "":
+			// Part of a project's window is gone, so the number is no count.
+			return in.Gap
+		case in.Read == 0:
+			// Nothing was read, so the 0 is no count.
+			return "-"
+		}
+	}
+	return v.value(w)
 }
 
 func (v Verdict) value(w WeekCount) string {
