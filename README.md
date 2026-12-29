@@ -222,7 +222,7 @@ replaced, and no copy of that is kept.
 `projects.html` is the page of the last two. It has one section per project worked on in
 the window, in the order of `coach --projects` (see
 [Coach](#coach-proposed-changes-to-your-setup)): its numbers, whether they are higher or
-lower than the week before with a table of the last three windows, the first proposal with its
+lower than the week before, the project over every week you saved, the first proposal with its
 change and evidence, how many more there are, the verdict on each fix applied to it or to
 a directory inside it, and its `coach --project` command. Projects with too few sessions to
 rank follow, then fixes applied in other directories, then the sessions that belong to no
@@ -232,6 +232,17 @@ again. The page saves no proposals: run a project's command, which does, then `c
 day, so for a `week` run without `--end` it starts its window later on the first day than
 the page did. The top of the page counts the projects that are higher, lower, the same and
 not compared, and the step's reason in `bundle.json` ends with the same counts.
+
+A project's history on the page is what `report --project DIR` shows for its directory (see
+[Path 2](#path-2-the-numeric-trend)): a chart of its sessions, a chart of its avoidable failed
+calls per session, and one row for each saved week of 7 days, oldest first. It is read from the
+saved weeks, so it stays when the transcripts are gone, and a week that is not known is a gap
+with a word for why, never a 0. The newest row is the week this run saved. Higher and lower
+still compare the windows `coach --projects` counts from the sessions on disk, so the word and
+the newest rows can differ where transcripts are missing. Where there is no history to show,
+the section has a table of the last three windows as `coach --projects` counts them: in a
+bundle of another length than 7 days, when the saved weeks cannot be listed, and for a project
+that no saved week has a session of.
 
 Project fixes and their verdicts are always read from and written to
 `~/claude-weekly-insights`, where `coach apply` records them; `--out` moves only the page.

@@ -69,7 +69,7 @@ func TestAcceptedEditIsJudged(t *testing.T) {
 				}
 			}
 			if !global {
-				_, reason, err := weekProjectCheck(h.paths(), store.Config{}, loadedOnce(h.paths()), h.reports(), projectNow.Add(time.Minute))
+				_, reason, err := weekProjectCheck(h.paths(), store.Config{}, loadedOnce(h.paths()), savedOnce(h.paths()), h.reports(), projectNow.Add(time.Minute))
 				if err != nil || reason != "1 fix in 1 project: 1 edited" {
 					t.Errorf("week: %q, %v", reason, err)
 				}

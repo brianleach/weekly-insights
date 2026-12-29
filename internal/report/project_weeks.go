@@ -103,39 +103,75 @@ func ProjectWeeksHTML(h ProjectHistory) string {
 		fmt.Fprintf(&b, "<p class=\"section-intro\">%s</p>\n", esc(h.leftOut()))
 	}
 
+	fmt.Fprintf(&b, "<p class=\"section-intro\">%s</p>\n", projectChartsNote)
+	writeProjectCharts(&b, h)
+	fmt.Fprintf(&b, "<h2 id=\"weeks\">Weeks</h2>\n<p class=\"section-intro\">%s</p>\n", projectWeeksNote)
+	writeProjectTable(&b, h)
+	pageClose(&b)
+	return b.String()
+}
+
+const projectChartsNote = "One point per saved week, oldest first. The dashed line is the mean of the four weeks before the latest. A gap is a week with no number: the table says why."
+
+// writeProjectCharts is the two charts of a history: the sessions and the rate.
+func writeProjectCharts(b *strings.Builder, h ProjectHistory) {
 	weeks := make([]string, len(h.Weeks))
 	sessions, rates := make([]point, len(h.Weeks)), make([]point, len(h.Weeks))
 	for i, w := range h.Weeks {
 		weeks[i] = shortDate(w.Week)
 		sessions[i], rates[i] = cellPoint(w.Sessions), cellPoint(w.Rate)
 	}
-	b.WriteString("<p class=\"section-intro\">One point per saved week, oldest first. The dashed line is the mean of the four weeks before the latest. A gap is a week with no number: the table says why.</p>\n")
 	b.WriteString("<div class=\"charts-row\">\n")
 	for _, c := range []struct {
 		label string
 		pts   []point
 	}{{"Sessions", sessions}, {"Avoidable failed calls per session", rates}} {
-		fmt.Fprintf(&b, "<div class=\"chart-card\"><div class=\"chart-title\">%s</div>\n%s\n</div>\n",
+		fmt.Fprintf(b, "<div class=\"chart-card\"><div class=\"chart-title\">%s</div>\n%s\n</div>\n",
 			esc(c.label), lineChart([]series{{name: c.label, points: c.pts}}, chartOpts{title: c.label, weeks: weeks}))
 	}
 	b.WriteString("</div>\n")
+}
 
-	fmt.Fprintf(&b, "<h2 id=\"weeks\">Weeks</h2>\n<p class=\"section-intro\">%s</p>\n<table class=\"projects\">\n<thead><tr>", projectWeeksNote)
+// writeProjectTable is the table of a history, one row per week.
+func writeProjectTable(b *strings.Builder, h ProjectHistory) {
+	b.WriteString("<table class=\"projects\">\n<thead><tr>")
 	for _, c := range projectWeekColumns {
-		fmt.Fprintf(&b, "<th>%s</th>", c)
+		fmt.Fprintf(b, "<th>%s</th>", c)
 	}
 	b.WriteString("</tr></thead>\n<tbody>\n")
 	for _, w := range h.Weeks {
 		b.WriteString("<tr>")
 		for i, c := range w.cells() {
-			fmt.Fprintf(&b, "<td data-label=\"%s\">%s</td>", projectWeekColumns[i], esc(c))
+			fmt.Fprintf(b, "<td data-label=\"%s\">%s</td>", projectWeekColumns[i], esc(c))
 		}
 		b.WriteString("</tr>\n")
 	}
 	b.WriteString("</tbody>\n</table>\n")
-	pageClose(&b)
+}
+
+// ProjectWeeksSection is the charts and the table of ProjectWeeksHTML without
+// a page around them, for a page that shows several projects. That page needs
+// ProjectWeeksSectionCSS in its head, and says ProjectWeeksSectionNote once.
+func ProjectWeeksSection(h ProjectHistory) string {
+	var b strings.Builder
+	writeProjectCharts(&b, h)
+	writeProjectTable(&b, h)
 	return b.String()
 }
+
+// ProjectWeeksSectionNote is what the charts and the rate of a section mean.
+const ProjectWeeksSectionNote = projectChartsNote + " " + projectWeeksNote
+
+// ProjectWeeksSectionCSS is the rules of the stylesheet a section uses. On a
+// phone the charts stack and each row of the table is a card, so the page does
+// not scroll sideways.
+const ProjectWeeksSectionCSS = `
+.charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 16px 0; }
+.chart-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; min-width: 0; }
+.chart-title { font-size: 12px; font-weight: 600; color: #64748b; text-transform: uppercase; margin-bottom: 12px; }
+.line-chart { display: block; width: 100%; height: auto; }
+@media (max-width: 640px) { .charts-row { grid-template-columns: 1fr; } }
+` + projectsCSS
 
 // cellPoint is the point of a cell of the table. A chart has a point only where
 // the table has a number, so a word is a gap and never a 0.

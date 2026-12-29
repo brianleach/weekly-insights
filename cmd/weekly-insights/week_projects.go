@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
+	"github.com/brianleach/weekly-insights/internal/report"
 	"github.com/brianleach/weekly-insights/internal/store"
 	"github.com/brianleach/weekly-insights/internal/window"
 )
@@ -21,7 +22,7 @@ var outcomesWorstFirst = []string{coach.OutcomeRegressed, coach.OutcomeRemoved, 
 // project whose directory is gone is not judged and gets no verdict line: an
 // unmounted disk is not a removed fix, and a removed verdict counts against
 // the kind of fix from then on.
-func weekProjectCheck(p store.Paths, cfg store.Config, sel selectFunc, reports string, now time.Time) ([]coach.ProjectSection, string, error) {
+func weekProjectCheck(p store.Paths, cfg store.Config, sel selectFunc, saved savedFunc, reports string, now time.Time) ([]coach.ProjectSection, string, error) {
 	dirs, err := coach.AppliedProjects(reports)
 	if err != nil {
 		return nil, "listing applied project fixes", err
@@ -31,7 +32,6 @@ func weekProjectCheck(p store.Paths, cfg store.Config, sel selectFunc, reports s
 	}
 	var sections []coach.ProjectSection
 	var firstErr error
-	saved := savedOnce(p)
 	checked, gone, fixes := 0, 0, 0
 	outcomes := map[string]int{}
 	for _, dir := range dirs {
@@ -97,7 +97,9 @@ type projectsSteps struct {
 func runWeekProjects(p store.Paths, o window.Options, sel selectFunc, home, title, flags string, now time.Time) projectsSteps {
 	reports := filepath.Join(home, "claude-weekly-insights")
 	var w projectsSteps
-	w.checked, w.checkReason, w.checkErr = weekProjectCheck(p, o.Config, sel, reports, now)
+	// The check and the page read the saved weeks once between them.
+	saved := savedOnce(p)
+	w.checked, w.checkReason, w.checkErr = weekProjectCheck(p, o.Config, sel, saved, reports, now)
 
 	rep, err := coachProjectsRun(p, o, sel, home, resolveClaudeDir("", home), reports, true)
 	empty := len(rep.Projects) == 0 && len(rep.Outside) == 0
@@ -134,9 +136,34 @@ func runWeekProjects(p store.Paths, o window.Options, sel selectFunc, home, titl
 		page.Outside = plural(n, "session", "sessions") + ": " + dirs
 	}
 	if show {
+		page.History = projectHistories(rep.Projects, o.Days, saved)
+		page.HistoryHead = "<style>" + report.ProjectWeeksSectionCSS + "</style>\n"
+		page.HistoryNote = report.ProjectWeeksSectionNote
 		w.page = coach.ProjectsHTML(page)
 	}
 	return w
+}
+
+// projectHistories is each project of a 7 day window over every saved week of 7
+// days, as report --project gives it, by project. One without a session in any
+// saved week has none, and neither has any when the window is of another length
+// or the saved weeks cannot be listed: the page then shows the project's last
+// windows, as it did before there was a history.
+func projectHistories(rows []coach.ProjectRow, days int, saved savedFunc) map[string]string {
+	if days != weekDays || len(rows) == 0 {
+		return nil
+	}
+	snaps, err := saved()
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, r := range rows {
+		if h, _, found := projectHistory(snaps, r.Project); found {
+			out[r.Project] = report.ProjectWeeksSection(h)
+		}
+	}
+	return out
 }
 
 func plural(n int, one, many string) string {

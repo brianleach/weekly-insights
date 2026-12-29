@@ -103,6 +103,8 @@
   nobody saved before its files went still leaves no trace.
 - `report --project DIR` shows one project over every week you saved, with `--html` as a chart, also
   after the transcripts are gone. A week that is not known says why and is never a 0.
+- `projects.html` charts each project over every week you saved, also after the transcripts are
+  gone, in place of its last three windows.
 
 ## v0.2.0
 

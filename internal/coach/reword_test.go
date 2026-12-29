@@ -551,7 +551,7 @@ func TestProposalShowsTheCurrentWords(t *testing.T) {
 		t.Errorf("page\n%s", page)
 	}
 	var project strings.Builder
-	writeProject(&project, ProjectRow{Project: "/w", Found: true, Top: &res.Proposals[0]}, nil, "")
+	writeProject(&project, ProjectRow{Project: "/w", Found: true, Top: &res.Proposals[0]}, nil, "", "")
 	if !strings.Contains(project.String(), status) || !strings.Contains(project.String(), "<pre>"+words+"</pre>") {
 		t.Errorf("projects page\n%s", project.String())
 	}

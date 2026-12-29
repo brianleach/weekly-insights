@@ -49,36 +49,10 @@ func reportProjectFlags(fs *flag.FlagSet) error {
 // days, oldest first. It reads snaps and nothing else: no transcript, no
 // metadata and nothing in dir, which need not exist any more.
 func reportProject(snaps []snapshot.Snapshot, dir, snapshotsDir string, asHTML bool) error {
-	var weeks []snapshot.Snapshot
-	for _, s := range snaps {
-		// A length of 0 or less is 7 days, as in snapshot.FileName.
-		if s.Window.Days <= 0 || s.Window.Days == weekDays {
-			weeks = append(weeks, s)
-		}
-	}
-	leftOut := len(snaps) - len(weeks)
-	if len(weeks) == 0 {
+	h, weeks, found := projectHistory(snaps, dir)
+	if weeks == 0 {
 		return fmt.Errorf("no saved week of %d days in %s (%d saved of another length): run \"weekly-insights aggregate --days %d\" first",
-			weekDays, snapshotsDir, leftOut, weekDays)
-	}
-
-	// A session records its directory resolved or not, so dir counts in both
-	// forms. Each recorded path is asked once, so none is counted twice.
-	dirs := spellings(dir)
-	under := func(path string) bool {
-		return slices.ContainsFunc(dirs, func(d string) bool { return window.Under(path, d) })
-	}
-	h := report.ProjectHistory{Project: coach.Printable(dir), LeftOut: leftOut}
-	found := false
-	for i, s := range weeks {
-		if i > 0 {
-			if gap, ok := unsavedBetween(weeks[i-1].Window.Label, s.Window.Label); ok {
-				h.Weeks = append(h.Weeks, gap)
-			}
-		}
-		row, sessions := projectWeek(s, under)
-		found = found || sessions > 0
-		h.Weeks = append(h.Weeks, row)
+			weekDays, snapshotsDir, h.LeftOut, weekDays)
 	}
 	if !found {
 		return fmt.Errorf("no saved week has a session under %s: \"weekly-insights report\" lists the projects of the newest week", coach.Printable(dir))
@@ -89,6 +63,37 @@ func reportProject(snaps []snapshot.Snapshot, dir, snapshotsDir string, asHTML b
 	}
 	fmt.Print(report.ProjectWeeks(h))
 	return nil
+}
+
+// projectHistory is dir over every saved week of 7 days in snaps, oldest
+// first, how many such weeks there are, and whether any has a session under
+// dir.
+func projectHistory(snaps []snapshot.Snapshot, dir string) (h report.ProjectHistory, saved int, found bool) {
+	var weeks []snapshot.Snapshot
+	for _, s := range snaps {
+		// A length of 0 or less is 7 days, as in snapshot.FileName.
+		if s.Window.Days <= 0 || s.Window.Days == weekDays {
+			weeks = append(weeks, s)
+		}
+	}
+	// A session records its directory resolved or not, so dir counts in both
+	// forms. Each recorded path is asked once, so none is counted twice.
+	dirs := spellings(dir)
+	under := func(path string) bool {
+		return slices.ContainsFunc(dirs, func(d string) bool { return window.Under(path, d) })
+	}
+	h = report.ProjectHistory{Project: coach.Printable(dir), LeftOut: len(snaps) - len(weeks)}
+	for i, s := range weeks {
+		if i > 0 {
+			if gap, ok := unsavedBetween(weeks[i-1].Window.Label, s.Window.Label); ok {
+				h.Weeks = append(h.Weeks, gap)
+			}
+		}
+		row, sessions := projectWeek(s, under)
+		found = found || sessions > 0
+		h.Weeks = append(h.Weeks, row)
+	}
+	return h, len(weeks), found
 }
 
 // projectWeek is the row of one saved week, and the sessions it holds for the
