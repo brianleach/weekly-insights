@@ -1,0 +1,12 @@
+5c0000000001  R3  Read before editing  R3:claude_md  applied, stuck
+proposed 2099-01-04
+applied 2099-01-12 (from 2099-01-11)
+checked 2099-01-19  holding  5 to 3  5 to 3, within the noise floor
+checked 2099-01-26  holding  5 to 4  5 to 4, within the noise floor
+checked 2099-02-02  holding  5 to 3  5 to 3, within the noise floor
+reworded 2099-02-03
+checked 2099-02-09  not_yet  5 to -  no complete 7d window since it was reworded
+reverted 2099-02-10
+proposed 2099-02-15
+applied 2099-02-23 (from 2099-02-22)
+checked 2099-03-02  stuck  5 to 0  5 to 0

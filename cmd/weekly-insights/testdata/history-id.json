@@ -1,0 +1,269 @@
+{
+  "id": "5c0000000001",
+  "rule": "R3",
+  "kind": "R3:claude_md",
+  "title": "Read before editing",
+  "episodes": [
+    {
+      "applied_at": "2099-01-12T09:00:00Z",
+      "label": "2099-01-11",
+      "closed_at": "2099-02-03T09:00:00Z",
+      "outcome": "holding",
+      "verdict": {
+        "checked_at": "2099-02-02T09:00:00Z",
+        "id": "5c0000000001",
+        "rule": "R3",
+        "title": "Read before editing",
+        "applied_at": "2099-01-12T09:00:00Z",
+        "weeks_observed": 3,
+        "present": true,
+        "before": {
+          "window": "2099-01-11",
+          "count": 5
+        },
+        "after": [
+          {
+            "window": "2099-01-18",
+            "count": 3
+          },
+          {
+            "window": "2099-01-25",
+            "count": 4
+          },
+          {
+            "window": "2099-02-01",
+            "count": 3
+          }
+        ],
+        "outcome": "holding",
+        "reason": "5 to 3, within the noise floor"
+      }
+    },
+    {
+      "applied_at": "2099-02-03T09:00:00Z",
+      "reworded": true,
+      "label": "2099-01-11",
+      "closed_at": "2099-02-10T09:00:00Z",
+      "outcome": "reverted"
+    },
+    {
+      "applied_at": "2099-02-23T09:00:00Z",
+      "label": "2099-02-22",
+      "outcome": "stuck",
+      "verdict": {
+        "checked_at": "2099-03-02T09:00:00Z",
+        "id": "5c0000000001",
+        "rule": "R3",
+        "title": "Read before editing",
+        "applied_at": "2099-02-23T09:00:00Z",
+        "weeks_observed": 1,
+        "present": true,
+        "before": {
+          "window": "2099-01-11",
+          "count": 5
+        },
+        "after": [
+          {
+            "window": "2099-03-01",
+            "count": 0
+          }
+        ],
+        "outcome": "stuck",
+        "reason": "5 to 0"
+      }
+    }
+  ],
+  "outcomes": {
+    "reverted": 1,
+    "stuck": 1
+  },
+  "latest": {
+    "checked_at": "2099-03-02T09:00:00Z",
+    "id": "5c0000000001",
+    "rule": "R3",
+    "title": "Read before editing",
+    "applied_at": "2099-02-23T09:00:00Z",
+    "weeks_observed": 1,
+    "present": true,
+    "before": {
+      "window": "2099-01-11",
+      "count": 5
+    },
+    "after": [
+      {
+        "window": "2099-03-01",
+        "count": 0
+      }
+    ],
+    "outcome": "stuck",
+    "reason": "5 to 0"
+  },
+  "weeks_proposed": [
+    "2099-01-04",
+    "2099-01-11",
+    "2099-02-15",
+    "2099-02-22"
+  ],
+  "weeks_ignored": 2,
+  "events": [
+    {
+      "at": "2099-01-04",
+      "kind": "proposed"
+    },
+    {
+      "at": "2099-01-12T09:00:00Z",
+      "kind": "applied",
+      "label": "2099-01-11"
+    },
+    {
+      "at": "2099-01-19T09:00:00Z",
+      "kind": "checked",
+      "verdict": {
+        "checked_at": "2099-01-19T09:00:00Z",
+        "id": "5c0000000001",
+        "rule": "R3",
+        "title": "Read before editing",
+        "applied_at": "2099-01-12T09:00:00Z",
+        "weeks_observed": 1,
+        "present": true,
+        "before": {
+          "window": "2099-01-11",
+          "count": 5
+        },
+        "after": [
+          {
+            "window": "2099-01-18",
+            "count": 3
+          }
+        ],
+        "outcome": "holding",
+        "reason": "5 to 3, within the noise floor"
+      }
+    },
+    {
+      "at": "2099-01-26T09:00:00Z",
+      "kind": "checked",
+      "verdict": {
+        "checked_at": "2099-01-26T09:00:00Z",
+        "id": "5c0000000001",
+        "rule": "R3",
+        "title": "Read before editing",
+        "applied_at": "2099-01-12T09:00:00Z",
+        "weeks_observed": 2,
+        "present": true,
+        "before": {
+          "window": "2099-01-11",
+          "count": 5
+        },
+        "after": [
+          {
+            "window": "2099-01-18",
+            "count": 3
+          },
+          {
+            "window": "2099-01-25",
+            "count": 4
+          }
+        ],
+        "outcome": "holding",
+        "reason": "5 to 4, within the noise floor"
+      }
+    },
+    {
+      "at": "2099-02-02T09:00:00Z",
+      "kind": "checked",
+      "verdict": {
+        "checked_at": "2099-02-02T09:00:00Z",
+        "id": "5c0000000001",
+        "rule": "R3",
+        "title": "Read before editing",
+        "applied_at": "2099-01-12T09:00:00Z",
+        "weeks_observed": 3,
+        "present": true,
+        "before": {
+          "window": "2099-01-11",
+          "count": 5
+        },
+        "after": [
+          {
+            "window": "2099-01-18",
+            "count": 3
+          },
+          {
+            "window": "2099-01-25",
+            "count": 4
+          },
+          {
+            "window": "2099-02-01",
+            "count": 3
+          }
+        ],
+        "outcome": "holding",
+        "reason": "5 to 3, within the noise floor"
+      }
+    },
+    {
+      "at": "2099-02-03T09:00:00Z",
+      "kind": "reworded",
+      "label": "2099-01-11"
+    },
+    {
+      "at": "2099-02-09T09:00:00Z",
+      "kind": "checked",
+      "verdict": {
+        "checked_at": "2099-02-09T09:00:00Z",
+        "id": "5c0000000001",
+        "rule": "R3",
+        "title": "Read before editing",
+        "applied_at": "2099-02-03T09:00:00Z",
+        "reworded": true,
+        "weeks_observed": 0,
+        "present": true,
+        "before": {
+          "window": "2099-01-11",
+          "count": 5
+        },
+        "outcome": "not_yet",
+        "reason": "no complete 7d window since it was reworded"
+      }
+    },
+    {
+      "at": "2099-02-10T09:00:00Z",
+      "kind": "reverted"
+    },
+    {
+      "at": "2099-02-15",
+      "kind": "proposed"
+    },
+    {
+      "at": "2099-02-23T09:00:00Z",
+      "kind": "applied",
+      "label": "2099-02-22"
+    },
+    {
+      "at": "2099-03-02T09:00:00Z",
+      "kind": "checked",
+      "verdict": {
+        "checked_at": "2099-03-02T09:00:00Z",
+        "id": "5c0000000001",
+        "rule": "R3",
+        "title": "Read before editing",
+        "applied_at": "2099-02-23T09:00:00Z",
+        "weeks_observed": 1,
+        "present": true,
+        "before": {
+          "window": "2099-01-11",
+          "count": 5
+        },
+        "after": [
+          {
+            "window": "2099-03-01",
+            "count": 0
+          }
+        ],
+        "outcome": "stuck",
+        "reason": "5 to 0"
+      }
+    }
+  ]
+}

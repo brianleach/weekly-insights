@@ -51,6 +51,9 @@
   a window with fewer than 3 of them has no rate and is not compared.
 - `coach history --projects`: the fixes applied in every project, those that regressed, were
   removed or were reverted first, and each kind of fix summed over the projects.
+- `coach history <id>` tells one fix's story week by week: when it was proposed, applied, reworded
+  and reverted, and every weekly check with its counts, also for a fix you reverted and after the
+  transcripts are gone. `--project DIR` for a project's fix, `--json` for the data.
 - `schedule status` says how the last weekly run went: when it finished, its failed steps, and
   whether a run was missed or stopped early (`--json` for the data). It exits 1 when something
   went wrong.

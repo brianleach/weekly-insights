@@ -1,0 +1,8 @@
+/work/demo-app  (directory not found)
+  9e0000000001  Read before editing  holding  applied 1 time
+
+KIND                  FIXES  DECIDED  STUCK  HOLDING  REGRESSED  REMOVED  REVERTED  OTHER  PROJECTS
+R3:project_claude_md  1      1        0      1        0          0        0         0      1
+
+OTHER counts not_yet, unmeasurable, edited and unchecked.
+For reading only: each project still learns only from its own fixes.

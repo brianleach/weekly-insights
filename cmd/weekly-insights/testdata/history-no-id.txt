@@ -1,0 +1,12 @@
+KIND          FIXES  DECIDED  STUCK  HOLDING  REGRESSED  REMOVED  REVERTED  OTHER
+R3:claude_md  3      4        2      0        0          1        1         0
+
+ID            RULE  TITLE                EPISODES  LAST OUTCOME  WEEKS PROPOSED  WEEKS IGNORED
+01d000000001  R3    Read before editing  1         removed       0               0
+5c0000000001  R3    Read before editing  3         stuck         4               2
+5c0000000002  R3    Read before editing  1         stuck         0               0
+
+5c0000000001  words of 2099-01-12, reworded 2099-02-03: holding, 5 to 3, within the noise floor
+5c0000000001  reworded 2099-02-03: reverted
+
+OTHER counts not_yet, unmeasurable, edited and unchecked. WEEKS IGNORED is shown, never scored.
