@@ -1275,6 +1275,7 @@ was given` first and still makes the call.
 weekly-insights coach history <id>
 weekly-insights coach history <id> --json
 weekly-insights coach history <id> --project /work/demo-app
+weekly-insights coach history <id> --html > fix.html
 ```
 
 `coach history <id>` prints everything that happened to one fix, oldest first: a
@@ -1316,6 +1317,16 @@ files, and nothing else: no transcript, no saved week, no `CLAUDE.md`. So it pri
 the same for a fix you reverted and after the transcripts are gone. It writes
 nothing. `--json` prints that fix's entry of `coach history --json` with an `events`
 list added, each with `at` and `kind`, and for a check the saved `verdict`.
+
+`--html` prints the same story as one standalone page: the text above as it is, under
+one chart of the fix's life. The chart has a slot for each line of the story, oldest
+first, a line through the numbers of the checks (the count or rate of the latest window
+each check judged), and a dashed mark where the fix was applied, reworded or reverted,
+an apply with the week it came from. A check whose window has a word in place of its
+number is a gap in the line, never a 0. The page is printed and nothing is written, so
+redirect it to a file and open the file: it holds no script and loads nothing, and the
+same story always gives the same bytes. It reads the same files as the text and nothing
+else. `--html` needs an ID, and it cannot be used with `--json` or `--projects`.
 
 An ID that no record has is an error that lists the IDs starting with what you
 typed, and says to add `--project DIR` when a project's fix has it, or to leave

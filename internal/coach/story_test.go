@@ -15,7 +15,7 @@ func storyDay(month, day int) *time.Time {
 func kinds(s Story) string {
 	var out []string
 	for _, e := range s.Events {
-		out = append(out, e.Kind+" "+e.day())
+		out = append(out, e.Kind+" "+e.Day())
 	}
 	return strings.Join(out, "\n")
 }
@@ -136,5 +136,22 @@ func TestCheckedText(t *testing.T) {
 		if got := checkedText(v); got != want {
 			t.Errorf("want %q, got %q", want, got)
 		}
+	}
+}
+
+// TestLatestWindow: the latest window a check judged with what stands for it,
+// a word where the window was not counted whole, and false for a check that
+// judged none.
+func TestLatestWindow(t *testing.T) {
+	v := Verdict{Rule: RuleHarness, After: []WeekCount{{Window: "2099-01-18", Count: 3}, {Window: "2099-01-25", Count: 4}}}
+	if label, value, ok := v.LatestWindow(); label != "2099-01-25" || value != "4" || !ok {
+		t.Errorf("counted: %q %q %v", label, value, ok)
+	}
+	v.Incomplete = []Incomplete{{Window: "2099-01-25", Read: 2, Expected: 4, Gap: GapNotSaved}}
+	if label, value, ok := v.LatestWindow(); label != "2099-01-25" || value != GapNotSaved || !ok {
+		t.Errorf("not counted whole: %q %q %v", label, value, ok)
+	}
+	if label, value, ok := (Verdict{}).LatestWindow(); label != "" || value != "-" || ok {
+		t.Errorf("no window: %q %q %v", label, value, ok)
 	}
 }
