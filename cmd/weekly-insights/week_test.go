@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -471,6 +472,10 @@ func TestCmdWeekReportsAnUnreadableWindow(t *testing.T) {
 // reproducible flag stops the command before any step runs, so nothing is
 // printed and no bundle is written.
 func TestCmdWeekReportsUnresolvableCommandFlags(t *testing.T) {
+	// filepath.Abs fails only when the working directory cannot be read.
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS resolves the path of a deleted working directory, so filepath.Abs cannot fail")
+	}
 	_, out, _ := weekFixture(t)
 	wd, err := os.Getwd()
 	if err != nil {
