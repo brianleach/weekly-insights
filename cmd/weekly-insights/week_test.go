@@ -465,3 +465,42 @@ func TestCmdWeekReportsAnUnreadableWindow(t *testing.T) {
 		}
 	}
 }
+
+// TestCmdWeekReportsUnresolvableCommandFlags covers the flags the projects
+// page prints beside its commands: a root that cannot be turned back into a
+// reproducible flag stops the command before any step runs, so nothing is
+// printed and no bundle is written.
+func TestCmdWeekReportsUnresolvableCommandFlags(t *testing.T) {
+	_, out, _ := weekFixture(t)
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A working directory that is gone, so a relative root resolves against
+	// nothing, under a name no command line can carry unquoted.
+	gone := filepath.Join(t.TempDir(), "gone")
+	if err := os.MkdirAll(gone, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(gone); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, err := captureStdout(t, func() error {
+		return cmdWeek([]string{"--root", "weird dir'/usage-data", "--days", "7",
+			"--end", "2026-01-10", "--out", out, "--skip-insights", "--skip-extract"})
+	})
+	if err == nil || strings.Contains(err.Error(), "step(s) failed") {
+		t.Fatalf("err = %v, want the command to stop before any step", err)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want nothing printed", stdout)
+	}
+	if _, statErr := os.Stat(filepath.Join(out, "week-7d-2026-01-10")); !os.IsNotExist(statErr) {
+		t.Errorf("a bundle was written anyway: %v", statErr)
+	}
+}
