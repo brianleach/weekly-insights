@@ -84,7 +84,8 @@ Commands:
               coach history shows what stuck, per fix and per kind of fix,
               coach history --projects in every project;
               coach history <id> tells one fix's story week by week: proposed,
-              applied, every check with its counts, reworded, reverted;
+              applied, every check with its counts, reworded, reverted,
+              --html prints it as a page with a chart;
               coach --draft asks your own claude -p for fixes no rule covers;
               coach --projects ranks every project in the window, worst first, each
               lower, higher or the same as the week before, with its top fix

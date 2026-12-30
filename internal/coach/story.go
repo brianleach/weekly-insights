@@ -165,8 +165,8 @@ func (s Story) state() string {
 	}
 }
 
-// day is the date of an event's time, or its label for a proposed week.
-func (e Event) day() string {
+// Day is the date of an event's time, or its label for a proposed week.
+func (e Event) Day() string {
 	if e.At == "" {
 		return "(no date recorded)"
 	}
@@ -179,6 +179,17 @@ func (e Event) day() string {
 // SavedWeekNote is what a check says when its count is a saved week's.
 const SavedWeekNote = "from the saved week"
 
+// LatestWindow is the latest window a check judged: its label and what
+// stands for it, a count, a rate, or a word where the window was not counted
+// whole. A check that judged no window has the value "-" and false.
+func (v Verdict) LatestWindow() (label, value string, ok bool) {
+	n := len(v.After)
+	if n == 0 {
+		return "", "-", false
+	}
+	return v.After[n-1].Window, v.afterValue(v.After[n-1]), true
+}
+
 // checkedText is a check's cells after its date: the outcome, the baseline
 // and the latest window after it, and the reason. A line with neither count
 // has no counts cell, and one written by a version that kept no gap word or
@@ -186,13 +197,10 @@ const SavedWeekNote = "from the saved week"
 func checkedText(v Verdict) string {
 	parts := []string{Printable(v.Outcome)}
 	if v.Before != nil || len(v.After) > 0 {
-		after := "-"
-		if n := len(v.After); n > 0 {
-			after = v.afterValue(v.After[n-1])
-			// The reason says so itself whenever check wrote one for a saved week.
-			if slices.Contains(v.Saved, v.After[n-1].Window) && !strings.Contains(v.Reason, SavedWeekNote) {
-				after += " " + SavedWeekNote
-			}
+		_, after, _ := v.LatestWindow()
+		// The reason says so itself whenever check wrote one for a saved week.
+		if n := len(v.After); n > 0 && slices.Contains(v.Saved, v.After[n-1].Window) && !strings.Contains(v.Reason, SavedWeekNote) {
+			after += " " + SavedWeekNote
 		}
 		parts = append(parts, v.beforeText()+" to "+Printable(after))
 	}
@@ -214,23 +222,23 @@ func StoryText(s Story) string {
 	for _, e := range s.Events {
 		switch e.Kind {
 		case EventProposed:
-			fmt.Fprintf(&b, "proposed %s\n", e.day())
+			fmt.Fprintf(&b, "proposed %s\n", e.Day())
 		case EventApplied:
-			fmt.Fprintf(&b, "applied %s", e.day())
+			fmt.Fprintf(&b, "applied %s", e.Day())
 			if e.Label != "" {
 				fmt.Fprintf(&b, " (from %s)", Printable(e.Label))
 			}
 			b.WriteString("\n")
 		case EventReworded:
-			fmt.Fprintf(&b, "reworded %s", e.day())
+			fmt.Fprintf(&b, "reworded %s", e.Day())
 			if e.ByHand {
 				b.WriteString(" by hand")
 			}
 			b.WriteString("\n")
 		case EventReverted:
-			fmt.Fprintf(&b, "reverted %s\n", e.day())
+			fmt.Fprintf(&b, "reverted %s\n", e.Day())
 		case EventChecked:
-			fmt.Fprintf(&b, "checked %s  %s\n", e.day(), checkedText(*e.Verdict))
+			fmt.Fprintf(&b, "checked %s  %s\n", e.Day(), checkedText(*e.Verdict))
 		}
 	}
 	if s.ChecksOutside > 0 {

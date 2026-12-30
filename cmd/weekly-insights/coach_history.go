@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
+	"github.com/brianleach/weekly-insights/internal/report"
 )
 
 // cmdCoachHistory is `coach history`: the track record of every applied fix
@@ -25,8 +27,12 @@ func cmdCoachHistory(w io.Writer, args []string) error {
 	asJSON := fs.Bool("json", false, "print the history as JSON")
 	projectFlag := fs.String("project", "", "show the fixes applied to DIR/CLAUDE.md instead of the global ones")
 	projects := fs.Bool("projects", false, "show the fixes applied to any project, and each kind of fix summed over them")
+	asHTML := fs.Bool("html", false, "with an ID, print the fix's story as a standalone page with a chart")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *projects && *asHTML {
+		return errors.New(htmlNeedsID)
 	}
 	if *projects {
 		return projectsHistory(w, fs, *asJSON)
@@ -48,6 +54,12 @@ func cmdCoachHistory(w io.Writer, args []string) error {
 	if len(ids) > 1 {
 		return errors.New("usage: weekly-insights coach history [<id>] [--project DIR] [--json], or coach history --projects [--json]: one ID at a time")
 	}
+	if *asHTML && len(ids) == 0 {
+		return errors.New(htmlNeedsID)
+	}
+	if *asHTML && *asJSON {
+		return errors.New("--html prints a page and --json prints data: use one of them")
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -61,7 +73,7 @@ func cmdCoachHistory(w io.Writer, args []string) error {
 		}
 	}
 	if len(ids) == 1 {
-		return fixStory(w, reports, project, ids[0], *asJSON)
+		return fixStory(w, reports, project, ids[0], *asJSON, *asHTML)
 	}
 	if project != "" {
 		h, err = loadProjectHistory(reports, project)
@@ -101,9 +113,13 @@ func cmdCoachHistory(w io.Writer, args []string) error {
 	return err
 }
 
+// htmlNeedsID refuses --html where there is no one fix to chart.
+const htmlNeedsID = "--html charts one fix's story: use coach history <id> --html"
+
 // fixStory is coach history <id>: everything that happened to one fix, oldest
 // first, from the same three kinds of file under reports and nothing else.
-func fixStory(w io.Writer, reports, project, id string, asJSON bool) error {
+// With asHTML it is the same text on a page, under a chart of the events.
+func fixStory(w io.Writer, reports, project, id string, asJSON, asHTML bool) error {
 	recs, vs, proposed, err := historyParts(reports, project)
 	if err != nil {
 		return err
@@ -124,8 +140,42 @@ func fixStory(w io.Writer, reports, project, id string, asJSON bool) error {
 	if project != "" {
 		text = "project " + coach.Printable(project) + "\n" + text
 	}
+	if asHTML {
+		page := storyChart(s)
+		page.ID, page.Project, page.Text = coach.Printable(s.ID), coach.Printable(project), text
+		text = report.StoryHTML(page)
+	}
 	_, err = io.WriteString(w, text)
 	return err
+}
+
+// storyChart is the chart of a story: one slot per event in the order the
+// text prints them, a point at each check whose latest window has a number,
+// and a mark at each apply, rewording and revert. A window with a word in
+// place of its number has no point, so it draws as a gap and never a 0.
+func storyChart(s coach.Story) report.StoryPage {
+	var p report.StoryPage
+	for i, e := range s.Events {
+		slot, pt := e.Day(), report.StoryPoint{}
+		switch e.Kind {
+		case coach.EventChecked:
+			if label, value, ok := e.Verdict.LatestWindow(); ok {
+				slot = coach.Printable(label)
+				v, err := strconv.ParseFloat(value, 64)
+				pt = report.StoryPoint{Value: v, OK: err == nil}
+			}
+		case coach.EventApplied:
+			label := coach.EventApplied
+			if e.Label != "" {
+				label += ", from " + coach.Printable(e.Label)
+			}
+			p.Marks = append(p.Marks, report.StoryMark{Slot: i, Label: label})
+		case coach.EventReworded, coach.EventReverted:
+			p.Marks = append(p.Marks, report.StoryMark{Slot: i, Label: e.Kind})
+		}
+		p.Slots, p.Points = append(p.Slots, slot), append(p.Points, pt)
+	}
+	return p
 }
 
 // unknownFix is the error for an ID that no record in scope has. It names the

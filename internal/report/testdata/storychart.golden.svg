@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180" role="img" class="line-chart">
+<title>One fix, week by week</title>
+<desc>2099-01-12: applied, from 2099-01-11; 2099-01-18: 3; 2099-01-25: 4; 2099-02-03: reworded; 2099-02-10: reverted; 2099-03-01: 0.</desc>
+<path d="M56.0 22.0V152.0H580.0" style="fill:none;stroke:var(--wi-axis,#cbd5e1)"/>
+<text x="50" y="26.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">4</text>
+<text x="50" y="156.0" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">0</text>
+<text x="56.0" y="172" text-anchor="start" style="font-size:11px;fill:var(--wi-text,#64748b)">2099-01-12</text>
+<text x="580.0" y="172" text-anchor="end" style="font-size:11px;fill:var(--wi-text,#64748b)">2099-03-01</text>
+<path d="M56.0 22.0V152.0" stroke-dasharray="2 3" style="fill:none;stroke:var(--wi-mark,#dc2626)"/>
+<text x="60.0" y="14" text-anchor="start" style="font-size:11px;fill:var(--wi-mark,#dc2626)"></text>
+<path d="M405.3 22.0V152.0" stroke-dasharray="2 3" style="fill:none;stroke:var(--wi-mark,#dc2626)"/>
+<text x="401.3" y="14" text-anchor="end" style="font-size:11px;fill:var(--wi-mark,#dc2626)"></text>
+<path d="M492.7 22.0V152.0" stroke-dasharray="2 3" style="fill:none;stroke:var(--wi-mark,#dc2626)"/>
+<text x="488.7" y="14" text-anchor="end" style="font-size:11px;fill:var(--wi-mark,#dc2626)"></text>
+<text x="243.0" y="172" text-anchor="middle" style="font-size:11px;fill:var(--wi-series-1,#2563eb)"></text>
+<text x="393.0" y="172" text-anchor="middle" style="font-size:11px;fill:var(--wi-series-2,#d97706)">number at each check</text>
+<polyline points="143.3,54.5 230.7,22.0" style="fill:none;stroke:var(--wi-series-2,#d97706);stroke-width:2"/>
+<circle cx="143.3" cy="54.5" r="3" style="fill:var(--wi-series-2,#d97706)"><title>2099-01-18: 3</title></circle>
+<circle cx="230.7" cy="22.0" r="3" style="fill:var(--wi-series-2,#d97706)"><title>2099-01-25: 4</title></circle>
+<circle cx="580.0" cy="152.0" r="5" style="fill:var(--wi-series-2,#d97706);stroke:var(--wi-bg,#ffffff);stroke-width:2"><title>2099-03-01: 0</title></circle>
+<text x="60.0" y="14" text-anchor="start" style="font-size:11px;fill:var(--wi-mark,#dc2626);paint-order:stroke;stroke:var(--wi-bg,#ffffff);stroke-width:3">applied, from 2099-01-11</text>
+<text x="401.3" y="14" text-anchor="end" style="font-size:11px;fill:var(--wi-mark,#dc2626);paint-order:stroke;stroke:var(--wi-bg,#ffffff);stroke-width:3">reworded</text>
+<text x="488.7" y="14" text-anchor="end" style="font-size:11px;fill:var(--wi-mark,#dc2626);paint-order:stroke;stroke:var(--wi-bg,#ffffff);stroke-width:3">reverted</text>
+</svg>

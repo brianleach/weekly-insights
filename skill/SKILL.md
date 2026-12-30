@@ -50,6 +50,7 @@ weekly-insights coach untrack <id>      # dry run: stop measuring it
 weekly-insights coach history           # what stuck, per fix and per kind; reads only
 weekly-insights coach history --projects  # the same for the fixes in every project; reads only
 weekly-insights coach history <id>      # one fix week by week: proposed, applied, every check, reworded, reverted (--project DIR for a project's); reads only
+weekly-insights coach history <id> --html > fix.html  # the same story as a page with one chart of the fix's life; reads only
 weekly-insights coach --projects        # every project in the window, worst first, higher or lower than last week, with its top fix; writes nothing
 weekly-insights coach --project DIR     # proposals for DIR/CLAUDE.md from DIR's sessions; reads only
 weekly-insights coach show --project DIR <id>     # what is behind a project proposal
