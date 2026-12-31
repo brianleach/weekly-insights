@@ -84,11 +84,55 @@ func HTML(r Result, title string) string { return HTMLWith(r, nil, title) }
 // HTMLWith is HTML with the applied fixes and their latest verdicts above the
 // proposals.
 func HTMLWith(r Result, verdicts []Verdict, title string) string {
+	return HTMLWithStories(r, verdicts, title, nil)
+}
+
+// StoryLink is the story page of one fix, beside the coach page.
+type StoryLink struct {
+	ID, Title string
+	// State is what the fix is now, as its story's head line says it.
+	State string
+	// Href is the page, relative to the coach page.
+	Href string
+}
+
+// HTMLWithStories is HTMLWith with each fix linked to its story page. A fix
+// in the table links from its name. A fix with a story and no row, a reverted
+// one for example, is listed under the table, so its page can be reached too.
+// A fix with no story has no link.
+func HTMLWithStories(r Result, verdicts []Verdict, title string, stories []StoryLink) string {
 	var b strings.Builder
 	writeHead(&b, title, phoneHead)
-	if len(verdicts) > 0 {
+	href := map[string]string{}
+	for _, s := range stories {
+		href[s.ID] = s.Href
+	}
+	var rest []StoryLink
+	for _, s := range stories {
+		if !slices.ContainsFunc(verdicts, func(v Verdict) bool { return v.ID == s.ID }) {
+			rest = append(rest, s)
+		}
+	}
+	if len(verdicts) > 0 || len(rest) > 0 {
 		b.WriteString("<h2>Applied fixes</h2>")
-		writeVerdictTable(&b, verdicts)
+		if len(verdicts) > 0 {
+			writeVerdictTable(&b, verdicts, href)
+		}
+		if len(rest) > 0 {
+			b.WriteString("<p>" + StoriesRestLabel + ": ")
+			for i, s := range rest {
+				if i > 0 {
+					b.WriteString("; ")
+				}
+				name := s.Title
+				if name == "" {
+					name = s.ID
+				}
+				fmt.Fprintf(&b, "<a href=\"%s\">%s</a> <span class=\"muted\">%s, %s</span>",
+					html.EscapeString(s.Href), text(name), text(s.ID), text(s.State))
+			}
+			b.WriteString("</p>\n")
+		}
 		b.WriteString("<h2>Proposals</h2>\n")
 	}
 	if len(r.Proposals) == 0 {
@@ -152,8 +196,13 @@ pre{background:#f2f4f7;padding:.5rem;white-space:pre-wrap}td,th{padding:.2rem .6
 `, t, extra, t)
 }
 
-// writeVerdictTable is the applied fixes and their verdicts, one row each.
-func writeVerdictTable(b *strings.Builder, verdicts []Verdict) {
+// StoriesRestLabel opens the list of fixes that have a story page and no row
+// in the table of verdicts.
+const StoriesRestLabel = "Not checked this week, each with its story"
+
+// writeVerdictTable is the applied fixes and their verdicts, one row each. A
+// fix whose ID has an entry in href links to it from its name.
+func writeVerdictTable(b *strings.Builder, verdicts []Verdict, href map[string]string) {
 	b.WriteString("<div class=\"scroll\"><table><tr><th>Fix</th><th>Applied</th><th>Before</th><th>After</th><th>Verdict</th><th>Why</th></tr>\n")
 	for _, v := range verdicts {
 		name := v.Title
@@ -168,8 +217,12 @@ func writeVerdictTable(b *strings.Builder, verdicts []Verdict) {
 		for _, e := range v.Earlier {
 			why += "<br><span class=\"muted\">" + html.EscapeString(e.earlierText()) + "</span>"
 		}
+		shown := html.EscapeString(name)
+		if h := href[v.ID]; h != "" {
+			shown = "<a href=\"" + html.EscapeString(h) + "\">" + shown + "</a>"
+		}
 		fmt.Fprintf(b, "<tr><td>%s <span class=\"muted\">%s %s</span>%s</td><td>%s</td><td>%s</td><td>%s</td><td class=\"verdict\">%s</td><td>%s</td></tr>\n",
-			html.EscapeString(name), html.EscapeString(v.ID), html.EscapeString(v.Rule), badge, v.sinceText(), v.beforeText(), v.afterText(),
+			shown, html.EscapeString(v.ID), html.EscapeString(v.Rule), badge, v.sinceText(), v.beforeText(), v.afterText(),
 			v.Outcome, why)
 	}
 	b.WriteString("</table></div>\n")

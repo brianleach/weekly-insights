@@ -29,7 +29,8 @@ That writes one bundle directory with the report, facet extraction, the snapshot
 the weekly and trend pages, the failures summary, the coach proposals, the
 `coach check` verdicts on fixes applied earlier, and `projects.html`: every project in
 the window, worst first, higher or lower than the week before, with its next fix and the
-command to run for it. Print the index path it returns.
+command to run for it. Each applied fix's name in `coach.html`, and its label on the trend
+page, links to that fix's story page in the same directory. Print the index path it returns.
 Add `--progress` only when the user asks for the progress memo, since it sends
 their global CLAUDE.md to the model.
 
