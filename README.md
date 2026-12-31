@@ -204,7 +204,26 @@ every project's `CLAUDE.md`, and `projects`, which ranks the window's projects a
 finds what to change in each. The trend page marks each applied fix at its week, labelled
 with the proposal title, on the chart of the metric it targets (a model-drafted fix
 as `applied (model-drafted): <title>`, on the friction rate chart for a friction gap
-and on failures per session for a failure gap). It writes
+and on failures per session for a failure gap).
+
+The bundle also holds one story page for each fix ever applied to the global
+`CLAUDE.md` or allow list, `story-<id>.html`: the page `coach history <id> --html`
+prints, the story text under the chart of the fix's life, with a link back to
+`coach.html`. You reach it from where you already look. In the Applied fixes table of
+`coach.html` each fix's name links to its story, and a fix with a story and no row in
+the table, a reverted one for example, is listed under the table as `Not checked this
+week, each with its story`. On `trend.html` each applied-fix label links to the same
+page. The links are relative, so they work from the files on disk with no network. The
+pages are made after `coach check`, so each holds that week's check, and from
+`applied.jsonl`, `checks.jsonl` and the `proposals-*.json` files only, so they are the
+same bytes with the transcripts gone. When there is at least one, `bundle.json` gains a
+`stories` step that counts them. A week with no applied fix has no page, no link and
+no such step, and neither has a week whose coach step failed. A fix whose ID is not
+plain letters, digits, `-` and `_` gets no page, and the step counts it as left out.
+Fixes applied to a project's `CLAUDE.md` have no page in the bundle yet: `coach
+history <id> --project DIR --html` prints theirs.
+
+`week` writes
 them into one directory, `<out>/week-<days>d-<end>/` (`--out` defaults to
 `~/claude-weekly-insights`, where the insights report itself also lands), with an
 `index.html` linking each file and showing each step's status, and a `bundle.json`
@@ -1327,6 +1346,10 @@ number is a gap in the line, never a 0. The page is printed and nothing is writt
 redirect it to a file and open the file: it holds no script and loads nothing, and the
 same story always gives the same bytes. It reads the same files as the text and nothing
 else. `--html` needs an ID, and it cannot be used with `--json` or `--projects`.
+
+You do not have to run it to see a story. `week` writes that page into its bundle for
+every global fix, as `story-<id>.html`, with a link back to `coach.html`: see "One
+command for the week".
 
 An ID that no record has is an error that lists the IDs starting with what you
 typed, and says to add `--project DIR` when a project's fix has it, or to leave

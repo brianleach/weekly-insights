@@ -100,7 +100,7 @@ func TestLineChartNoData(t *testing.T) {
 
 func TestLineChartEscapesText(t *testing.T) {
 	got := lineChart([]series{{name: "<b>", points: []point{{1, true}}}},
-		chartOpts{title: "<script>alert(1)</script>", weeks: []string{"<i>"}, marks: []mark{{0, "a & <b>"}}})
+		chartOpts{title: "<script>alert(1)</script>", weeks: []string{"<i>"}, marks: []mark{{index: 0, label: "a & <b>"}}})
 	if strings.Contains(got, "<script>") || strings.Contains(got, "<i>") || strings.Contains(got, "a & <b>") {
 		t.Errorf("text was not escaped:\n%s", got)
 	}

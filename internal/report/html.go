@@ -145,11 +145,13 @@ func WeeklyHTML(cur snapshot.Snapshot, prev *snapshot.Snapshot, projects []Proje
 // applied. Week is a snapshot's Window.Label; Metric is a card key (a rate key
 // from internal/snapshot, or "sessions", "failures_per_session",
 // "self_inflicted_pct"), and empty means every chart. An annotation whose week
-// matches no snapshot is dropped.
+// matches no snapshot is dropped. Href, when set, makes the label a link, for
+// example to the story page of the fix beside the trend page.
 type Annotation struct {
 	Week   string
 	Label  string
 	Metric string
+	Href   string
 }
 
 // trendCard is one chart on the trend page.
@@ -240,7 +242,7 @@ func TrendHTMLWith(snaps []snapshot.Snapshot, notes []Annotation) string {
 		var marks []mark
 		for _, a := range all {
 			if i, ok := index[a.Week]; ok && (a.Metric == "" || a.Metric == c.key) {
-				marks = append(marks, mark{index: i, label: a.Label})
+				marks = append(marks, mark{index: i, label: a.Label, href: a.Href})
 			}
 		}
 		better := ""

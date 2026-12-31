@@ -65,7 +65,8 @@ Usage:
 
 Commands:
   week        the whole week in one bundle: insights, extract, validate,
-              aggregate, weekly and trend pages, failures, coach, every project ranked
+              aggregate, weekly and trend pages, failures, coach, every project ranked,
+              and a story page per applied fix, linked from the coach and trend pages
               (--progress adds the memo)
   progress    judge progression across the last N weekly reports (separate file)
   auth        store the token insights needs (--check to verify, --clear to remove)

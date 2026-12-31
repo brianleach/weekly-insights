@@ -30,6 +30,9 @@ type StoryPage struct {
 	Slots  []string
 	Points []StoryPoint
 	Marks  []StoryMark
+	// BackHref and BackText are a link to the page this one is reached from,
+	// or empty for a page that stands alone.
+	BackHref, BackText string
 }
 
 const (
@@ -153,6 +156,9 @@ func StoryHTML(p StoryPage) string {
 		fmt.Fprintf(&b, "<br>project <code class=\"project-path\">%s</code>", esc(p.Project))
 	}
 	b.WriteString("</div>\n")
+	if p.BackHref != "" {
+		fmt.Fprintf(&b, "<p class=\"back\"><a href=\"%s\">%s</a></p>\n", esc(p.BackHref), esc(p.BackText))
+	}
 	fmt.Fprintf(&b, "<p class=\"section-intro\">%s</p>\n", StoryNote)
 	fmt.Fprintf(&b, "<div class=\"chart-card\"><div class=\"chart-title\">%s</div>\n%s\n</div>\n",
 		esc(storySeries), StoryChart(p.Slots, p.Points, p.Marks))
