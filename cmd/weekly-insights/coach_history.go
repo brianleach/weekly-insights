@@ -136,17 +136,31 @@ func fixStory(w io.Writer, reports, project, id string, asJSON, asHTML bool) err
 		_, err = w.Write(append(b, '\n'))
 		return err
 	}
+	text := storyText(s, project)
+	if asHTML {
+		text = storyPage(s, project, "", "")
+	}
+	_, err = io.WriteString(w, text)
+	return err
+}
+
+// storyText is what coach history <id> prints for a story.
+func storyText(s coach.Story, project string) string {
 	text := coach.StoryText(s)
 	if project != "" {
 		text = "project " + coach.Printable(project) + "\n" + text
 	}
-	if asHTML {
-		page := storyChart(s)
-		page.ID, page.Project, page.Text = coach.Printable(s.ID), coach.Printable(project), text
-		text = report.StoryHTML(page)
-	}
-	_, err = io.WriteString(w, text)
-	return err
+	return text
+}
+
+// storyPage is a story as a page: what coach history <id> --html prints, and
+// with a back link what the week bundle holds for the fix. There is one
+// renderer, so the two differ in that link and nothing else.
+func storyPage(s coach.Story, project, backHref, backText string) string {
+	page := storyChart(s)
+	page.ID, page.Project, page.Text = coach.Printable(s.ID), coach.Printable(project), storyText(s, project)
+	page.BackHref, page.BackText = backHref, backText
+	return report.StoryHTML(page)
 }
 
 // storyChart is the chart of a story: one slot per event in the order the

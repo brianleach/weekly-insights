@@ -56,6 +56,9 @@
   transcripts are gone. `--project DIR` for a project's fix, `--json` for the data.
 - `coach history <id> --html` prints one fix's story as a standalone page: the same text under a
   chart of its checks, with a mark where it was applied, reworded and reverted.
+- A fix's story where you already look: `week` writes a story page for every fix into its
+  bundle, and `coach.html` and the labels on `trend.html` link to it. A reverted fix has one
+  too, listed under the table of applied fixes.
 - `schedule status` says how the last weekly run went: when it finished, its failed steps, and
   whether a run was missed or stopped early (`--json` for the data). It exits 1 when something
   went wrong.

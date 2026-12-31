@@ -185,7 +185,9 @@ func cmdWeek(args []string) error {
 		if err == nil {
 			prev := previousSnapshot(snaps, snap)
 			files["weekly.html"] = []byte(report.WeeklyHTML(snap, prev, projectRows(snap, prev, home, resolveClaudeDir("", home))))
-			files["trend.html"] = []byte(report.TrendHTMLWith(snaps, appliedNotes(*outDir, snaps)))
+			// The page is made below, once it is known which fixes have a
+			// story page to link to.
+			files["trend.html"] = nil
 			step("weekly", "weekly.html", nil, "this week against the previous snapshot")
 			step("trend", "trend.html", nil, fmt.Sprintf("%d snapshots", len(snaps)))
 		} else {
@@ -215,8 +217,25 @@ func cmdWeek(args []string) error {
 		}
 		vs, cerr := runCoachCheck(p, o.Config, *outDir, resolveClaudeDir("", home), now)
 		step("coach-check", "", cerr, fmt.Sprintf("%d applied fixes checked", len(vs)))
+		// The stories come after the check, so each holds this week's line. They
+		// link back to the coach page, so there are none without it.
+		var stories []coach.StoryLink
 		if err == nil {
-			files[name] = []byte(coach.HTMLWith(res, vs, fmt.Sprintf("Coach %s .. %s (%dd)", m.Window.Start, m.Window.End, o.Days)))
+			pages, links, left, serr := weekStories(*outDir)
+			stories = links
+			for f, b := range pages {
+				files[f] = b
+			}
+			if reason := fmt.Sprintf("%d fix stories, linked from coach.html and trend.html", len(links)); serr != nil || len(links) > 0 || left > 0 {
+				if left > 0 {
+					reason += fmt.Sprintf("; %d left out, their IDs cannot name a file", left)
+				}
+				step("stories", "", serr, reason)
+			}
+			files[name] = []byte(coach.HTMLWithStories(res, vs, fmt.Sprintf("Coach %s .. %s (%dd)", m.Window.Start, m.Window.End, o.Days), stories))
+		}
+		if _, ok := files["trend.html"]; ok {
+			files["trend.html"] = []byte(report.TrendHTMLWith(snaps, appliedNotesLinked(*outDir, snaps, stories)))
 		}
 	}
 
@@ -335,6 +354,16 @@ func weekCoach(p store.Paths, o window.Options, snap *snapshot.Snapshot, fails [
 // metric it targets and labelled with its title, marked model-drafted for an
 // M1 fix.
 func appliedNotes(reports string, snaps []snapshot.Snapshot) []report.Annotation {
+	return appliedNotesLinked(reports, snaps, nil)
+}
+
+// appliedNotesLinked is appliedNotes with each annotation linked to the story
+// page of its fix, where stories has one.
+func appliedNotesLinked(reports string, snaps []snapshot.Snapshot, stories []coach.StoryLink) []report.Annotation {
+	href := map[string]string{}
+	for _, s := range stories {
+		href[s.ID] = s.Href
+	}
 	recs, err := coach.Records(reports)
 	if err != nil {
 		return nil
@@ -361,12 +390,66 @@ func appliedNotes(reports string, snaps []snapshot.Snapshot) []report.Annotation
 		}
 		for _, s := range snaps {
 			if s.Window.Days == days && s.Window.Label >= day {
-				out = append(out, report.Annotation{Week: s.Window.Label, Label: prefix + label, Metric: metric})
+				out = append(out, report.Annotation{Week: s.Window.Label, Label: prefix + label, Metric: metric, Href: href[rec.ID]})
 				break
 			}
 		}
 	}
 	return out
+}
+
+// storyBack is where a story page of the bundle links back to.
+const (
+	storyBackHref = "coach.html"
+	storyBackText = "Back to the coach page"
+)
+
+// storyFile is the name of a fix's story page in the bundle, and false for an
+// ID that could not be a file name of its own beside the other pages. IDs are
+// read from applied.jsonl, so one may hold anything.
+func storyFile(id string) (string, bool) {
+	if id == "" || len(id) > 64 {
+		return "", false
+	}
+	for _, c := range []byte(id) {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '-' || c == '_') {
+			return "", false
+		}
+	}
+	return "story-" + id + ".html", true
+}
+
+// weekStories is the story page of every global fix that has a story, by file
+// name, and a link to each in the order the fixes were first applied. It
+// reads what coach history <id> reads, the records, the checks and the
+// proposals files under reports, and renders with the same function, so a
+// page is what coach history <id> --html prints plus a link back. left counts
+// the fixes left out because their ID cannot name a file.
+func weekStories(reports string) (pages map[string][]byte, links []coach.StoryLink, left int, err error) {
+	recs, vs, proposed, err := historyParts(reports, "")
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	pages = map[string][]byte{}
+	seen := map[string]bool{}
+	for _, r := range recs {
+		if seen[r.ID] {
+			continue
+		}
+		seen[r.ID] = true
+		s, ok := coach.BuildStory(recs, vs, proposed, r.ID)
+		if !ok {
+			continue
+		}
+		file, ok := storyFile(r.ID)
+		if !ok {
+			left++
+			continue
+		}
+		pages[file] = []byte(storyPage(s, "", storyBackHref, storyBackText))
+		links = append(links, coach.StoryLink{ID: s.ID, Title: s.Title, State: s.State(), Href: file})
+	}
+	return pages, links, left, nil
 }
 
 // previousSnapshot is the newest snapshot of the same window length before
