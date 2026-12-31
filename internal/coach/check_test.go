@@ -493,3 +493,18 @@ func TestCheckBlockKeptButCommentGone(t *testing.T) {
 		t.Fatalf("got present=%v %s (%s)", v.Present, v.Outcome, v.Reason)
 	}
 }
+
+// TestSavedWindowUnknownSignature: a saved week cannot stand in for an R3 or R5
+// record whose change matches no known failure signature, though it still
+// carries the project's sessions and transcripts read.
+func TestSavedWindowUnknownSignature(t *testing.T) {
+	rec := checkRec(RuleShell, "- Something nobody ever wrote.", WeekCount{Count: 4})
+	counts := snapshot.ProjectCounts{Sessions: 12, TranscriptsRead: 9, FacetSource: map[string]int{"canonical": 7}}
+	s, calls, ok := SavedWindow(rec, checkSnap("2026-12-08", 3, "builtin"), counts)
+	if ok {
+		t.Fatalf("ok = true for an unknown signature")
+	}
+	if s.Sessions.Substantive != 12 || s.Sessions.WithFacets != 7 || calls.Read != 9 || calls.Sessions != 12 || len(calls.Failures) != 0 {
+		t.Fatalf("got sessions %+v, calls %+v", s.Sessions, calls)
+	}
+}
