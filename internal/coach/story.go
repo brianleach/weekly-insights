@@ -149,6 +149,9 @@ func (e Episode) start() string {
 	return e.AppliedAt.Format("2006-01-02")
 }
 
+// State is what the fix is now, as the head line of its story says it.
+func (s Story) State() string { return s.state() }
+
 // state is what the fix is now: reverted, or applied with its last outcome.
 func (s Story) state() string {
 	n := len(s.Episodes)

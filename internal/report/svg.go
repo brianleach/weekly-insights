@@ -30,6 +30,8 @@ type series struct {
 type mark struct {
 	index int
 	label string
+	// href, when set, makes the label a link.
+	href string
 }
 
 // chartOpts describes everything about a chart except its data.
@@ -125,8 +127,12 @@ func lineChart(ss []series, o chartOpts) string {
 		if mx > padL+plotW/2.0 {
 			tx, anchor = mx-4, "end"
 		}
-		fmt.Fprintf(&b, "<text x=\"%s\" y=\"%d\" text-anchor=\"%s\" style=\"font-size:11px;fill:var(--wi-mark,#dc2626)\">%s</text>\n",
-			f1(tx), padT-8+12*stack[m.index], anchor, esc(m.label))
+		open, shut, line := "", "", ""
+		if m.href != "" {
+			open, shut, line = "<a href=\""+esc(m.href)+"\">", "</a>", ";text-decoration:underline"
+		}
+		fmt.Fprintf(&b, "%s<text x=\"%s\" y=\"%d\" text-anchor=\"%s\" style=\"font-size:11px;fill:var(--wi-mark,#dc2626)%s\">%s</text>%s\n",
+			open, f1(tx), padT-8+12*stack[m.index], anchor, line, esc(m.label), shut)
 		stack[m.index]++
 	}
 

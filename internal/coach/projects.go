@@ -369,7 +369,7 @@ func datePart(ts string) string { return ts[:len("2006-01-02")] }
 // writeChecked is the verdict table of one directory, or why it has none.
 func writeChecked(b *strings.Builder, s ProjectSection) {
 	if len(s.Verdicts) > 0 {
-		writeVerdictTable(b, s.Verdicts)
+		writeVerdictTable(b, s.Verdicts, nil)
 	}
 	if s.NotJudged != "" {
 		fmt.Fprintf(b, "<p class=\"muted\">%s</p>\n", text(s.NotJudged))
