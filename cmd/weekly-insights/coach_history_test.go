@@ -209,3 +209,246 @@ func TestCmdCoachHistoryBadFiles(t *testing.T) {
 		})
 	}
 }
+
+// TestCmdCoachHistoryBadFlagAfterID gives an unknown flag after the ID, so the
+// re-parse of the arguments past it fails and the command returns that error.
+func TestCmdCoachHistoryBadFlagAfterID(t *testing.T) {
+	home := historyFixture(t)
+	before := fullTree(t, home)
+	var out bytes.Buffer
+	err := cmdCoachHistory(&out, []string{"111111111111", "--bogus"})
+	if err == nil {
+		t.Fatal("an unknown flag after the ID should be an error")
+	}
+	if !strings.Contains(err.Error(), "bogus") {
+		t.Fatalf("error should name the bad flag: %v", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("a failed parse should print nothing: %q", out.String())
+	}
+	if after := fullTree(t, home); !reflect.DeepEqual(before, after) {
+		t.Fatal("a failed parse changed the home")
+	}
+}
+
+// TestCmdCoachHistoryNoHome fails before reading anything when the home
+// directory cannot be found, and prints nothing.
+func TestCmdCoachHistoryNoHome(t *testing.T) {
+	t.Setenv("HOME", "")
+	var out bytes.Buffer
+	err := cmdCoachHistory(&out, nil)
+	if err == nil {
+		t.Fatal("an undefined home should be an error")
+	}
+	if !strings.Contains(err.Error(), "HOME") {
+		t.Fatalf("error %q should name HOME", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("output %q", out.String())
+	}
+}
+
+// TestCmdCoachHistoryOwnLinesUnreadable makes the sources of the person's own
+// tracked lines unreadable while the applied history still loads: the command
+// fails at the own lines and prints nothing.
+func TestCmdCoachHistoryOwnLinesUnreadable(t *testing.T) {
+	home := historyFixture(t)
+	md := filepath.Join(home, ".claude", "CLAUDE.md")
+	if err := os.Remove(md); err != nil {
+		t.Fatal(err)
+	}
+	coachDir := filepath.Join(home, "claude-weekly-insights", "coach")
+	// A directory where a file belongs cannot be read whatever its format,
+	// and the applied history comes from other files and still loads.
+	for _, p := range []string{
+		md,
+		filepath.Join(coachDir, "own.jsonl"),
+		filepath.Join(coachDir, "own-lines.jsonl"),
+		filepath.Join(coachDir, "tracked.jsonl"),
+		filepath.Join(coachDir, "yours.jsonl"),
+	} {
+		if err := os.Mkdir(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if err := cmdCoachHistory(&out, nil); err == nil {
+		t.Fatalf("unreadable own lines should be an error; output:\n%s", out.String())
+	}
+	if out.Len() != 0 {
+		t.Fatalf("nothing should be printed when the own lines cannot be read: %q", out.String())
+	}
+}
+
+// TestCmdCoachHistoryJSONUnmarshalableTime gives the one record and the one
+// verdict a time that RFC3339 can hold as written but that is outside the
+// range JSON can print once it is normalised, so that marshalling the history
+// fails: the command then writes nothing and says why.
+func TestCmdCoachHistoryJSONUnmarshalableTime(t *testing.T) {
+	home := historyFixture(t)
+	coachDir := filepath.Join(home, "claude-weekly-insights", "coach")
+	far := time.Date(9999, 12, 31, 23, 59, 59, 0, time.FixedZone("far", -(23*60+59)*60))
+	rec := coach.Record{
+		Action: coach.ActionApplied, ID: "111111111111", Rule: coach.RuleHarness,
+		Target: filepath.Join(home, ".claude", "CLAUDE.md"), Label: "2026-11-01", Days: 7,
+		Title: "Read before editing", Change: "- synthetic change", AppliedAt: &far,
+	}
+	b, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(coachDir, "applied.jsonl"), string(b)+"\n")
+	b, err = json.Marshal(coach.Verdict{CheckedAt: far, ID: "111111111111", Outcome: coach.OutcomeHolding, Reason: "synthetic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(coachDir, "checks.jsonl"), string(b)+"\n")
+	var out bytes.Buffer
+	err = cmdCoachHistory(&out, []string{"--json"})
+	if err == nil {
+		t.Fatalf("a time JSON cannot hold should be an error; output:\n%s", out.String())
+	}
+	if !strings.Contains(err.Error(), "year") {
+		t.Fatalf("error should name the year out of range, got %v", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("nothing should have been written, got %q", out.String())
+	}
+}
+
+// TestCmdCoachHistoryFixStoryBadFiles asks for one fix's story over a broken
+// applied.jsonl: the parse error comes back, and not the unknown-ID message.
+func TestCmdCoachHistoryFixStoryBadFiles(t *testing.T) {
+	home := historyFixture(t)
+	writeFile(t, filepath.Join(home, "claude-weekly-insights", "coach", "applied.jsonl"), "{broken\n")
+	var out bytes.Buffer
+	err := cmdCoachHistory(&out, []string{"111111111111"})
+	if err == nil {
+		t.Fatal("a broken applied.jsonl should be an error")
+	}
+	if strings.Contains(err.Error(), "no applied fix has the ID") {
+		t.Fatalf("the unreadable file should be reported, not a missing ID: %v", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("nothing should be printed: %q", out.String())
+	}
+}
+
+// TestCmdCoachHistoryFixStory prints one fix's story over the fixture, as
+// JSON and as text: every check it had, oldest first, ending stuck.
+func TestCmdCoachHistoryFixStory(t *testing.T) {
+	historyFixture(t)
+	var out bytes.Buffer
+	if err := cmdCoachHistory(&out, []string{"111111111111", "--json"}); err != nil {
+		t.Fatal(err)
+	}
+	var s coach.Story
+	if err := json.Unmarshal(out.Bytes(), &s); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out.String())
+	}
+	if s.ID != "111111111111" {
+		t.Fatalf("story is for %q: %+v", s.ID, s)
+	}
+	checks := 0
+	for _, e := range s.Events {
+		if e.Kind == coach.EventChecked {
+			checks++
+		}
+	}
+	if checks != 4 {
+		t.Fatalf("four weekly checks, got %d: %+v", checks, s.Events)
+	}
+	last := s.Events[len(s.Events)-1]
+	if last.Kind != coach.EventChecked || last.Verdict.Outcome != coach.OutcomeStuck {
+		t.Fatalf("last event %+v", last)
+	}
+	out.Reset()
+	if err := cmdCoachHistory(&out, []string{"111111111111"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("coach history 111111111111:\n%s", out.String())
+	for _, w := range []string{"111111111111", "Read before editing", coach.OutcomeStuck} {
+		if !strings.Contains(out.String(), w) {
+			t.Fatalf("story text lacks %q:\n%s", w, out.String())
+		}
+	}
+}
+
+// TestCmdCoachHistoryUnknownFix names the IDs that start with one no record
+// has, and writes nothing.
+func TestCmdCoachHistoryUnknownFix(t *testing.T) {
+	historyFixture(t)
+	var out bytes.Buffer
+	err := cmdCoachHistory(&out, []string{"1111"})
+	if err == nil {
+		t.Fatalf("an ID no record has should be an error, output %q", out.String())
+	}
+	want := "no applied fix has the ID 1111; IDs that start the same: 111111111111"
+	if err.Error() != want {
+		t.Fatalf("error %q, want %q", err.Error(), want)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("nothing should be written, got %q", out.String())
+	}
+}
+
+// TestCmdCoachHistoryStoryJSONFails gives a fix times that read as the last
+// and the first second JSON can write in their own zone but fall outside the
+// years it can write once they are moved: the story cannot be marshalled, so
+// the command reports that and writes nothing.
+func TestCmdCoachHistoryStoryJSONFails(t *testing.T) {
+	home := historyFixture(t)
+	coachDir := filepath.Join(home, "claude-weekly-insights", "coach")
+	far := time.Date(9999, 12, 31, 23, 59, 59, 0, time.FixedZone("far", -23*3600))
+	early := time.Date(0, 1, 1, 0, 0, 0, 0, time.FixedZone("early", 23*3600))
+	rec, err := json.Marshal(coach.Record{
+		Action: coach.ActionApplied, ID: "555555555555", Rule: coach.RuleShell,
+		Target: filepath.Join(home, ".claude", "CLAUDE.md"), Label: "2026-11-01", Days: 7,
+		Title: "Out of range", Change: "- synthetic change for 555555555555", AppliedAt: &far,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ver, err := json.Marshal(coach.Verdict{CheckedAt: early, ID: "555555555555", Outcome: coach.OutcomeHolding, Reason: "synthetic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, line := range map[string][]byte{"applied.jsonl": rec, "checks.jsonl": ver} {
+		old, err := os.ReadFile(filepath.Join(coachDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(coachDir, name), string(old)+string(line)+"\n")
+	}
+	var out bytes.Buffer
+	err = cmdCoachHistory(&out, []string{"555555555555", "--json"})
+	if err == nil {
+		t.Fatalf("a story JSON cannot write should be an error, output %q", out.String())
+	}
+	if !strings.Contains(err.Error(), "outside of range") {
+		t.Fatalf("error %v should come from the marshalling", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("nothing should be written, got %q", out.String())
+	}
+}
+
+// TestUnknownFixUnreadableGlobalRecords asks about a project ID while the
+// global applied.jsonl cannot be read: the read error is returned instead of
+// the unknown-ID message, since no global fix can be ruled in or out.
+func TestUnknownFixUnreadableGlobalRecords(t *testing.T) {
+	home := historyFixture(t)
+	reports := filepath.Join(home, "claude-weekly-insights")
+	writeFile(t, filepath.Join(reports, "coach", "applied.jsonl"), "{broken\n")
+	_, want := coach.Records(reports)
+	if want == nil {
+		t.Fatal("a broken applied.jsonl should not read")
+	}
+	err := unknownFix(reports, filepath.Join(home, "proj"), "999999999999", nil)
+	if err == nil {
+		t.Fatal("an unreadable global applied.jsonl should be an error")
+	}
+	if err.Error() != want.Error() {
+		t.Fatalf("error %q, want the read error %q", err, want)
+	}
+}
