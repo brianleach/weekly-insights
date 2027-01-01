@@ -47,8 +47,9 @@ type Snapshot struct {
 // ProjectCounts is what the sessions of one path add to a week. It holds counts
 // and no rates, so that paths and weeks can be added up.
 //
-// Known, FacetSource and Friction are shown nowhere yet. They are saved because
-// they cannot be counted any more once Claude Code deleted the files.
+// Known, FacetSource and Friction are what report --project --kinds shows. They
+// are saved because they cannot be counted any more once Claude Code deleted the
+// files.
 type ProjectCounts struct {
 	Sessions int `json:"sessions"`
 	// TranscriptsRead is how many of the sessions had a transcript that could be

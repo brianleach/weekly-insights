@@ -433,8 +433,8 @@ The first time through:
    The saved week also holds numbers for each project, as `by_project`: for each directory its
    sessions ran in, how many there were, how many had a transcript that could be read, and their
    failed and avoidable calls. Beside those it counts the failed calls that have a fixed name, where
-   the facets came from and the friction labels, which no page shows yet. These are numbers and fixed
-   names only, with no command, error or prompt. They stay when the transcripts are deleted.
+   the facets came from and the friction labels, which `report --project DIR --kinds` shows. These are
+   numbers and fixed names only, with no command, error or prompt. They stay when the transcripts are deleted.
 6. `weekly-insights report` renders it.
 
 Flags for `report`:
@@ -446,6 +446,8 @@ Flags for `report`:
   `trend.html` (one inline SVG line chart per metric, no scripts) into that directory
 - `--project DIR` one project over every week you saved (see "One project over every saved week"
   below); with `--html` a page with two charts. Not with `--current`, `--previous`, `--trend` or `--out`
+- `--kinds` with `--project DIR`, what goes wrong in that project: each kind of avoidable failed call
+  and of friction (see "What goes wrong in one project" below). Not with `--html`
 - `--root DIR` usage-data directory
 
 The report ends with a table of every project: its sessions, how many of their transcripts were read,
@@ -499,6 +501,40 @@ there. A stretch is one row however long it is. A file of a saved week that cann
 stretch. A few days between two weeks that no week covers get no row.
 
 The command exits 1 when no saved week has a session under DIR.
+
+#### What goes wrong in one project
+
+`weekly-insights report --project DIR --kinds` names each kind of avoidable failed call and each kind of
+friction in the project, from the same saved weeks. So it still says which ones they were after Claude
+Code deleted the transcripts. There is one table for the calls and one for the friction:
+
+| Kind | What Claude did | Latest | Week before | Highest | Weeks with it |
+|---|---|---:|---:|---:|---:|
+| edit_before_read | edited a file before reading it | 1.50 (6 in 4) | 0.60 (3 in 5) | 1.50 (2026-01-31) | 3 of 4 |
+
+`1.50 (6 in 4)` is 6 calls in 4 sessions, 1.50 per session. Failed calls are counted in the sessions
+whose transcript was read, and friction in those with facets. `Highest` is the saved week with the
+highest rate, the newest of equal ones. `Weeks with it` is out of the weeks that could be read for that
+table. The kinds with the highest rate in the latest week are first, and a kind seen in no week is not
+listed.
+
+The avoidable calls of a week add up to the `Avoidable` of `report --project DIR`. A denied command has
+no name in a saved week, so `denied_command` is what the other names leave over. Nothing is added up
+over weeks.
+
+A week that is not known says so with the words above, and `0.00 (0 in 4)` means that it was read and
+had none. Besides those:
+
+| It says | when |
+|---|---|
+| `- (2 in 2)` | fewer than 3 sessions, too few for a rate, and such a week is never the highest |
+| `no facets` | friction only: no session of the project had facets that week |
+| `no week saved` | as the week before: nobody saved the weeks right before the latest one |
+| `-` | there is only one saved week, or none with a rate |
+| `(not known to this version)` | another version of this tool saved that name |
+
+The last line is the command that proposes fixes, `weekly-insights coach --project DIR`. That one works
+from the sessions still on disk.
 
 ### Failed tool calls
 
