@@ -110,6 +110,9 @@
   after the transcripts are gone. A week that is not known says why and is never a 0.
 - `projects.html` charts each project over every week you saved, also after the transcripts are
   gone, in place of its last three windows.
+- See what goes wrong in one project: `report --project DIR --kinds` names each kind of avoidable
+  failed call and of friction, for the latest saved week, the one before and the worst one, also after
+  the transcripts are gone.
 
 ## v0.2.0
 

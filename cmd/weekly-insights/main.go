@@ -106,7 +106,8 @@ Commands:
   report      render the newest snapshot, diffed against the previous one
               (--html for a browsable page, --out DIR for one file per week;
               report --project DIR shows one project over every saved week,
-              --html with a chart, also after its transcripts are gone)
+              --html with a chart, also after its transcripts are gone;
+              report --project DIR --kinds names what goes wrong in it)
   validate    enforce the canonical vocabulary on extracted facets
   prompt      print the facet-extraction prompt (prompt coach-draft: the drafting prompt)
   version     print the version
@@ -772,6 +773,7 @@ func cmdReport(args []string) error {
 	asHTML := fs.Bool("html", false, "render as a standalone HTML page")
 	outDir := fs.String("out", "", "with --html, write a file per snapshot into this directory and print the paths")
 	project := fs.String("project", "", "show the project in this directory over every saved week of 7 days")
+	kinds := fs.Bool("kinds", false, "with --project, name each kind of avoidable failed call and of friction in that project")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -804,7 +806,7 @@ func cmdReport(args []string) error {
 		return fmt.Errorf("no snapshots in %s: run \"weekly-insights aggregate\" first", p.Snapshots())
 	}
 	if dir != "" {
-		return reportProject(snaps, dir, p.Snapshots(), *asHTML)
+		return reportProject(snaps, dir, p.Snapshots(), *asHTML, *kinds)
 	}
 	// --out writes the whole history as browsable files, which is the mode for
 	// going through a week in a browser rather than a terminal.
