@@ -22,17 +22,21 @@ const (
 
 // reportProjectFlags refuses report --project with an empty value, and with a
 // flag that picks weeks or writes files: the history is every saved week, and
-// it is printed.
+// it is printed. It refuses --kinds without a project and as a page.
 func reportProjectFlags(fs *flag.FlagSet) error {
 	if err := checkProjectFlag(fs); err != nil {
 		return err
 	}
-	var project bool
+	var project, kinds, asHTML bool
 	var other string
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "project":
 			project = true
+		case "kinds":
+			kinds = f.Value.String() == "true"
+		case "html":
+			asHTML = f.Value.String() == "true"
 		case "trend", "current", "previous", "out":
 			if other == "" {
 				other = f.Name
@@ -42,13 +46,20 @@ func reportProjectFlags(fs *flag.FlagSet) error {
 	if project && other != "" {
 		return fmt.Errorf("--project shows one project over every saved week and cannot be used with --%s", other)
 	}
+	if kinds && !project {
+		return fmt.Errorf("--kinds says what goes wrong in one project and needs --project DIR")
+	}
+	if kinds && asHTML {
+		return fmt.Errorf("--kinds cannot be used with --html: the page comes from report --project DIR --html, without --kinds")
+	}
 	return nil
 }
 
 // reportProject is report --project: one project over every saved week of 7
 // days, oldest first. It reads snaps and nothing else: no transcript, no
-// metadata and nothing in dir, which need not exist any more.
-func reportProject(snaps []snapshot.Snapshot, dir, snapshotsDir string, asHTML bool) error {
+// metadata and nothing in dir, which need not exist any more. With kinds it is
+// what goes wrong in the project instead of the totals.
+func reportProject(snaps []snapshot.Snapshot, dir, snapshotsDir string, asHTML, kinds bool) error {
 	h, weeks, found := projectHistory(snaps, dir)
 	if weeks == 0 {
 		return fmt.Errorf("no saved week of %d days in %s (%d saved of another length): run \"weekly-insights aggregate --days %d\" first",
@@ -56,6 +67,10 @@ func reportProject(snaps []snapshot.Snapshot, dir, snapshotsDir string, asHTML b
 	}
 	if !found {
 		return fmt.Errorf("no saved week has a session under %s: \"weekly-insights report\" lists the projects of the newest week", coach.Printable(dir))
+	}
+	if kinds {
+		fmt.Print(report.Kinds(projectKinds(snaps, dir, h)))
+		return nil
 	}
 	if asHTML {
 		fmt.Print(report.ProjectWeeksHTML(h))
@@ -65,11 +80,9 @@ func reportProject(snaps []snapshot.Snapshot, dir, snapshotsDir string, asHTML b
 	return nil
 }
 
-// projectHistory is dir over every saved week of 7 days in snaps, oldest
-// first, how many such weeks there are, and whether any has a session under
-// dir.
-func projectHistory(snaps []snapshot.Snapshot, dir string) (h report.ProjectHistory, saved int, found bool) {
-	var weeks []snapshot.Snapshot
+// projectWeeks are the saved weeks of 7 days in snaps, oldest first, and which
+// recorded paths are at or under dir.
+func projectWeeks(snaps []snapshot.Snapshot, dir string) (weeks []snapshot.Snapshot, under func(path string) bool) {
 	for _, s := range snaps {
 		// A length of 0 or less is 7 days, as in snapshot.FileName.
 		if s.Window.Days <= 0 || s.Window.Days == weekDays {
@@ -79,9 +92,16 @@ func projectHistory(snaps []snapshot.Snapshot, dir string) (h report.ProjectHist
 	// A session records its directory resolved or not, so dir counts in both
 	// forms. Each recorded path is asked once, so none is counted twice.
 	dirs := spellings(dir)
-	under := func(path string) bool {
+	return weeks, func(path string) bool {
 		return slices.ContainsFunc(dirs, func(d string) bool { return window.Under(path, d) })
 	}
+}
+
+// projectHistory is dir over every saved week of 7 days in snaps, oldest
+// first, how many such weeks there are, and whether any has a session under
+// dir.
+func projectHistory(snaps []snapshot.Snapshot, dir string) (h report.ProjectHistory, saved int, found bool) {
+	weeks, under := projectWeeks(snaps, dir)
 	h = report.ProjectHistory{Project: coach.Printable(dir), LeftOut: len(snaps) - len(weeks)}
 	for i, s := range weeks {
 		if i > 0 {

@@ -97,25 +97,7 @@ func (w *projectWindows) counted(rec coach.Record, end time.Time, base bool) (co
 
 // projectCounts adds up what a saved week holds for the paths at or under dir.
 func projectCounts(week map[string]snapshot.ProjectCounts, dir string) snapshot.ProjectCounts {
-	sum := snapshot.ProjectCounts{Known: map[string]int{}, FacetSource: map[string]int{}, Friction: map[string]int{}}
-	add := func(to, from map[string]int) {
-		for k, n := range from {
-			to[k] += n
-		}
-	}
-	for path, c := range week {
-		if !window.Under(path, dir) {
-			continue
-		}
-		sum.Sessions += c.Sessions
-		sum.TranscriptsRead += c.TranscriptsRead
-		sum.Failed += c.Failed
-		sum.Avoidable += c.Avoidable
-		add(sum.Known, c.Known)
-		add(sum.FacetSource, c.FacetSource)
-		add(sum.Friction, c.Friction)
-	}
-	return sum
+	return addUp(week, func(path string) bool { return window.Under(path, dir) })
 }
 
 // withRest is what a saved week holds for dir, and with it the sessions of the

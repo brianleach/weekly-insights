@@ -113,16 +113,26 @@ func projectRows(cur snapshot.Snapshot, prev *snapshot.Snapshot, home, claudeDir
 	return out
 }
 
-// addUp is the counts the table shows, over the paths that belong.
+// addUp is the counts of the paths that belong. Its maps are never nil and are
+// not those of week, so the caller may add to them.
 func addUp(week map[string]snapshot.ProjectCounts, belongs func(path string) bool) snapshot.ProjectCounts {
-	var sum snapshot.ProjectCounts
-	for path, c := range week {
-		if belongs(path) {
-			sum.Sessions += c.Sessions
-			sum.TranscriptsRead += c.TranscriptsRead
-			sum.Failed += c.Failed
-			sum.Avoidable += c.Avoidable
+	sum := snapshot.ProjectCounts{Known: map[string]int{}, FacetSource: map[string]int{}, Friction: map[string]int{}}
+	add := func(to, from map[string]int) {
+		for k, n := range from {
+			to[k] += n
 		}
+	}
+	for path, c := range week {
+		if !belongs(path) {
+			continue
+		}
+		sum.Sessions += c.Sessions
+		sum.TranscriptsRead += c.TranscriptsRead
+		sum.Failed += c.Failed
+		sum.Avoidable += c.Avoidable
+		add(sum.Known, c.Known)
+		add(sum.FacetSource, c.FacetSource)
+		add(sum.Friction, c.Friction)
 	}
 	return sum
 }
