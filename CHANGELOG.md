@@ -113,6 +113,9 @@
 - See what goes wrong in one project: `report --project DIR --kinds` names each kind of avoidable
   failed call and of friction, for the latest saved week, the one before and the worst one, also after
   the transcripts are gone.
+- See what goes wrong in every project: `projects.html` names each kind of avoidable failed call and of
+  friction in a project and charts the top ones over every week you saved, also after the transcripts
+  are gone.
 
 ## v0.2.0
 

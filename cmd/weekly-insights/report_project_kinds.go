@@ -78,17 +78,25 @@ type kindWeek struct {
 // cell is a kind in this week. A week with a word has no sessions, and only a damaged file holds less than none.
 func (w kindWeek) cell(kind string) string {
 	n := w.counts[kind]
-	if w.word != "" {
+	if w.word != "" || n < 0 {
+		return w.rateCell(kind)
+	}
+	return fmt.Sprintf("%s (%d in %d)", w.rateCell(kind), n, w.sessions)
+}
+
+// rateCell is the rate of a kind in this week, or the word or dash for why it
+// has none.
+func (w kindWeek) rateCell(kind string) string {
+	switch r := w.rate(kind); {
+	case w.word != "":
 		return w.word
-	}
-	if n < 0 {
+	case w.counts[kind] < 0:
 		return notKnown
+	case r < 0:
+		return "-"
+	default:
+		return fmt.Sprintf("%.2f", r)
 	}
-	rate := "-"
-	if r := w.rate(kind); r >= 0 {
-		rate = fmt.Sprintf("%.2f", r)
-	}
-	return fmt.Sprintf("%s (%d in %d)", rate, n, w.sessions)
 }
 
 // rate is a kind per session, and -1 where there is no such rate.
@@ -187,7 +195,14 @@ func kindTable(weeks []kindWeek, names map[string]kindName) report.KindTable {
 		r := ranked{kind: kind, latest: latest.rate(kind), highest: -1,
 			row: report.ProjectKind{Kind: name.name, Words: name.words, Latest: latest.cell(kind), Before: before(kind), Highest: "-"}}
 		with, of := 0, 0
-		for _, w := range weeks {
+		for i, w := range weeks {
+			// One cell for each row of the history, which has these gaps too.
+			if i > 0 {
+				if _, gap := unsavedBetween(weeks[i-1].label, w.label); gap {
+					r.row.Rates = append(r.row.Rates, report.NoWeekSaved)
+				}
+			}
+			r.row.Rates = append(r.row.Rates, w.rateCell(kind))
 			n := w.counts[kind]
 			if w.word != "" || n < 0 {
 				continue

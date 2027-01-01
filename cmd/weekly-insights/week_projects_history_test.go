@@ -45,7 +45,18 @@ func (w *weekProjects) page(extra ...string) string {
 // as the text of report --project has them.
 func (w *weekProjects) sectionRows(page, dir string) []string {
 	w.t.Helper()
-	return pageRows(w.t, pageSection(w.t, page, dir))
+	return pageRows(w.t, beforeKinds(w.t, pageSection(w.t, page, dir)))
+}
+
+// beforeKinds is a section up to what goes wrong in the project by kind: the line
+// with its numbers, the word and the history.
+func beforeKinds(t *testing.T, section string) string {
+	t.Helper()
+	before, _, ok := strings.Cut(section, callsHead)
+	if !ok {
+		t.Fatalf("no kinds in the section:\n%s", section)
+	}
+	return before
 }
 
 // fiveWeeks has demo-app in five weeks, a subdirectory of it in one, notes in
@@ -95,7 +106,7 @@ func TestWeekProjectsPageHasEverySavedWeek(t *testing.T) {
 		if len(want) != 5 || !strings.HasPrefix(want[4], "| "+w.label(2)+" | ") {
 			t.Errorf("%s: rows %q", name, want)
 		}
-		if n := strings.Count(s, "<svg "); n != 2 {
+		if n := strings.Count(beforeKinds(t, s), "<svg "); n != 2 {
 			t.Errorf("%s: %d charts, want 2", name, n)
 		}
 		if !strings.Contains(s, "</p>\n<div class=\"charts-row\">") {
@@ -146,7 +157,7 @@ func TestWeekProjectsPageGapWords(t *testing.T) {
 		"| "+w.label(-2)+" | 4 | not saved | not saved | not saved | not saved |",
 		"| "+w.label(-1)+" | 5 | 5 of 5 | 6 | 6 | 1.20 |",
 		"| "+gap+" | no week saved | no week saved | no week saved | no week saved | no week saved |")
-	s := pageSection(t, page, app)
+	s := beforeKinds(t, pageSection(t, page, app))
 	charts := strings.Split(s, "<svg ")[1:]
 	// Sessions: two weeks, a gap, two weeks. The rate: one week alone, a gap,
 	// two weeks.
@@ -263,7 +274,7 @@ func TestWeekProjectsHistoryOddPath(t *testing.T) {
 		t.Fatalf("no one section %q on\n%s", head, page)
 	}
 	s, _, _ = strings.Cut(s, "<h2")
-	wantRows(t, "odd path", pageRows(t, s), "| "+w.label(2)+" | 4 | 4 of 4 | 6 | 6 | 1.50 |")
+	wantRows(t, "odd path", pageRows(t, beforeKinds(t, s)), "| "+w.label(2)+" | 4 | 4 of 4 | 6 | 6 | 1.50 |")
 }
 
 // TestCoachProjectsHasNoHistory: coach --projects prints its three windows and
