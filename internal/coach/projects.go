@@ -205,10 +205,10 @@ type ProjectsPage struct {
 	// NotRanked and NotChecked say why that half of the page is missing.
 	NotRanked, NotChecked string
 	// History is, by project, the markup of that project over every saved
-	// week. It stands where the project's last windows would, and comes
-	// finished from the caller: nothing in it is escaped again. HistoryHead is
-	// the markup its styles need in the head, and HistoryNote the text that
-	// explains it, said once.
+	// week, and of the kinds of what went wrong in it. It stands where the
+	// project's last windows would, and comes finished from the caller: nothing
+	// in it is escaped again. HistoryHead is the markup its styles need in the
+	// head, and HistoryNote the text that explains it, said once.
 	History                  map[string]string
 	HistoryHead, HistoryNote string
 }

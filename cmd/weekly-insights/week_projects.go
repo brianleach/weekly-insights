@@ -2,12 +2,15 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/brianleach/weekly-insights/internal/coach"
 	"github.com/brianleach/weekly-insights/internal/report"
+	"github.com/brianleach/weekly-insights/internal/snapshot"
 	"github.com/brianleach/weekly-insights/internal/store"
 	"github.com/brianleach/weekly-insights/internal/window"
 )
@@ -89,7 +92,8 @@ type projectsSteps struct {
 
 // runWeekProjects judges every applied project fix, then ranks the window's
 // projects as coach --projects does, so a fix that just regressed is already
-// suggested again. Either half can fail and leave the other's on the page.
+// suggested again. The numbers are then those of the saved weeks where there are
+// any, see savedCounts. Either half can fail and leave the other's on the page.
 // All session metadata comes through sel. o.End is the window's end.
 //
 // Project fixes and their history are under the home directory, where coach
@@ -102,6 +106,7 @@ func runWeekProjects(p store.Paths, o window.Options, sel selectFunc, home, titl
 	w.checked, w.checkReason, w.checkErr = weekProjectCheck(p, o.Config, sel, saved, reports, now)
 
 	rep, err := coachProjectsRun(p, o, sel, home, resolveClaudeDir("", home), reports, true)
+	savedCounts(rep.Projects, o.Days, saved)
 	empty := len(rep.Projects) == 0 && len(rep.Outside) == 0
 	page := coach.ProjectsPage{Title: title, Projects: rep.Projects, MinRanked: minRankedSessions, Checked: w.checked, Flags: flags}
 	judged := false
@@ -137,15 +142,60 @@ func runWeekProjects(p store.Paths, o window.Options, sel selectFunc, home, titl
 	}
 	if show {
 		page.History = projectHistories(rep.Projects, o.Days, saved)
-		page.HistoryHead = "<style>" + report.ProjectWeeksSectionCSS + "</style>\n"
-		page.HistoryNote = report.ProjectWeeksSectionNote
+		page.HistoryHead = "<style>" + report.ProjectWeeksSectionCSS + report.KindsSectionCSS + "</style>\n"
+		page.HistoryNote = report.ProjectWeeksSectionNote + " " + report.KindsSectionNote
 		w.page = coach.ProjectsHTML(page)
 	}
 	return w
 }
 
+// savedCounts gives the rows of a 7 day window, and every window of their trends,
+// the numbers of the saved week that ends on the same day, so that they agree with
+// the history under them also when transcripts are gone. A window keeps its count
+// from disk when that week was not saved or holds no session of the project.
+func savedCounts(rows []coach.ProjectRow, days int, saved savedFunc) {
+	if days != weekDays || len(rows) == 0 {
+		return
+	}
+	snaps, err := saved()
+	if err != nil {
+		return
+	}
+	for i := range rows {
+		r := &rows[i]
+		weeks, under := projectWeeks(snaps, r.Project)
+		windows := slices.Clone(r.Trend.Windows)
+		for j := range windows {
+			w := &windows[j]
+			// NewTrend sets a rate and never clears one.
+			w.AvoidablePerSession = nil
+			at := slices.IndexFunc(weeks, func(s snapshot.Snapshot) bool { return s.Window.Label == w.End[:len(labelDate)] })
+			if at < 0 {
+				continue
+			}
+			c := addUp(weeks[at].ByProject, under)
+			if c.Sessions <= 0 {
+				continue
+			}
+			w.Sessions, w.SessionsRead, w.Avoidable = c.Sessions, c.TranscriptsRead, c.Avoidable
+			if j < len(windows)-1 {
+				continue
+			}
+			r.Sessions, r.Failures, r.Avoidable = c.Sessions, c.Failed, c.Avoidable
+			r.Ranked, r.Rate = c.TranscriptsRead >= minRankedSessions, 0
+			if c.TranscriptsRead > 0 {
+				r.Rate = float64(c.Avoidable) / float64(c.TranscriptsRead)
+			}
+			r.AvoidablePerSession = math.Round(r.Rate*100) / 100
+		}
+		r.Trend = coach.NewTrend(windows, minRankedSessions, days)
+	}
+	slices.SortFunc(rows, worstFirst)
+}
+
 // projectHistories is each project of a 7 day window over every saved week of 7
-// days, as report --project gives it, by project. One without a session in any
+// days, as report --project gives it, and what went wrong in it, as with --kinds,
+// by project. One without a session in any
 // saved week has none, and neither has any when the window is of another length
 // or the saved weeks cannot be listed: the page then shows the project's last
 // windows, as it did before there was a history.
@@ -160,7 +210,7 @@ func projectHistories(rows []coach.ProjectRow, days int, saved savedFunc) map[st
 	out := map[string]string{}
 	for _, r := range rows {
 		if h, _, found := projectHistory(snaps, r.Project); found {
-			out[r.Project] = report.ProjectWeeksSection(h)
+			out[r.Project] = report.ProjectWeeksSection(h) + report.KindsSection(projectKinds(snaps, r.Project, h))
 		}
 	}
 	return out

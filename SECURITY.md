@@ -18,6 +18,7 @@
   project it lists, checks for a `.git` entry in and above each recorded session path,
   writes nothing and sends nothing. `week` does the same for the projects in its window
   and sends none of it to the model; its `projects.html` holds project names and paths and
+  what the saved weeks hold for each project, counts under fixed names, and
   is written 0600 like the rest of the bundle. A project's `CLAUDE.md` is written only by
   `coach apply`, `coach revert` and `coach reword` with `--project DIR --write`, which resolve DIR first and
   refuse a target that is or reaches the global `CLAUDE.md` or leaves DIR.

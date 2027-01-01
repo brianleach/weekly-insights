@@ -241,8 +241,8 @@ replaced, and no copy of that is kept.
 `projects.html` is the page of the last two. It has one section per project worked on in
 the window, in the order of `coach --projects` (see
 [Coach](#coach-proposed-changes-to-your-setup)): its numbers, whether they are higher or
-lower than the week before, the project over every week you saved, the first proposal with its
-change and evidence, how many more there are, the verdict on each fix applied to it or to
+lower than the week before, the project over every week you saved, what goes wrong in it by kind, the
+first proposal with its change and evidence, how many more there are, the verdict on each fix applied to it or to
 a directory inside it, and its `coach --project` command. Projects with too few sessions to
 rank follow, then fixes applied in other directories, then the sessions that belong to no
 project. `project-check` runs first, so a fix that just regressed is already suggested
@@ -256,9 +256,18 @@ A project's history on the page is what `report --project DIR` shows for its dir
 [Path 2](#path-2-the-numeric-trend)): a chart of its sessions, a chart of its avoidable failed
 calls per session, and one row for each saved week of 7 days, oldest first. It is read from the
 saved weeks, so it stays when the transcripts are gone, and a week that is not known is a gap
-with a word for why, never a 0. The newest row is the week this run saved. Higher and lower
-still compare the windows `coach --projects` counts from the sessions on disk, so the word and
-the newest rows can differ where transcripts are missing. Where there is no history to show,
+with a word for why, never a 0. The newest row is the week this run saved. The numbers above a
+history, higher and lower, and the order of the projects come from the saved weeks too, so they
+agree with it when transcripts are missing. Only for a week that was not saved, or that holds no
+session of the project, are they counted from the sessions on disk. `coach --projects` always counts
+from disk, so its word can differ from the page.
+
+Under the history are the kinds of avoidable failed calls and of friction, with the cells of `report
+--project DIR --kinds` (see [What goes wrong in one project](#what-goes-wrong-in-one-project)). The
+first four kinds of calls and the first two of friction that have a rate in some week each have a
+chart over every saved week. A kind that went away is at 0 from then on.
+
+Where there is no history to show,
 the section has a table of the last three windows as `coach --projects` counts them: in a
 bundle of another length than 7 days, when the saved weeks cannot be listed, and for a project
 that no saved week has a session of.
@@ -535,6 +544,9 @@ had none. Besides those:
 
 The last line is the command that proposes fixes, `weekly-insights coach --project DIR`. That one works
 from the sessions still on disk.
+
+`projects.html` of the `week` bundle has both tables for every project it shows, with charts of the
+first kinds over every saved week.
 
 ### Failed tool calls
 
