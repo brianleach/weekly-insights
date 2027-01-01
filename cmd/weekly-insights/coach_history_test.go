@@ -452,3 +452,87 @@ func TestUnknownFixUnreadableGlobalRecords(t *testing.T) {
 		t.Fatalf("error %q, want the read error %q", err, want)
 	}
 }
+
+// TestUnknownFixUnreadableProjects asks about an ID while the projects
+// recorded under reports cannot be listed: the read error comes back instead
+// of the unknown-ID message, since no project's fix can be ruled in or out.
+func TestUnknownFixUnreadableProjects(t *testing.T) {
+	reports := t.TempDir()
+	// A file where the coach directory belongs can be neither listed nor read.
+	writeFile(t, filepath.Join(reports, "coach"), "not a directory\n")
+	_, want := coach.RecordedProjects(reports)
+	if want == nil {
+		t.Fatal("a file where the coach directory belongs should not list")
+	}
+	err := unknownFix(reports, "", "999999999999", nil)
+	if err == nil {
+		t.Fatal("an unlistable coach directory should be an error")
+	}
+	if err.Error() != want.Error() {
+		t.Fatalf("error %q, want the read error %q", err, want)
+	}
+}
+
+// TestCmdCoachHistoryProjectsNoHome runs coach history --projects with no home
+// directory to find: it fails with that error before reading anything and
+// prints nothing.
+func TestCmdCoachHistoryProjectsNoHome(t *testing.T) {
+	t.Setenv("HOME", "")
+	var out bytes.Buffer
+	err := cmdCoachHistory(&out, []string{"--projects"})
+	if err == nil {
+		t.Fatalf("an undefined home should be an error, output %q", out.String())
+	}
+	if !strings.Contains(err.Error(), "HOME") {
+		t.Fatalf("error %q should name HOME", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("nothing should be written, got %q", out.String())
+	}
+}
+
+// TestCmdCoachHistoryProjectsJSONFails gives one project's fix a time that
+// RFC3339 holds as written but that JSON cannot print once it is normalised,
+// so the projects history cannot be marshalled: the command reports that and
+// writes nothing.
+func TestCmdCoachHistoryProjectsJSONFails(t *testing.T) {
+	home := historyFixture(t)
+	proj := filepath.Join(home, "proj")
+	if err := os.MkdirAll(proj, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(proj, "CLAUDE.md"), "# Theirs\n")
+	far := time.Date(9999, 12, 31, 23, 59, 59, 0, time.FixedZone("far", -(23*60+59)*60))
+	b, err := json.Marshal(coach.Record{
+		Action: coach.ActionApplied, ID: "666666666666", Rule: coach.RuleShell,
+		Target: filepath.Join(proj, "CLAUDE.md"), Label: "2026-11-01", Days: 7,
+		Title: "Out of range", Change: "- synthetic change for 666666666666", AppliedAt: &far,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := json.Marshal(proj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The record names its project by its target and by the field as well,
+	// so the line belongs to that project and not to the global fixes.
+	line := string(b[:len(b)-1]) + `,"project":` + string(p) + "}"
+	applied := filepath.Join(home, "claude-weekly-insights", "coach", "applied.jsonl")
+	old, err := os.ReadFile(applied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, applied, string(old)+line+"\n")
+	var out bytes.Buffer
+	err = cmdCoachHistory(&out, []string{"--projects", "--json"})
+	if err == nil {
+		t.Fatalf("a time JSON cannot write should be an error, output %q", out.String())
+	}
+	if !strings.Contains(err.Error(), "year") {
+		t.Fatalf("error %v should name the year out of range", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("nothing should be written, got %q", out.String())
+	}
+}
