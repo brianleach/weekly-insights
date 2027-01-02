@@ -49,16 +49,18 @@ type ProjectKinds struct {
 }
 
 const (
-	mixedSourcesNote = "The facets of these weeks are from more than one source, and two sources do not label friction alike, " +
-		"so a difference between weeks may come from that."
-	kindsNote = "1.50 (6 in 4) is 6 in 4 sessions, 1.50 per session. Calls are counted in the sessions whose transcript was read, " +
+	twoSources       = "The facets of these weeks are from more than one source, and two sources do not label friction alike, "
+	mixedSourcesNote = twoSources + "so a difference between weeks may come from that."
+	kindsNote        = "1.50 (6 in 4) is 6 in 4 sessions, 1.50 per session. Calls are counted in the sessions whose transcript was read, " +
 		"friction in those with facets, and a rate needs 3 of them. Weeks that overlap share sessions, so nothing is added up over weeks."
 )
 
-func (k ProjectKinds) weeksLine() string {
-	s := fmt.Sprintf("%s. The latest is %s", plural(k.saved(), "saved week"), k.Latest)
-	if k.Before != "" {
-		s += ", the saved week before it " + k.Before
+func (k ProjectKinds) weeksLine() string { return weeksLine(k.saved(), k.Latest, k.Before) }
+
+func weeksLine(saved int, latest, before string) string {
+	s := fmt.Sprintf("%s. The latest is %s", plural(saved, "saved week"), latest)
+	if before != "" {
+		s += ", the saved week before it " + before
 	}
 	return s + "."
 }

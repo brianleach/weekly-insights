@@ -457,6 +457,8 @@ Flags for `report`:
   below); with `--html` a page with two charts. Not with `--current`, `--previous`, `--trend` or `--out`
 - `--kinds` with `--project DIR`, what goes wrong in that project: each kind of avoidable failed call
   and of friction (see "What goes wrong in one project" below). Not with `--html`
+- `--kind NAME` in which projects one of those kinds happens most (see "Where one kind happens most"
+  below). Not with any other flag but `--root`
 - `--root DIR` usage-data directory
 
 The report ends with a table of every project: its sessions, how many of their transcripts were read,
@@ -547,6 +549,46 @@ from the sessions still on disk.
 
 `projects.html` of the `week` bundle has both tables for every project it shows, with charts of the
 first kinds over every saved week.
+
+#### Where one kind happens most
+
+`weekly-insights report --kind NAME` turns that around: one kind, and every project that had it in a
+saved week of 7 days. So you know in which project a rule against it belongs, also after Claude Code
+deleted the transcripts:
+
+```
+weekly-insights report --kind edit_before_read
+```
+
+| Project | Latest | Week before | Highest | Weeks with it |
+|---|---:|---:|---:|---:|
+| /home/you/demo-app | 1.50 (6 in 4) | 0.60 (3 in 5) | 1.50 (2026-01-31) | 3 of 4 |
+| /home/you/notes | no sessions | 0.25 (1 in 4) | 0.25 (2026-01-24) | 1 of 2 |
+
+The cells and their words are those of `--kinds` above. The project with the highest rate in the latest
+week is first, then the one with the highest rate in any week, and one without a rate in the latest week
+comes after all that have one. Sessions in no project are the last row. A line under the table counts the
+projects that are not in it: how many had none, and apart from those how many had no week that could be
+read. Nothing is added up over projects or weeks. The last line is the command that shows every kind in
+the first project.
+
+NAME is a name as `--kinds` prints it, in full:
+
+- avoidable failed calls: `command_not_found`, `denied_command`, `edit_before_read`, `no_such_file`,
+  `parse_error`, `permission_denied`, `run_in_background`, `sleep_chain`, `worktree_verify`,
+  `zsh_equals`, `zsh_word_splitting`
+- friction: `buggy_code`, `claude_got_blocked`, `context_loss`, `excessive_changes`, `external_issue`,
+  `ignored_stated_preference`, `incomplete_work`, `misunderstood_request`, `other`, `slow_or_verbose`,
+  `tool_failed`, `unclear_explanation`, `unverified_claim`, `unwanted_autonomous_action`,
+  `user_rejected_action`, `user_stopped_early`, `user_unclear`, `wrong_approach`,
+  `wrong_file_or_location`
+
+Any other name is an error that lists these, except one that another version of this tool saved. A name
+that no week has is no error.
+
+Projects are grouped as in the table of `report`, by the `.git` that is on disk now, and over all the
+weeks at once. So when a repository is deleted and only directories inside it were ever recorded, each of
+those is a row. A directory recorded both as a symlink and as what it points to is two rows.
 
 ### Failed tool calls
 

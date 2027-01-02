@@ -107,7 +107,7 @@ func projectRows(cur snapshot.Snapshot, prev *snapshot.Snapshot, home, claudeDir
 			!slices.ContainsFunc(dirs, func(dir string) bool { return window.Under(path, dir) })
 	}
 	if addUp(cur.ByProject, inNone).Sessions > 0 {
-		_, r := row("(no project)", inNone)
+		_, r := row(noProject, inNone)
 		out = append(out, r)
 	}
 	return out
@@ -137,7 +137,10 @@ func addUp(week map[string]snapshot.ProjectCounts, belongs func(path string) boo
 	return sum
 }
 
-const notKnown = "not known"
+const (
+	notKnown  = "not known"
+	noProject = "(no project)" // the row of the sessions in no project
+)
 
 // avoidableRate is the avoidable failed calls per session read, or the word for
 // why there is no such rate.
