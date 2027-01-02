@@ -55,7 +55,8 @@
   to no model input. But `aggregate` without `--quiet` prints the whole saved week, and `report`
   prints the numbers of each project. `report --project DIR` prints those of one project for every
   saved week, and with `--kinds` also the counts under fixed names; it reads the saved weeks only,
-  opens nothing in DIR and writes nothing. When Claude runs one of these for you, as `skill/SKILL.md` has
+  opens nothing in DIR and writes nothing. `report --kind NAME` prints the count under one of those
+  names for every project that had it, from the saved weeks only, and writes nothing. When Claude runs one of these for you, as `skill/SKILL.md` has
   it do with `aggregate --days 7`, what it prints is sent to the model as part of your session. It is
   then also in that session's transcript, which `insights` sends (see Network below).
   `report` and `week` print the project paths, and check for a `.git` entry in and above each

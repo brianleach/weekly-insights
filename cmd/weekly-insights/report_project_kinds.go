@@ -111,8 +111,21 @@ func (w kindWeek) rate(kind string) float64 {
 // dir in snaps, which has at least one.
 func projectKinds(snaps []snapshot.Snapshot, dir string, h report.ProjectHistory) report.ProjectKinds {
 	weeks, under := projectWeeks(snaps, dir)
-	var calls, friction []kindWeek
-	sources := map[string]bool{}
+	calls, friction, sources := kindWeeks(weeks, under)
+	k := report.ProjectKinds{ProjectHistory: h, Latest: weeks[len(weeks)-1].Window.Label,
+		MixedSources: len(sources) > 1, Coach: "weekly-insights coach --project " + coach.ShellQuote(dir)}
+	if len(weeks) > 1 {
+		k.Before = weeks[len(weeks)-2].Window.Label
+	}
+	callNames, frictionNames := kindNames()
+	k.Calls, k.Friction = kindTable(calls, callNames), kindTable(friction, frictionNames)
+	return k
+}
+
+// kindWeeks is what each of weeks holds for the recorded paths that under picks,
+// for both tables, and the sources their facets are from.
+func kindWeeks(weeks []snapshot.Snapshot, under func(path string) bool) (calls, friction []kindWeek, sources map[string]bool) {
+	sources = map[string]bool{}
 	for _, s := range weeks {
 		c := addUp(s.ByProject, under)
 		// The words for a week without numbers are those of the history.
@@ -143,30 +156,12 @@ func projectKinds(snaps []snapshot.Snapshot, dir string, h report.ProjectHistory
 		}
 		friction = append(friction, f)
 	}
-
-	k := report.ProjectKinds{ProjectHistory: h, Latest: weeks[len(weeks)-1].Window.Label,
-		MixedSources: len(sources) > 1, Coach: "weekly-insights coach --project " + coach.ShellQuote(dir)}
-	if len(weeks) > 1 {
-		k.Before = weeks[len(weeks)-2].Window.Label
-	}
-	callNames, frictionNames := kindNames()
-	k.Calls, k.Friction = kindTable(calls, callNames), kindTable(friction, frictionNames)
-	return k
+	return calls, friction, sources
 }
 
 // kindTable is the kinds seen in at least one of the weeks, the highest rate in
 // the latest week first.
 func kindTable(weeks []kindWeek, names map[string]kindName) report.KindTable {
-	latest := weeks[len(weeks)-1]
-	before := func(string) string { return "-" }
-	if len(weeks) > 1 {
-		last := weeks[len(weeks)-2]
-		before = last.cell
-		if _, gap := unsavedBetween(last.label, latest.label); gap {
-			before = func(string) string { return report.NoWeekSaved }
-		}
-	}
-
 	var t report.KindTable
 	seen := map[string]bool{}
 	for _, w := range weeks {
@@ -181,50 +176,74 @@ func kindTable(weeks []kindWeek, names map[string]kindName) report.KindTable {
 		}
 	}
 
-	type ranked struct {
-		kind            string
-		latest, highest float64
-		row             report.ProjectKind
-	}
-	var all []ranked
+	var all []kindRow
 	for kind := range seen {
 		name, ok := names[kind]
 		if !ok {
 			name = kindName{coach.Printable(kind), unknownKind}
 		}
-		r := ranked{kind: kind, latest: latest.rate(kind), highest: -1,
-			row: report.ProjectKind{Kind: name.name, Words: name.words, Latest: latest.cell(kind), Before: before(kind), Highest: "-"}}
-		with, of := 0, 0
-		for i, w := range weeks {
-			// One cell for each row of the history, which has these gaps too.
-			if i > 0 {
-				if _, gap := unsavedBetween(weeks[i-1].label, w.label); gap {
-					r.row.Rates = append(r.row.Rates, report.NoWeekSaved)
-				}
-			}
-			r.row.Rates = append(r.row.Rates, w.rateCell(kind))
-			n := w.counts[kind]
-			if w.word != "" || n < 0 {
-				continue
-			}
-			of++
-			if n > 0 {
-				with++
-			}
-			// The newest of equal weeks, since they are oldest first.
-			if rate := w.rate(kind); rate >= 0 && rate >= r.highest {
-				r.highest, r.row.Highest = rate, fmt.Sprintf("%.2f (%s)", rate, w.label)
-			}
-		}
-		r.row.Weeks = fmt.Sprintf("%d of %d", with, of)
+		r := overWeeks(weeks, kind)
+		r.name, r.key = name.name, kind
+		r.cells.Kind, r.cells.Words = name.name, name.words
 		all = append(all, r)
 	}
-	slices.SortFunc(all, func(a, b ranked) int {
-		return cmp.Or(cmp.Compare(b.latest, a.latest), cmp.Compare(b.highest, a.highest),
-			strings.Compare(a.row.Kind, b.row.Kind), strings.Compare(a.kind, b.kind))
-	})
+	slices.SortFunc(all, mostFirst)
 	for _, r := range all {
-		t.Rows = append(t.Rows, r.row)
+		t.Rows = append(t.Rows, r.cells)
 	}
 	return t
+}
+
+// kindRow is one kind in one project over the saved weeks. What the row is
+// called, a kind or a project, is for the caller to fill in: name is how that is
+// printed and key tells two apart that print the same.
+type kindRow struct {
+	name, key       string
+	latest, highest float64 // rates, and -1 for none
+	with, of        int     // the weeks that had the kind, and those that could be read for it
+	cells           report.ProjectKind
+}
+
+// mostFirst orders rows by the rate of the latest week, then by the highest.
+func mostFirst(a, b kindRow) int {
+	return cmp.Or(cmp.Compare(b.latest, a.latest), cmp.Compare(b.highest, a.highest),
+		strings.Compare(a.name, b.name), strings.Compare(a.key, b.key))
+}
+
+// overWeeks is the row of a kind in weeks, which are oldest first and at least
+// one.
+func overWeeks(weeks []kindWeek, kind string) kindRow {
+	latest := weeks[len(weeks)-1]
+	r := kindRow{latest: latest.rate(kind), highest: -1,
+		cells: report.ProjectKind{Latest: latest.cell(kind), Before: "-", Highest: "-"}}
+	if len(weeks) > 1 {
+		last := weeks[len(weeks)-2]
+		r.cells.Before = last.cell(kind)
+		if _, gap := unsavedBetween(last.label, latest.label); gap {
+			r.cells.Before = report.NoWeekSaved
+		}
+	}
+	for i, w := range weeks {
+		// One cell for each row of the history, which has these gaps too.
+		if i > 0 {
+			if _, gap := unsavedBetween(weeks[i-1].label, w.label); gap {
+				r.cells.Rates = append(r.cells.Rates, report.NoWeekSaved)
+			}
+		}
+		r.cells.Rates = append(r.cells.Rates, w.rateCell(kind))
+		n := w.counts[kind]
+		if w.word != "" || n < 0 {
+			continue
+		}
+		r.of++
+		if n > 0 {
+			r.with++
+		}
+		// The newest of equal weeks, since they are oldest first.
+		if rate := w.rate(kind); rate >= 0 && rate >= r.highest {
+			r.highest, r.cells.Highest = rate, fmt.Sprintf("%.2f (%s)", rate, w.label)
+		}
+	}
+	r.cells.Weeks = fmt.Sprintf("%d of %d", r.with, r.of)
+	return r
 }

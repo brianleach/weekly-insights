@@ -107,7 +107,8 @@ Commands:
               (--html for a browsable page, --out DIR for one file per week;
               report --project DIR shows one project over every saved week,
               --html with a chart, also after its transcripts are gone;
-              report --project DIR --kinds names what goes wrong in it)
+              report --project DIR --kinds names what goes wrong in it;
+              report --kind NAME shows in which projects one of those happens most)
   validate    enforce the canonical vocabulary on extracted facets
   prompt      print the facet-extraction prompt (prompt coach-draft: the drafting prompt)
   version     print the version
@@ -774,7 +775,11 @@ func cmdReport(args []string) error {
 	outDir := fs.String("out", "", "with --html, write a file per snapshot into this directory and print the paths")
 	project := fs.String("project", "", "show the project in this directory over every saved week of 7 days")
 	kinds := fs.Bool("kinds", false, "with --project, name each kind of avoidable failed call and of friction in that project")
+	kind := fs.String("kind", "", "show in which projects this kind of avoidable failed call or friction happens most, by a name that --kinds prints")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if err := reportKindFlags(fs); err != nil {
 		return err
 	}
 	if err := reportProjectFlags(fs); err != nil {
@@ -807,6 +812,9 @@ func cmdReport(args []string) error {
 	}
 	if dir != "" {
 		return reportProject(snaps, dir, p.Snapshots(), *asHTML, *kinds)
+	}
+	if *kind != "" {
+		return reportKind(snaps, *kind, p.Snapshots(), home, claudeDir)
 	}
 	// --out writes the whole history as browsable files, which is the mode for
 	// going through a week in a browser rather than a terminal.

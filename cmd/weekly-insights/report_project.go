@@ -62,8 +62,7 @@ func reportProjectFlags(fs *flag.FlagSet) error {
 func reportProject(snaps []snapshot.Snapshot, dir, snapshotsDir string, asHTML, kinds bool) error {
 	h, weeks, found := projectHistory(snaps, dir)
 	if weeks == 0 {
-		return fmt.Errorf("no saved week of %d days in %s (%d saved of another length): run \"weekly-insights aggregate --days %d\" first",
-			weekDays, snapshotsDir, h.LeftOut, weekDays)
+		return errNoWeeks(snapshotsDir, h.LeftOut)
 	}
 	if !found {
 		return fmt.Errorf("no saved week has a session under %s: \"weekly-insights report\" lists the projects of the newest week", coach.Printable(dir))
@@ -80,21 +79,32 @@ func reportProject(snaps []snapshot.Snapshot, dir, snapshotsDir string, asHTML, 
 	return nil
 }
 
+func errNoWeeks(snapshotsDir string, leftOut int) error {
+	return fmt.Errorf("no saved week of %d days in %s (%d saved of another length): run \"weekly-insights aggregate --days %d\" first",
+		weekDays, snapshotsDir, leftOut, weekDays)
+}
+
 // projectWeeks are the saved weeks of 7 days in snaps, oldest first, and which
 // recorded paths are at or under dir.
 func projectWeeks(snaps []snapshot.Snapshot, dir string) (weeks []snapshot.Snapshot, under func(path string) bool) {
+	// A session records its directory resolved or not, so dir counts in both
+	// forms. Each recorded path is asked once, so none is counted twice.
+	dirs := spellings(dir)
+	return sevenDays(snaps), func(path string) bool {
+		return slices.ContainsFunc(dirs, func(d string) bool { return window.Under(path, d) })
+	}
+}
+
+// sevenDays are the saved weeks of 7 days in snaps, in their order.
+func sevenDays(snaps []snapshot.Snapshot) []snapshot.Snapshot {
+	var weeks []snapshot.Snapshot
 	for _, s := range snaps {
 		// A length of 0 or less is 7 days, as in snapshot.FileName.
 		if s.Window.Days <= 0 || s.Window.Days == weekDays {
 			weeks = append(weeks, s)
 		}
 	}
-	// A session records its directory resolved or not, so dir counts in both
-	// forms. Each recorded path is asked once, so none is counted twice.
-	dirs := spellings(dir)
-	return weeks, func(path string) bool {
-		return slices.ContainsFunc(dirs, func(d string) bool { return window.Under(path, d) })
-	}
+	return weeks
 }
 
 // projectHistory is dir over every saved week of 7 days in snaps, oldest

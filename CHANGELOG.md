@@ -116,6 +116,8 @@
 - See what goes wrong in every project: `projects.html` names each kind of avoidable failed call and of
   friction in a project and charts the top ones over every week you saved, also after the transcripts
   are gone.
+- See where a habit happens most: `report --kind NAME` ranks your projects by one kind of avoidable
+  failed call or friction, over every week you saved, also after the transcripts are gone.
 
 ## v0.2.0
 
